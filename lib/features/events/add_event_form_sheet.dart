@@ -3,14 +3,18 @@ import 'dart:ui';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
+import '../../core/widgets/pet_photo_image.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
@@ -72,7 +76,18 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   String _weightUnit = 'kg';
   bool _createFollowUp = false;
   int _followUpMonths = 12;
+  String? _mediaRef;
+  bool _mediaChanged = false;
   bool _saving = false;
+  String? _titleError;
+  String? _weightError;
+  String? _costError;
+  String? _mediaError;
+
+  static const int _maxFreePhotos = 1;
+  static const double _maxImageDimension = 1280;
+  static const int _imageQuality = 75;
+  static const int _maxImageBytes = 2 * 1024 * 1024;
 
   static const List<String> _milestoneSuggestions = [
     'First snow',
@@ -106,6 +121,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       if (existing.note != null) {
         _noteController.text = existing.note!;
       }
+      _mediaRef = existing.mediaRef;
     } else {
       _selectedPetId = widget.initialPetId;
       _selectedSubtype = widget.presetSubtype;
@@ -159,48 +175,126 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
   }
 
+  Future<void> _pickEventImage(ImageSource source) async {
+    try {
+      final picked = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: _maxImageDimension,
+        maxHeight: _maxImageDimension,
+        imageQuality: _imageQuality,
+      );
+      if (picked == null || !mounted) return;
+      final sizeBytes = await picked.length();
+      if (!mounted) return;
+      if (sizeBytes > _maxImageBytes) {
+        setState(() {
+          _mediaError = ref.read(stringsProvider).imageTooLargeWarning;
+        });
+        return;
+      }
+      setState(() {
+        _mediaRef = picked.path;
+        _mediaChanged = true;
+        _mediaError = null;
+      });
+    } catch (_) {
+      // Ignore canceled or unavailable image picker invocation.
+    }
+  }
+
+  Future<void> _chooseImageSource() async {
+    final s = ref.read(stringsProvider);
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        final onSurface = Theme.of(sheetCtx).colorScheme.onSurface;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+          child: GlassSurface(
+            borderRadius: 24,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListTile(
+                  leading: Icon(Icons.photo_library_outlined, color: onSurface),
+                  title: Text(s.photoFromGallery),
+                  onTap: () => Navigator.of(sheetCtx).pop(ImageSource.gallery),
+                ),
+                ListTile(
+                  leading: Icon(Icons.photo_camera_outlined, color: onSurface),
+                  title: Text(s.photoFromCamera),
+                  onTap: () => Navigator.of(sheetCtx).pop(ImageSource.camera),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    if (source != null) {
+      await _pickEventImage(source);
+    }
+  }
+
   Future<void> _save(List<Pet> pets) async {
     final pet = pets.where((p) => p.id == _selectedPetId).firstOrNull ??
         pets.firstOrNull;
     if (pet == null) return;
 
+    final s = ref.read(stringsProvider);
     var title = _titleController.text.trim();
-    if (title.isEmpty) {
-      title = widget.type.label;
-    }
+    final titleError = title.isEmpty ? s.enterTitleWarning : null;
 
     double? weightKg;
+    String? weightError;
     if (_showsWeight) {
       final raw = double.tryParse(
         _weightController.text.trim().replaceAll(',', '.'),
       );
       if (raw == null || raw <= 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please enter a valid weight')),
-        );
-        return;
-      }
-      final kg = _weightUnit == 'lb' ? raw * 0.45359237 : raw;
-      weightKg = double.parse(kg.toStringAsFixed(2));
-      if (title == EventType.weight.label) {
-        title = 'Weight: ${raw.toStringAsFixed(1)} $_weightUnit';
+        weightError = s.enterValidWeight;
+      } else {
+        final kg = _weightUnit == 'lb' ? raw * 0.45359237 : raw;
+        weightKg = double.parse(kg.toStringAsFixed(2));
+        if (title == EventType.weight.label) {
+          title = 'Weight: ${raw.toStringAsFixed(1)} $_weightUnit';
+        }
       }
     }
 
     int? amountMinor;
     String? currency;
-    if (_showsCost && _costController.text.trim().isNotEmpty) {
-      final amount = double.tryParse(
-        _costController.text.trim().replaceAll(',', '.'),
-      );
-      if (amount == null || amount < 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Please enter a valid cost amount')),
-        );
-        return;
+    String? costError;
+    if (_showsCost) {
+      final rawCost = _costController.text.trim();
+      if (widget.type == EventType.expense) {
+        final amount = double.tryParse(rawCost.replaceAll(',', '.'));
+        if (rawCost.isEmpty || amount == null || amount <= 0) {
+          costError = s.enterValidAmountWarning;
+        } else {
+          amountMinor = (amount * 100).round();
+          currency = 'USD';
+        }
+      } else if (rawCost.isNotEmpty) {
+        final amount = double.tryParse(rawCost.replaceAll(',', '.'));
+        if (amount == null || amount < 0) {
+          costError = s.enterValidAmountWarning;
+        } else {
+          amountMinor = (amount * 100).round();
+          currency = 'USD';
+        }
       }
-      amountMinor = (amount * 100).round();
-      currency = 'USD';
+    }
+
+    if (titleError != null || weightError != null || costError != null) {
+      setState(() {
+        _titleError = titleError;
+        _weightError = weightError;
+        _costError = costError;
+      });
+      return;
     }
 
     final note = _noteController.text.trim();
@@ -221,6 +315,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
           value: weightKg,
           amountMinor: amountMinor,
           currency: currency,
+          mediaRef: _mediaRef,
+          updateMedia: _mediaChanged,
         );
         eventId = existing.id;
       } else {
@@ -235,6 +331,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
           value: weightKg,
           amountMinor: amountMinor,
           currency: currency,
+          mediaRef: _mediaRef,
         );
 
         if (_showsFollowUp && _createFollowUp) {
@@ -299,23 +396,13 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    final sheetGradient = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: isDark
-          ? [
-              const Color(0xFF2B2724).withValues(alpha: 0.92),
-              AppColors.darkBackground.withValues(alpha: 0.95),
-            ]
-          : [
-              Colors.white.withValues(alpha: 0.90),
-              AppColors.bgMid.withValues(alpha: 0.94),
-            ],
-    );
+    final sheetColor = isDark
+        ? const Color(0xFF221F1C).withValues(alpha: 0.72)
+        : Colors.white.withValues(alpha: 0.68);
     final topBorder = Border(
       top: BorderSide(
-        color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.90),
-        width: 1.2,
+        color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
+        width: 1.0,
       ),
     );
 
@@ -323,10 +410,14 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       return ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
           child: Container(
             decoration: BoxDecoration(
-              gradient: sheetGradient,
+              color: sheetColor,
               border: topBorder,
             ),
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
@@ -395,13 +486,17 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
           child: Container(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.of(context).size.height * 0.88,
             ),
             decoration: BoxDecoration(
-              gradient: sheetGradient,
+              color: sheetColor,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(32)),
               border: topBorder,
@@ -547,6 +642,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                       setState(() {
                                         _selectedSubtype = preset.subtype;
                                         _titleController.text = preset.label;
+                                        _titleError = null;
                                       });
                                     },
                                   ),
@@ -559,6 +655,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                       onSelected: (_) {
                                         setState(() {
                                           _titleController.text = m;
+                                          _titleError = null;
                                         });
                                       },
                                     ),
@@ -569,10 +666,14 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                           _SheetLabel('Title'),
                           GlassSurface(
                             borderRadius: 16,
+                            borderColor:
+                                _titleError != null ? AppColors.overdue : null,
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: TextField(
                               controller: _titleController,
                               textCapitalization: TextCapitalization.sentences,
+                              onChanged: (_) =>
+                                  setState(() => _titleError = null),
                               style: theme.textTheme.bodyLarge?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -582,11 +683,15 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                               ),
                             ),
                           ),
+                          InlineFieldError(message: _titleError),
                           if (_showsWeight) ...[
                             const SizedBox(height: 14),
                             _SheetLabel('Weight'),
                             GlassSurface(
                               borderRadius: 16,
+                              borderColor: _weightError != null
+                                  ? AppColors.overdue
+                                  : null,
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                               ),
@@ -596,6 +701,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     const TextInputType.numberWithOptions(
                                   decimal: true,
                                 ),
+                                onChanged: (_) =>
+                                    setState(() => _weightError = null),
                                 style: AppTheme.headingStyle(
                                   fontSize: 22,
                                   color: onSurface,
@@ -611,6 +718,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                 ),
                               ),
                             ),
+                            InlineFieldError(message: _weightError),
                           ],
                           if (_showsCost) ...[
                             const SizedBox(height: 14),
@@ -621,6 +729,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             ),
                             GlassSurface(
                               borderRadius: 16,
+                              borderColor:
+                                  _costError != null ? AppColors.overdue : null,
                               padding:
                                   const EdgeInsets.symmetric(horizontal: 16),
                               child: TextField(
@@ -629,6 +739,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     const TextInputType.numberWithOptions(
                                   decimal: true,
                                 ),
+                                onChanged: (_) =>
+                                    setState(() => _costError = null),
                                 decoration: const InputDecoration(
                                   border: InputBorder.none,
                                   prefixText: '\$ ',
@@ -636,6 +748,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                 ),
                               ),
                             ),
+                            InlineFieldError(message: _costError),
                           ],
                           if (_showsFollowUp) ...[
                             const SizedBox(height: 14),
@@ -725,6 +838,151 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                 hintText: 'Add details...',
                               ),
                             ),
+                          ),
+                          const SizedBox(height: 14),
+                          Builder(
+                            builder: (context) {
+                              final s = ref.watch(stringsProvider);
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
+                                    children: [
+                                      _SheetLabel(s.eventPhotoLabel),
+                                      Text(
+                                        '${_mediaRef != null ? 1 : 0}/$_maxFreePhotos',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          color: subtextColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_mediaRef == null)
+                                    PressableScale(
+                                      onTap: _chooseImageSource,
+                                      child: GlassSurface(
+                                        borderRadius: 16,
+                                        enableBlur: false,
+                                        borderColor: _mediaError != null
+                                            ? AppColors.overdue
+                                            : null,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 14,
+                                          vertical: 12,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            Icon(
+                                              Icons.add_photo_alternate_outlined,
+                                              color: onSurface,
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    s.addEventPhoto,
+                                                    style: theme
+                                                        .textTheme.bodyMedium
+                                                        ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: onSurface,
+                                                    ),
+                                                  ),
+                                                  Text(
+                                                    s.freePhotoLimitHint,
+                                                    style: theme
+                                                        .textTheme.bodySmall
+                                                        ?.copyWith(
+                                                      color: subtextColor,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    )
+                                  else
+                                    GlassSurface(
+                                      borderRadius: 18,
+                                      enableBlur: false,
+                                      padding: const EdgeInsets.all(10),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          ClipRRect(
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            child: buildPetPhotoImage(
+                                              _mediaRef!,
+                                              width: double.infinity,
+                                              height: 150,
+                                              fallback: Container(
+                                                height: 150,
+                                                color: onSurface.withValues(
+                                                  alpha: 0.08,
+                                                ),
+                                                child: Center(
+                                                  child: Icon(
+                                                    Icons.image_outlined,
+                                                    size: 36,
+                                                    color: subtextColor,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  s.freePhotoLimitHint,
+                                                  style: theme
+                                                      .textTheme.labelSmall
+                                                      ?.copyWith(
+                                                    color: subtextColor,
+                                                  ),
+                                                ),
+                                              ),
+                                              TextButton(
+                                                onPressed: _chooseImageSource,
+                                                child: Text(s.changeEventPhoto),
+                                              ),
+                                              TextButton(
+                                                onPressed: () {
+                                                  setState(() {
+                                                    _mediaRef = null;
+                                                    _mediaChanged = true;
+                                                    _mediaError = null;
+                                                  });
+                                                },
+                                                child: Text(
+                                                  s.removeEventPhoto,
+                                                  style: const TextStyle(
+                                                    color: AppColors.overdue,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  InlineFieldError(message: _mediaError),
+                                ],
+                              );
+                            },
                           ),
                         ],
                       ),

@@ -16,31 +16,36 @@ Pet-Tracker/
 │   ├── project_plan.md    # Product plan, status, release process, and risks
 │   └── roadmap.md         # Phased implementation checklist
 ├── lib/
-│   ├── main.dart          # App entrypoint (ProviderScope)
-│   ├── app/               # MaterialApp.router, routes, and 4-tab AppShell
+│   ├── main.dart          # App entrypoint (ProviderScope + Firebase initialization)
+│   ├── app/               # MaterialApp.router, auth-gated routes, and 4-tab swipeable AppShell
 │   ├── core/
+│   │   ├── auth/          # Google Sign-In, Firebase Email Auth + verification, link/unlink & data claim
 │   │   ├── l10n/          # English & Thai (ไทย) localization strings
-│   │   ├── theme/         # Warm Light/Dark Liquid Glass tokens & persisted preferences
-│   │   └── widgets/       # LiquidGlassNavBar, GlassSurface, AmbientBackground, PetAvatarArt
+│   │   ├── notifications/ # Local reminder planner & flutter_local_notifications wrapper
+│   │   ├── theme/         # Unified Light/Dark fonts & persisted preferences (lang, theme, units, week start)
+│   │   └── widgets/       # LiquidGlassNavBar, GlassSurface, AmbientBackground, BreedPickerField, PetAvatarArt
 │   ├── data/
-│   │   └── local/         # Drift SQLite tables, AppDatabase, and Riverpod providers
-│   ├── domain/            # Pure domain rules (meal slots, searchable event presets)
+│   │   └── local/         # Drift SQLite tables, AppDatabase, pet ordering, and Riverpod providers
+│   ├── domain/            # Pure domain rules (meal slots, presets, species breeds, reminder schedule projection)
 │   └── features/          # Active screens & modal sheets
+│       ├── auth/          # Forced sign-in/register, email verification polling, and Account management
 │       ├── costs/         # Monthly & lifetime spending + expense feed
-│       ├── events/        # 2-tap Add Event sheet, More Types search, and Add/Edit forms
-│       ├── pets/          # Create Pet + celebration, Pets list, Pet Profile, Edit Pet
-│       ├── reminders/     # Calendar view and Add Reminder sheet
-│       ├── settings/      # Persisted Language (EN/TH), Appearance, and Weight Units
-│       ├── timeline/      # Story feed, search/category filters, and Event Detail
-│       └── today/         # Pet carousel, 3×2 care grid, Weight sheet, swipeable reminders
+│       ├── events/        # 2-tap Add Event sheet, More Types search, 1-photo upload & Add/Edit forms
+│       ├── pets/          # Create Pet (type-to-find breed, birthday/adoption dates), reorderable Pets list, Profile
+│       ├── reminders/     # Repeating calendar (Sun/Mon week start), detail/edit & Add Reminder sheet
+│       ├── settings/      # Compact Language, Sun/Moon/System Appearance, kg/lb Units & Week Start
+│       ├── timeline/      # Important feed default, Daily calendar heatmap (Meals/Water/Snacks) & Weight graph
+│       └── today/         # Pet carousel, swipeable date-capped 3×2 care card, Weight sheet & clickable reminders
 ├── web/                   # Chrome web runner + Drift SQLite WASM (`sqlite3.wasm`, `drift_worker.js`)
-└── test/                  # Domain, localization, and in-memory Drift database tests
+└── test/                  # Domain, auth provider, notification, Drift DB, and UI requirement widget tests
 ```
 
 ## Getting Started
 
 ```bash
 flutter pub get
+flutter test
+flutter analyze
 flutter run -d chrome --web-port=8080
 ```
 

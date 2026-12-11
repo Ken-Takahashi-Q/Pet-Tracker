@@ -13,7 +13,8 @@ final stringsProvider = Provider<AppStrings>((ref) {
 class AppStrings {
   const AppStrings._(this.isThai);
 
-  factory AppStrings.of(AppLanguage lang) => AppStrings._(lang == AppLanguage.th);
+  factory AppStrings.of(AppLanguage lang) =>
+      AppStrings._(lang == AppLanguage.th);
 
   final bool isThai;
 
@@ -39,19 +40,11 @@ class AppStrings {
   // Settings
   String get settings => isThai ? 'ตั้งค่า' : 'Settings';
   String get language => isThai ? 'ภาษา' : 'Language';
-  String get languageSubtitle =>
-      isThai ? 'เลือกภาษาอังกฤษหรือภาษาไทย' : 'Choose English or Thai';
   String get appearance => isThai ? 'ธีม' : 'Appearance';
-  String get appearanceSubtitle => isThai
-      ? 'เลือกระบบ สว่าง หรือมืด'
-      : 'Choose System, Light, or Dark theme';
   String get themeSystem => isThai ? 'ระบบ' : 'System';
   String get themeLight => isThai ? 'สว่าง' : 'Light';
   String get themeDark => isThai ? 'มืด' : 'Dark';
   String get units => isThai ? 'หน่วยวัด' : 'Units';
-  String get unitsSubtitle => isThai
-      ? 'หน่วยน้ำหนักเริ่มต้นสำหรับบันทึกและโปรไฟล์'
-      : 'Default weight unit across logging and profiles';
   String get unitKg => isThai ? 'กิโลกรัม (kg)' : 'Kilograms (kg)';
   String get unitLb => isThai ? 'ปอนด์ (lb)' : 'Pounds (lb)';
   String get notifications => isThai ? 'การแจ้งเตือน' : 'Notifications';
@@ -100,9 +93,8 @@ class AppStrings {
   String get readyForToday => isThai ? 'พร้อมสำหรับวันนี้' : 'Ready for today';
   String loggedToday(int count) =>
       isThai ? 'บันทึกแล้ว $count' : '$count logged today';
-  String foodPortionFor(String petName) => isThai
-      ? 'ปริมาณอาหารของ $petName'
-      : 'Food portion, saved for $petName';
+  String foodPortionFor(String petName) =>
+      isThai ? 'ปริมาณอาหารของ $petName' : 'Food portion, saved for $petName';
   String get noMealYet => isThai ? 'ยังไม่ได้ให้อาหาร' : 'No meal yet';
   String get tapToLog => isThai ? 'แตะเพื่อบันทึก' : 'Tap to log';
   String fedAt(String time) => isThai ? 'ให้แล้ว $time ✓' : 'Fed $time ✓';
@@ -122,7 +114,8 @@ class AppStrings {
   String snoozeTitle(String title) =>
       isThai ? 'เลื่อน "$title"' : 'Snooze "$title"';
   String get snooze1Hour => isThai ? 'อีก 1 ชั่วโมง' : 'In 1 hour';
-  String get snoozeTonight => isThai ? 'คืนนี้ (20:00 น.)' : 'Tonight (8:00 pm)';
+  String get snoozeTonight =>
+      isThai ? 'คืนนี้ (20:00 น.)' : 'Tonight (8:00 pm)';
   String get snoozeTomorrow => isThai ? 'พรุ่งนี้เช้า' : 'Tomorrow morning';
   String get snoozeNextWeek => isThai ? 'สัปดาห์หน้า' : 'Next week';
   String loggedForPet(String item, String petName) =>
@@ -137,8 +130,9 @@ class AppStrings {
   String completedForPet(String title, String petName) => isThai
       ? 'ทำ "$title" ให้ $petName เรียบร้อย'
       : 'Completed $title for $petName';
-  String skippedForPet(String title, String petName) =>
-      isThai ? 'ข้าม "$title" ของ $petName แล้ว' : 'Skipped $title for $petName';
+  String skippedForPet(String title, String petName) => isThai
+      ? 'ข้าม "$title" ของ $petName แล้ว'
+      : 'Skipped $title for $petName';
   String snoozedMessage(String title) =>
       isThai ? 'เลื่อน "$title" แล้ว' : 'Snoozed "$title"';
 
@@ -157,23 +151,23 @@ class AppStrings {
 
   // Sizes & Meal slots
   String sizeLabel(String size) => switch (size) {
-        'small' => isThai ? 'เล็ก' : 'Small',
-        'large' => isThai ? 'ใหญ่' : 'Large',
-        _ => isThai ? 'กลาง' : 'Medium',
-      };
+    'small' => isThai ? 'เล็ก' : 'Small',
+    'large' => isThai ? 'ใหญ่' : 'Large',
+    _ => isThai ? 'กลาง' : 'Medium',
+  };
 
   String gramsHint(String size) => switch (size) {
-        'small' => isThai ? 'ประมาณ 60 กรัม' : 'about 60 g',
-        'large' => isThai ? 'ประมาณ 180 กรัม' : 'about 180 g',
-        _ => isThai ? 'ประมาณ 120 กรัม' : 'about 120 g',
-      };
+    'small' => isThai ? 'ประมาณ 60 กรัม' : 'about 60 g',
+    'large' => isThai ? 'ประมาณ 180 กรัม' : 'about 180 g',
+    _ => isThai ? 'ประมาณ 120 กรัม' : 'about 120 g',
+  };
 
   String mealSlotLabel(MealSlot slot) => switch (slot) {
-        MealSlot.breakfast => isThai ? 'มื้อเช้า' : 'Breakfast',
-        MealSlot.lunch => isThai ? 'มื้อกลางวัน' : 'Lunch',
-        MealSlot.dinner => isThai ? 'มื้อเย็น' : 'Dinner',
-        MealSlot.snack => isThai ? 'ของว่าง' : 'Snack',
-      };
+    MealSlot.breakfast => isThai ? 'มื้อเช้า' : 'Breakfast',
+    MealSlot.lunch => isThai ? 'มื้อกลางวัน' : 'Lunch',
+    MealSlot.dinner => isThai ? 'มื้อเย็น' : 'Dinner',
+    MealSlot.snack => isThai ? 'ของว่าง' : 'Snack',
+  };
 
   String relativeDueLabel(DateTime due) {
     final now = DateTime.now();
@@ -200,8 +194,7 @@ class AppStrings {
       isThai ? 'ค้นหาไทม์ไลน์...' : 'Search timeline...';
   String get timelineStartsHere =>
       isThai ? 'ไทม์ไลน์ของคุณเริ่มที่นี่' : 'Your timeline starts here';
-  String get addFirstEvent =>
-      isThai ? 'เพิ่มเหตุการณ์แรก' : 'Add first event';
+  String get addFirstEvent => isThai ? 'เพิ่มเหตุการณ์แรก' : 'Add first event';
   String get noMatchingMoments =>
       isThai ? 'ไม่พบรายการที่ตรงกัน' : 'No matching moments found';
   String get clearFilters => isThai ? 'ล้างตัวกรอง' : 'Clear filters';
@@ -217,33 +210,33 @@ class AppStrings {
   String get categoryAll => isThai ? 'ทั้งหมด' : 'All';
 
   String categoryLabel(EventCategory category) => switch (category) {
-        EventCategory.dailyCare => isThai ? 'ดูแลรายวัน' : 'Daily care',
-        EventCategory.health => isThai ? 'สุขภาพ' : 'Health',
-        EventCategory.money => isThai ? 'ค่าใช้จ่าย' : 'Money',
-        EventCategory.memories => isThai ? 'ความทรงจำ' : 'Memories',
-        EventCategory.records => isThai ? 'เอกสาร' : 'Records',
-      };
+    EventCategory.dailyCare => isThai ? 'ดูแลรายวัน' : 'Daily care',
+    EventCategory.health => isThai ? 'สุขภาพ' : 'Health',
+    EventCategory.money => isThai ? 'ค่าใช้จ่าย' : 'Money',
+    EventCategory.memories => isThai ? 'ความทรงจำ' : 'Memories',
+    EventCategory.records => isThai ? 'เอกสาร' : 'Records',
+  };
 
   String eventTypeLabel(EventType type) => switch (type) {
-        EventType.meal => isThai ? 'อาหาร' : 'Meal',
-        EventType.water => isThai ? 'น้ำดื่ม' : 'Water',
-        EventType.walk => isThai ? 'เดินเล่น' : 'Walk',
-        EventType.treat => isThai ? 'ขนม' : 'Treat',
-        EventType.potty => isThai ? 'ขับถ่าย' : 'Potty',
-        EventType.vaccine => isThai ? 'วัคซีน' : 'Vaccine',
-        EventType.vetVisit => isThai ? 'พบสัตวแพทย์' : 'Vet visit',
-        EventType.medication => isThai ? 'ยา/ป้องกัน' : 'Medication',
-        EventType.weight => isThai ? 'น้ำหนัก' : 'Weight',
-        EventType.symptom => isThai ? 'อาการ' : 'Symptom',
-        EventType.grooming => isThai ? 'อาบน้ำตัดขน' : 'Grooming',
-        EventType.expense => isThai ? 'ค่าใช้จ่าย' : 'Expense',
-        EventType.milestone => isThai ? 'ก้าวสำคัญ' : 'Milestone',
-        EventType.photo => isThai ? 'รูปภาพ' : 'Photo',
-        EventType.note => isThai ? 'บันทึก' : 'Note',
-        EventType.trip => isThai ? 'ท่องเที่ยว' : 'Trip',
-        EventType.document => isThai ? 'เอกสาร' : 'Document',
-        EventType.renewal => isThai ? 'ต่ออายุ' : 'Renewal',
-      };
+    EventType.meal => isThai ? 'อาหาร' : 'Meal',
+    EventType.water => isThai ? 'น้ำดื่ม' : 'Water',
+    EventType.walk => isThai ? 'เดินเล่น' : 'Walk',
+    EventType.treat => isThai ? 'ขนม' : 'Treat',
+    EventType.potty => isThai ? 'ขับถ่าย' : 'Potty',
+    EventType.vaccine => isThai ? 'วัคซีน' : 'Vaccine',
+    EventType.vetVisit => isThai ? 'พบสัตวแพทย์' : 'Vet visit',
+    EventType.medication => isThai ? 'ยา/ป้องกัน' : 'Medication',
+    EventType.weight => isThai ? 'น้ำหนัก' : 'Weight',
+    EventType.symptom => isThai ? 'อาการ' : 'Symptom',
+    EventType.grooming => isThai ? 'อาบน้ำตัดขน' : 'Grooming',
+    EventType.expense => isThai ? 'ค่าใช้จ่าย' : 'Expense',
+    EventType.milestone => isThai ? 'ก้าวสำคัญ' : 'Milestone',
+    EventType.photo => isThai ? 'รูปภาพ' : 'Photo',
+    EventType.note => isThai ? 'บันทึก' : 'Note',
+    EventType.trip => isThai ? 'ท่องเที่ยว' : 'Trip',
+    EventType.document => isThai ? 'เอกสาร' : 'Document',
+    EventType.renewal => isThai ? 'ต่ออายุ' : 'Renewal',
+  };
 
   // Costs
   String get thisMonth => isThai ? 'เดือนนี้' : 'This month';
@@ -251,8 +244,7 @@ class AppStrings {
   String get noExpensesYet =>
       isThai ? 'ยังไม่มีรายการค่าใช้จ่าย' : 'No expenses logged yet';
   String get logExpense => isThai ? 'บันทึกค่าใช้จ่าย' : 'Log expense';
-  String get recentExpenses =>
-      isThai ? 'ค่าใช้จ่ายล่าสุด' : 'RECENT EXPENSES';
+  String get recentExpenses => isThai ? 'ค่าใช้จ่ายล่าสุด' : 'RECENT EXPENSES';
 
   // Pets & Create Pet
   String get yourPets => isThai ? 'สัตว์เลี้ยงของคุณ' : 'Your pets';
@@ -261,44 +253,44 @@ class AppStrings {
       ? 'เพิ่มสัตว์เลี้ยงตัวแรกเพื่อเริ่มบันทึกเรื่องราว'
       : 'Add your first pet to start keeping their story';
   String get allUpToDate => isThai ? 'อัปเดตครบแล้ว' : 'All up to date';
-  String get meetYourPet => isThai ? 'ทำความรู้จักสัตว์เลี้ยง' : 'Meet your pet';
-  String get photoPickerSoon => isThai
-      ? 'ตัวเลือกรูปภาพจะเพิ่มเร็วๆ นี้'
-      : 'Photo library picker coming soon';
+  String get meetYourPet => isThai ? 'ยินดีต้อนรับ' : 'Welcome';
   String get nameLabel => isThai ? 'ชื่อ' : 'Name';
   String get speciesLabel => isThai ? 'ชนิดสัตว์' : 'Species';
   String get birthdayLabel => isThai ? 'วันเกิด' : 'Birthday';
-  String get selectBirthdayHint => isThai
-      ? 'เลือกวันเกิดหรือวันที่รับเลี้ยง'
-      : 'Select birthday or adoption date';
-  String get approxAgeToggle => isThai
-      ? 'ไม่แน่ใจ? ใช้อายุโดยประมาณแทน'
-      : 'Not sure? Use an approximate age instead';
-  String get hideApproxAge =>
-      isThai ? 'ซ่อนอายุโดยประมาณ' : 'Hide approximate age';
+  String get selectBirthdayHint => isThai ? 'เลือกวันเกิด' : 'Select birthday';
+  String get adoptionDateLabel => isThai ? 'วันที่รับเลี้ยง' : 'Adoption date';
+  String get selectAdoptionDateHint =>
+      isThai ? 'เลือกวันที่รับเลี้ยง' : 'Select adoption date';
+  String get breedLabel => isThai ? 'สายพันธุ์' : 'Breed';
+  String get breedHint =>
+      isThai ? 'ค้นหาหรือพิมพ์สายพันธุ์...' : 'Search or type breed...';
+  String get enterPetNameWarning =>
+      isThai ? 'กรุณากรอกชื่อสัตว์เลี้ยง' : 'Please enter your pet’s name';
+  String get enterSpeciesWarning =>
+      isThai ? 'กรุณากรอกชนิดสัตว์' : 'Please enter a species';
+  String get adoptionBeforeBirthdayWarning => isThai
+      ? 'วันที่รับเลี้ยงต้องไม่ก่อนวันเกิด'
+      : 'Adoption date cannot be earlier than birthday';
+  String get enterTitleWarning =>
+      isThai ? 'กรุณากรอกหัวข้อ' : 'Please enter a title';
+  String get enterValidAmountWarning =>
+      isThai ? 'กรุณากรอกจำนวนเงินที่ถูกต้อง' : 'Please enter a valid amount';
   String get sizeLabelTitle => isThai ? 'ขนาดตัว' : 'Size';
-  String get suggestedCareTitle =>
-      isThai ? 'เพิ่มตารางดูแลแนะนำ' : 'Add suggested care schedule';
-  String get suggestedCareSubtitle => isThai
-      ? 'วัคซีนและการป้องกัน กรุณาปรึกษาสัตวแพทย์'
-      : 'Vaccines and preventives. Check with your vet.';
   String savePetCta(String name) => name.isEmpty
       ? (isThai ? 'บันทึกสัตว์เลี้ยง' : 'Save pet')
       : (isThai ? 'บันทึก $name' : 'Save $name');
   String welcomeHome(String name) =>
-      isThai ? 'ยินดีต้อนรับกลับบ้าน, $name' : 'Welcome home, $name';
-  String get timelineStartsToday =>
-      isThai ? 'ไทม์ไลน์ของคุณเริ่มตั้งแต่วันนี้' : 'Your timeline starts today.';
+      isThai ? 'ยินดีต้อนรับสู่ครอบครัว, $name' : 'Welcome home, $name';
   String get goToToday => isThai ? 'ไปที่หน้าวันนี้' : 'Go to Today';
 
   String speciesName(String code) => switch (code.toLowerCase()) {
-        'dog' => isThai ? 'สุนัข' : 'Dog',
-        'cat' => isThai ? 'แมว' : 'Cat',
-        'rabbit' => isThai ? 'กระต่าย' : 'Rabbit',
-        'bird' => isThai ? 'นก' : 'Bird',
-        'other' => isThai ? 'อื่นๆ' : 'Other',
-        _ => code,
-      };
+    'dog' => isThai ? 'สุนัข' : 'Dog',
+    'cat' => isThai ? 'แมว' : 'Cat',
+    'rabbit' => isThai ? 'กระต่าย' : 'Rabbit',
+    'bird' => isThai ? 'นก' : 'Bird',
+    'other' => isThai ? 'อื่นๆ' : 'Other',
+    _ => code,
+  };
 
   // Add Event / More Types / Reminders
   String get whatHappened => isThai ? 'มีอะไรเกิดขึ้น?' : 'What happened?';
@@ -319,4 +311,203 @@ class AppStrings {
   String get saveReminder => isThai ? 'บันทึกการแจ้งเตือน' : 'Save reminder';
   String get addForDay => isThai ? 'เพิ่มวันนี้' : 'Add for day';
   String get allUpcoming => isThai ? 'ทั้งหมดที่กำลังจะถึง' : 'ALL UPCOMING';
+
+  // Notifications, Export, and Photo Picker
+  String get enableNotifications =>
+      isThai ? 'อนุญาตการแจ้งเตือน' : 'Enable notifications';
+  String get sendTestNotification =>
+      isThai ? 'ส่งการแจ้งเตือนทดสอบ' : 'Send test notification';
+  String get notificationsSheetNote => isThai
+      ? 'ระบบจะตั้งเวลาแจ้งเตือนล่วงหน้าสูงสุด 50 รายการ และอัปเดตทุกครั้งที่เปิดแอป ลองทดสอบขณะเปิดโหมดประหยัดแบตเตอรี่บนเครื่องจริงด้วย'
+      : 'Schedules up to the next 50 upcoming reminders and refreshes each time the app opens. Test on a real phone with battery saver enabled.';
+  String get notificationPermissionGranted => isThai
+      ? 'เปิดสิทธิ์การแจ้งเตือนแล้ว'
+      : 'Notification permissions updated';
+  String get testNotificationTitle =>
+      isThai ? 'แจ้งเตือนการดูแลสัตว์เลี้ยง' : 'Pet care reminder test';
+  String get testNotificationBody => isThai
+      ? 'การแจ้งเตือนบนอุปกรณ์ทำงานปกติ'
+      : 'Local reminders are working on this device.';
+  String get testNotificationSent =>
+      isThai ? 'ส่งการแจ้งเตือนทดสอบแล้ว' : 'Test notification sent';
+  String get shareJsonBackup =>
+      isThai ? 'บันทึก / แชร์ไฟล์ JSON' : 'Save or share JSON file';
+  String get copyJsonClipboard =>
+      isThai ? 'คัดลอก JSON ไปยังคลิปบอร์ด' : 'Copy JSON to clipboard';
+  String get jsonCopied =>
+      isThai ? 'คัดลอกข้อมูล JSON แล้ว' : 'JSON backup copied to clipboard';
+  String get jsonExportNote => isThai
+      ? 'ส่งออกข้อมูลครอบครัว สัตว์เลี้ยง เหตุการณ์ และการแจ้งเตือนทั้งหมดในเครื่องฟรี'
+      : 'Free backup of all local households, pets, events, and reminders.';
+  String get addPhoto => isThai ? 'เลือกรูปภาพ' : 'Choose photo';
+  String get changePhoto => isThai ? 'เปลี่ยนรูปภาพ' : 'Change photo';
+  String get removePhoto => isThai ? 'ลบรูปภาพ' : 'Remove photo';
+
+  // Account & Sign-In (Google & Email)
+  String get accountTitle => isThai ? 'บัญชีผู้ใช้' : 'Account';
+  String get signInPromptTitle => isThai ? 'เข้าสู่ระบบ' : 'Sign in';
+  String get signInPromptSubtitle => isThai
+      ? 'จำเป็นต้องเข้าสู่ระบบเพื่อใช้งานแอปและสำรองข้อมูล'
+      : 'Sign in required to access your pets and journal';
+  String get continueWithGoogle =>
+      isThai ? 'ดำเนินการต่อด้วย Google' : 'Continue with Google';
+  String get signInBlurb => isThai
+      ? 'เข้าสู่ระบบเพื่อใช้งานบันทึกการดูแลสัตว์เลี้ยง'
+      : 'Sign in to access your pet care journal.';
+  String get emailLabel => isThai ? 'อีเมล' : 'Email';
+  String get emailHint => 'you@example.com';
+  String get passwordLabel => isThai ? 'รหัสผ่าน' : 'Password';
+  String get passwordHint => isThai ? 'กรอกรหัสผ่าน' : 'Enter password';
+  String get signInWithEmail =>
+      isThai ? 'เข้าสู่ระบบด้วยอีเมล' : 'Sign in with Email';
+  String get useEmailToRegister =>
+      isThai ? 'เข้าสุ่ระบบด้วยอีเมล' : 'Sign in with Email';
+  String get emailSignInTitle =>
+      isThai ? 'เข้าสู่ระบบด้วยอีเมล' : 'Sign in with email';
+  String get orDivider => isThai ? 'หรือ' : 'or';
+  String get signedInWithGoogle =>
+      isThai ? 'เชื่อมต่อด้วย Google แล้ว' : 'Signed in with Google';
+  String get signedInWithEmail =>
+      isThai ? 'เข้าสู่ระบบด้วยอีเมลแล้ว' : 'Signed in with Email';
+  String get connectGoogleForSyncTitle =>
+      isThai ? 'เชื่อมต่อ Google เพื่อซิงค์ข้อมูล' : 'Connect Google for sync';
+  String get connectGoogleForSyncSubtitle => isThai
+      ? 'เชื่อมบัญชี Google ได้ทุกเมื่อ ข้อมูลทั้งหมดในเครื่องจะถูกผูกกับบัญชีของคุณอย่างปลอดภัย'
+      : 'Link your Google account anytime. All data saved on this device will stay safely linked to your account.';
+  String get connectGoogleButton =>
+      isThai ? 'เชื่อมต่อบัญชี Google' : 'Connect Google account';
+  String get unlinkGoogleAccount =>
+      isThai ? 'ยกเลิกการเชื่อมต่อ Google' : 'Unlink Google account';
+  String get unlinkGoogleConfirmTitle =>
+      isThai ? 'ยกเลิกการเชื่อมต่อบัญชี Google?' : 'Unlink Google account?';
+  String get unlinkGoogleConfirmBody => isThai
+      ? 'ข้อมูลสัตว์เลี้ยงและกิจกรรมทั้งหมดบนเครื่องนี้จะยังคงอยู่ หากคุณเคยเข้าสู่ระบบด้วยอีเมลมาก่อน ระบบจะกลับไปใช้บัญชีอีเมลนั้นให้อัตโนมัติ'
+      : 'All pets, events, and reminders saved on this device will stay intact. If you signed in with Email earlier, your Email session will be restored.';
+  String get unlinkAction => isThai ? 'ยกเลิกการเชื่อมต่อ' : 'Unlink';
+  String get enterEmailWarning =>
+      isThai ? 'กรุณากรอกอีเมล' : 'Please enter your email';
+  String get enterValidEmailWarning =>
+      isThai ? 'กรุณากรอกอีเมลให้ถูกต้อง' : 'Please enter a valid email';
+  String get enterPasswordWarning => isThai
+      ? 'กรุณากรอกรหัสผ่าน (อย่างน้อย 6 ตัวอักษร)'
+      : 'Please enter your password (min 6 characters)';
+  String get registerTab => isThai ? 'สมัครสมาชิก' : 'Register';
+  String get signInTab => isThai ? 'เข้าสู่ระบบ' : 'Sign in';
+  String get createAccountButton => isThai ? 'สร้างบัญชี' : 'Create account';
+  String get verifyEmailTitle =>
+      isThai ? 'ยืนยันอีเมลของคุณ' : 'Verify your email';
+  String verifyEmailSubtitle(String email) => isThai
+      ? 'เราส่งลิงก์ยืนยันไปที่ $email แล้ว กรุณาคลิกลิงก์ในอีเมลเพื่อเปิดใช้งานและเข้าสู่ระบบอัตโนมัติ'
+      : 'We sent a verification link to $email. Click the link in your email to activate and sign in automatically.';
+  String get iveVerifiedButton =>
+      isThai ? 'ยืนยันอีเมลแล้ว' : 'I’ve verified my email';
+  String get waitingForVerification =>
+      isThai ? 'กำลังรอการยืนยันอีเมล...' : 'Waiting for verification...';
+  String get resendVerificationEmail =>
+      isThai ? 'ส่งอีเมลยืนยันอีกครั้ง' : 'Resend verification email';
+  String resendInSeconds(int seconds) =>
+      isThai ? 'ส่งอีกครั้งใน $seconds วินาที' : 'Resend in ${seconds}s';
+  String get verificationEmailResent =>
+      isThai ? 'ส่งอีเมลยืนยันอีกครั้งแล้ว' : 'Verification email sent again.';
+  String get emailNotVerifiedYet => isThai
+      ? 'ยังไม่ได้ยืนยันอีเมล กรุณาคลิกลิงก์ในกล่องข้อความก่อน'
+      : 'Email not verified yet. Please click the link in your inbox first.';
+  String get useAnotherAccount =>
+      isThai ? 'ใช้บัญชีอื่น' : 'Use another account';
+  String get syncReadyTitle => isThai
+      ? 'ข้อมูลในเครื่องพร้อมสำหรับซิงค์'
+      : 'Local journal ready for sync';
+  String get syncReadySubtitle => isThai
+      ? 'ข้อมูลทั้งหมดยังเก็บในเครื่องอย่างปลอดภัย และการซิงค์บนคลาวด์จะเชื่อมต่อในเฟส 3'
+      : 'All pets, events, and reminders stay safely on this device until Phase 3 cloud sync launches.';
+  String get signOut => isThai ? 'ออกจากระบบ' : 'Sign out';
+
+  // Event photo upload
+  String get eventPhotoLabel =>
+      isThai ? 'รูปภาพ (ไม่บังคับ)' : 'Photo (optional)';
+  String get addEventPhoto => isThai ? 'เพิ่มรูปภาพ' : 'Add photo';
+  String get changeEventPhoto => isThai ? 'เปลี่ยนรูป' : 'Change';
+  String get removeEventPhoto => isThai ? 'ลบรูป' : 'Remove';
+  String get photoFromGallery => isThai ? 'เลือกจากคลังภาพ' : 'Gallery';
+  String get photoFromCamera => isThai ? 'ถ่ายรูป' : 'Camera';
+  String get freePhotoLimitHint => isThai
+      ? 'อัปโหลดได้ 1 รูป · ย่อขนาดอัตโนมัติ (Pro อัปโหลดได้หลายรูป)'
+      : '1 photo max · auto-resized (Pro: multiple)';
+  String get imageTooLargeWarning => isThai
+      ? 'รูปภาพใหญ่เกินไป (สูงสุด 2 MB หลังย่อขนาด) กรุณาเลือกรูปอื่น'
+      : 'Image is too large (max 2 MB after resize). Please choose another photo.';
+
+  // Timeline views
+  String get timelineImportant => isThai ? 'สำคัญ' : 'Important';
+  String get timelineDaily => isThai ? 'กิจวัตร' : 'Daily';
+  String get timelineWeight => isThai ? 'น้ำหนัก' : 'Weight';
+  String get heatmapAll => isThai ? 'ทั้งหมด' : 'All';
+  String get heatmapMeals => isThai ? 'อาหาร' : 'Meals';
+  String get heatmapWater => isThai ? 'น้ำ' : 'Water';
+  String get heatmapSnacks => isThai ? 'ขนม' : 'Snacks';
+  String get heatmapLess => isThai ? 'น้อย' : 'Less';
+  String get heatmapMore => isThai ? 'มาก' : 'More';
+  String get noImportantEvents =>
+      isThai ? 'ยังไม่มีเหตุการณ์สำคัญในหมู่นี้' : 'No important events yet';
+  String get noDailyLogsYet => isThai
+      ? 'ยังไม่มีบันทึกอาหาร น้ำ หรือขนมในเดือนนี้'
+      : 'No meal, water, or snack logs yet';
+  String get noWeightLogsYet =>
+      isThai ? 'ยังไม่มีบันทึกน้ำหนัก' : 'No weight entries yet';
+  String get weightLatest => isThai ? 'ล่าสุด' : 'Latest';
+  String get weightChange => isThai ? 'เปลี่ยนแปลง' : 'Change';
+  String dayLogsCount(int count) =>
+      isThai ? 'บันทึก $count รายการ' : '$count ${count == 1 ? 'log' : 'logs'}';
+  String get yesterday => isThai ? 'เมื่อวาน' : 'Yesterday';
+
+  // Calendar week start & reminders detail/edit
+  String get weekStartsOn => isThai ? 'เริ่มสัปดาห์' : 'Week start';
+  String get weekStartSun => isThai ? 'อา.' : 'Sun';
+  String get weekStartMon => isThai ? 'จ.' : 'Mon';
+  List<String> weekdayLabels(bool startOnSunday) {
+    if (isThai) {
+      return startOnSunday
+          ? const ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส']
+          : const ['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'];
+    }
+    return startOnSunday
+        ? const ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+        : const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  }
+
+  String get newReminderTitle => isThai ? 'เพิ่มการแจ้งเตือน' : 'New reminder';
+  String get editReminderTitle =>
+      isThai ? 'แก้ไขการแจ้งเตือน' : 'Edit reminder';
+  String get saveReminderButton =>
+      isThai ? 'บันทึกการแจ้งเตือน' : 'Save reminder';
+  String get repeatLabel => isThai ? 'ทำซ้ำ' : 'Repeat';
+  String get dueDateLabel => isThai ? 'วันครบกำหนด' : 'Due date';
+  String get categoryLabelTitle => isThai ? 'หมวดหมู่' : 'Category';
+  String get repeatOnce => isThai ? 'ครั้งเดียว' : 'Once';
+
+  // Weight insights
+  String get weightRange3M => isThai ? '3 เดือน' : '3M';
+  String get weightRange1Y => isThai ? '1 ปี' : '1Y';
+  String get weightRangeAll => isThai ? 'ทั้งหมด' : 'All';
+  String get weightNoLogsInRange => isThai
+      ? 'ไม่มีบันทึกน้ำหนักในช่วงเวลานี้'
+      : 'No weight entries in this range';
+  String weightHealthyRangeLabel(String rangeText) =>
+      isThai ? 'ช่วงน้ำหนักปกติ: $rangeText' : 'Healthy range: $rangeText';
+  String get weightVetGuideNote => isThai
+      ? 'เป็นเกณฑ์เบื้องต้นเท่านั้น กรุณาปรึกษาสัตวแพทย์'
+      : 'General guide only — consult your vet.';
+  String get weightInRange => isThai ? 'อยู่ในเกณฑ์' : 'In range';
+  String get weightAboveRange => isThai ? 'สูงกว่าเกณฑ์' : 'Above range';
+  String get weightBelowRange => isThai ? 'ต่ำกว่าเกณฑ์' : 'Below range';
+  String weightChangeAlert(double pct, int days) => isThai
+      ? 'น้ำหนักเปลี่ยน ${pct.abs().toStringAsFixed(0)}% ใน $days วัน ซึ่งมากกว่าปกติ แนะนำให้ปรึกษาสัตวแพทย์'
+      : 'Weight changed ${pct.abs().toStringAsFixed(0)}% in $days days. This is a bigger change than usual — consider mentioning it to your vet.';
+  String weightTrendUp(String delta) =>
+      isThai ? 'เพิ่มขึ้น $delta จากครั้งก่อน' : 'Up $delta since last check';
+  String weightTrendDown(String delta) =>
+      isThai ? 'ลดลง $delta จากครั้งก่อน' : 'Down $delta since last check';
+  String get weightTrendSteady =>
+      isThai ? 'คงที่จากครั้งก่อน' : 'Steady since last check';
+  String get weightLogAction => isThai ? 'บันทึก' : 'Log';
 }

@@ -9,6 +9,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/inline_field_error.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
@@ -19,6 +20,7 @@ Future<String?> showLogWeightSheet(
   BuildContext context, {
   required Pet pet,
   double? lastWeightKg,
+  DateTime? occurredAt,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -28,6 +30,7 @@ Future<String?> showLogWeightSheet(
     builder: (context) => _LogWeightSheet(
       pet: pet,
       lastWeightKg: lastWeightKg,
+      occurredAt: occurredAt,
     ),
   );
 }
@@ -36,10 +39,12 @@ class _LogWeightSheet extends ConsumerStatefulWidget {
   const _LogWeightSheet({
     required this.pet,
     this.lastWeightKg,
+    this.occurredAt,
   });
 
   final Pet pet;
   final double? lastWeightKg;
+  final DateTime? occurredAt;
 
   @override
   ConsumerState<_LogWeightSheet> createState() => _LogWeightSheetState();
@@ -49,6 +54,7 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
   final TextEditingController _controller = TextEditingController();
   String _unit = 'kg';
   bool _saving = false;
+  String? _weightError;
 
   @override
   void initState() {
@@ -78,13 +84,14 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
     final s = ref.read(stringsProvider);
     final kg = _parsedKg;
     if (kg == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.enterValidWeight)),
-      );
+      setState(() => _weightError = s.enterValidWeight);
       return;
     }
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _weightError = null;
+    });
     try {
       final raw = double.parse(_controller.text.trim().replaceAll(',', '.'));
       final db = ref.read(appDatabaseProvider);
@@ -95,7 +102,7 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
         subtype: 'weigh_in',
         title: 'Weight: ${raw.toStringAsFixed(1)} $_unit',
         value: double.parse(kg.toStringAsFixed(2)),
-        occurredAt: DateTime.now(),
+        occurredAt: widget.occurredAt ?? DateTime.now(),
       );
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.of(context).pop(eventId);
@@ -130,28 +137,22 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
           child: Container(
             decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: isDark
-                    ? [
-                        const Color(0xFF2B2724).withValues(alpha: 0.92),
-                        AppColors.darkBackground.withValues(alpha: 0.95),
-                      ]
-                    : [
-                        Colors.white.withValues(alpha: 0.90),
-                        AppColors.bgMid.withValues(alpha: 0.94),
-                      ],
-              ),
+              color: isDark
+                  ? const Color(0xFF221F1C).withValues(alpha: 0.72)
+                  : Colors.white.withValues(alpha: 0.68),
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(32)),
               border: Border(
                 top: BorderSide(
-                  color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.90),
-                  width: 1.2,
+                  color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
+                  width: 1.0,
                 ),
               ),
             ),
@@ -172,6 +173,8 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
                   const SizedBox(height: 14),
                   GlassSurface(
                     borderRadius: 20,
+                    borderColor:
+                        _weightError != null ? AppColors.overdue : null,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: TextField(
                       controller: _controller,
@@ -179,7 +182,7 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
                         decimal: true,
                       ),
                       autofocus: true,
-                      onChanged: (_) => setState(() {}),
+                      onChanged: (_) => setState(() => _weightError = null),
                       style: AppTheme.headingStyle(
                         fontSize: 28,
                         color: onSurface,
@@ -195,6 +198,7 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
                       ),
                     ),
                   ),
+                  InlineFieldError(message: _weightError),
                   if (deltaText != null) ...[
                     const SizedBox(height: 8),
                     Text(

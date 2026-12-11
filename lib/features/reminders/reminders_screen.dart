@@ -5,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
+import '../../domain/reminder_schedule.dart';
 import 'add_reminder_sheet.dart';
 
 /// Screen 7: Reminders Calendar view with per-pet colored dots, day list,
@@ -42,10 +44,32 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  void _openReminderDetail(Reminder reminder, Pet? pet) {
+    showReminderDetailSheet(
+      context,
+      reminder: reminder,
+      pet: pet,
+      onComplete: () {
+        ref.read(appDatabaseProvider).completeReminder(reminder);
+        HapticFeedback.mediumImpact();
+      },
+      onEdit: () => showAddReminderSheet(
+        context,
+        existingReminder: reminder,
+      ),
+      onDelete: () {
+        ref.read(appDatabaseProvider).softDeleteReminder(reminder.id);
+        HapticFeedback.lightImpact();
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = ref.watch(stringsProvider);
+    final startOnSunday =
+        ref.watch(weekStartProvider) == CalendarWeekStart.sunday;
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
 
@@ -61,8 +85,9 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
       for (final p in pets) p.id: p.name,
     };
 
-    final dayReminders =
-        reminders.where((r) => _sameDay(r.nextDue, _selectedDay)).toList();
+    final dayReminders = reminders
+        .where((r) => reminderOccursOnDay(r, _selectedDay))
+        .toList();
 
     return Scaffold(
       body: AmbientBackground(
@@ -126,11 +151,17 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                           onPressed: () => _shiftMonth(-1),
                           icon: Icon(Icons.chevron_left, color: onSurface),
                         ),
-                        Text(
-                          _monthYearLabel(_focusedMonth),
-                          style: AppTheme.headingStyle(
-                            fontSize: 18,
-                            color: onSurface,
+                        Expanded(
+                          child: Center(
+                            child: Text(
+                              _monthYearLabel(_focusedMonth),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.headingStyle(
+                                fontSize: 18,
+                                color: onSurface,
+                              ),
+                            ),
                           ),
                         ),
                         IconButton(
@@ -142,15 +173,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        for (final wd in const [
-                          'Mon',
-                          'Tue',
-                          'Wed',
-                          'Thu',
-                          'Fri',
-                          'Sat',
-                          'Sun',
-                        ])
+                        for (final wd in s.weekdayLabels(startOnSunday))
                           Expanded(
                             child: Center(
                               child: Text(
@@ -168,6 +191,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     _MonthGrid(
                       month: _focusedMonth,
                       selectedDay: _selectedDay,
+                      startOnSunday: startOnSunday,
                       reminders: reminders,
                       petIndexById: petIndexById,
                       onSelectDay: (d) => setState(() => _selectedDay = d),
@@ -215,6 +239,10 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     child: _CalendarReminderRow(
                       reminder: r,
                       petName: petNameById[r.petId] ?? 'Pet',
+                      onTap: () => _openReminderDetail(
+                        r,
+                        pets.where((p) => p.id == r.petId).firstOrNull,
+                      ),
                       onComplete: () {
                         ref.read(appDatabaseProvider).completeReminder(r);
                         HapticFeedback.mediumImpact();
@@ -254,6 +282,10 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                       reminder: r,
                       petName: petNameById[r.petId] ?? 'Pet',
                       showDate: true,
+                      onTap: () => _openReminderDetail(
+                        r,
+                        pets.where((p) => p.id == r.petId).firstOrNull,
+                      ),
                       onComplete: () {
                         ref.read(appDatabaseProvider).completeReminder(r);
                         HapticFeedback.mediumImpact();
@@ -314,6 +346,7 @@ class _MonthGrid extends StatelessWidget {
   const _MonthGrid({
     required this.month,
     required this.selectedDay,
+    required this.startOnSunday,
     required this.reminders,
     required this.petIndexById,
     required this.onSelectDay,
@@ -322,6 +355,7 @@ class _MonthGrid extends StatelessWidget {
 
   final DateTime month;
   final DateTime selectedDay;
+  final bool startOnSunday;
   final List<Reminder> reminders;
   final Map<String, int> petIndexById;
   final ValueChanged<DateTime> onSelectDay;
@@ -331,7 +365,8 @@ class _MonthGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final leadingBlanks = month.weekday - 1; // Monday = 0
+    final leadingBlanks =
+        startOnSunday ? (month.weekday % 7) : (month.weekday - 1);
     final totalCells = ((leadingBlanks + daysInMonth + 6) ~/ 7) * 7;
     final today = DateTime.now();
 
@@ -359,10 +394,7 @@ class _MonthGrid extends StatelessWidget {
             date.day == today.day;
 
         final dayDots = reminders
-            .where((r) =>
-                r.nextDue.year == date.year &&
-                r.nextDue.month == date.month &&
-                r.nextDue.day == date.day)
+            .where((r) => reminderOccursOnDay(r, date))
             .map((r) => AppColors.petColorAt(petIndexById[r.petId] ?? 0))
             .toSet()
             .take(3)
@@ -432,6 +464,7 @@ class _CalendarReminderRow extends StatelessWidget {
     required this.petName,
     required this.onComplete,
     required this.onDelete,
+    this.onTap,
     this.showDate = false,
   });
 
@@ -439,6 +472,7 @@ class _CalendarReminderRow extends StatelessWidget {
   final String petName;
   final VoidCallback onComplete;
   final VoidCallback onDelete;
+  final VoidCallback? onTap;
   final bool showDate;
 
   @override
@@ -475,23 +509,27 @@ class _CalendarReminderRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  reminder.title,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: onSurface,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    reminder.title,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: onSurface,
+                    ),
                   ),
-                ),
-                Text(
-                  '$dateText$petName • $repeatLabel',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: subtextColor,
+                  Text(
+                    '$dateText$petName • $repeatLabel',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: subtextColor,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           IconButton(

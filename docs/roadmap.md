@@ -6,24 +6,26 @@ This project follows a **local-first** architecture: the Flutter app works offli
 
 Goal: get to a usable daily pet care app offline without waiting for a backend.
 
-- [x] **Local DB & Providers:** Drift SQLite (`Households`, `Pets`, `Events`, `Reminders`) with UUID PKs, soft deletes (`deletedAt`), Riverpod streams, and Drift Web WASM support (`web/sqlite3.wasm`, `web/drift_worker.js`).
-- [x] **Liquid Glass UI & Preferences:** Light/Dark Liquid Glass design system, floating bottom-center `LiquidGlassNavBar`, vector `PetAvatarArt`, and `shared_preferences` persistence for **Language (EN / ไทย)**, **Appearance (System / Light / Dark)**, and **Weight units (`kg` / `lb`)**.
-- [x] **Create Pet & Pets List (Screens 2, 8):** Species selector, birthday/approx age, size class, suggested reminders, celebration modal, and active pets list.
-- [x] **Today Quick Care & Reminders (Screens 3, 7):** Pet carousel, 3×2 care grid (**Breakfast / Lunch / Dinner** tick toggles, **Snack `+1`/`−`**, **Drink water `+1`/`−`**, **Weight**), Reminders calendar view, Add Reminder sheet, and swipe-to-snooze/skip.
-- [x] **Timeline & Add/Edit Event (Screens 4–6):** Monthly chronological feed, search + 5-category filters, milestone hero card, 2-tap Add Event sheet + More Types search, Event Detail + Edit & soft-delete.
+- [x] **Local DB & Providers:** Drift SQLite (`Households`, `Pets`, `Events`, `Reminders`) with UUID PKs, soft deletes (`deletedAt`), persistent `petOrderProvider`, Riverpod streams, and Drift Web WASM support (`web/sqlite3.wasm`, `web/drift_worker.js`).
+- [x] **Gaussian Frosted Glass UI & Global Preferences:** Smooth `BackdropGroup` / `BackdropFilter.grouped` + `RepaintBoundary` rendering across Light & Dark modes, blurred floating bottom `LiquidGlassNavBar` (centered `+` icon), swipeable 4-tab `PageView`, unified EN/TH fonts, inline field error validation, and compact single-line Settings for **Language (EN / ไทย)**, **Appearance (System / Sun / Moon)**, **Units (`kg` / `lb`)**, and **Week Start (`Sun` / `Mon`, default `Sun`)**.
+- [x] **Forced Auth (Google + Verified Email):** Centered 2-step sign-in (`Google Sign-In` + Firebase Auth Email registration/sign-in on `pet-tracker-hb-2026`) with automatic email verification link polling, post-login Google account linking (`linkGoogleAccount` migrates local data safely), and **Unlink Google account** restoring linked Email sessions or preserving local records.
+- [x] **Create Pet & Pets List (Screens 2, 8):** Species selector, searchable type-to-find `BreedPickerField`, linked birthday & adoption date boxes (no approximate-age/schedule toggle on creation), drag-to-reorder `PetsScreen` synced with Today carousel, and an `"Add pet"` button positioned under the last pet.
+- [x] **Today Quick Care & Reminders (Screens 3, 7):** Pet carousel, nested swipeable `PageView` 3×2 care card for backdating logs up to the pet's adoption date (with clickable date picker jump), clickable **Coming up** reminder rows opening `showReminderDetailSheet` for viewing/editing, swipe-to-snooze/skip, and a repeating `RemindersScreen` calendar (`reminderOccursOnDay` / `advanceReminderDate`) obeying `weekStartProvider`.
+- [x] **Timeline & Add/Edit Event (Screens 4–6):** **Important**-first default view (search removed), dedicated **Daily** calendar heatmap (`Meals` / `Water` / `Snacks`), **Weight** line chart (`_WeightChartPainter`), category chips, 2-tap Add Event with Material icons & compact More grid, 1-photo event upload (auto-resized `1280px` max, `2 MB` cap; multi-photo planned for Pro), and Event Detail + Edit/Delete.
 - [x] **Pet Profile & Edit Pet (Screen 9):** Overview, Health, Records, and Costs tabs + full Edit/Delete sheet.
-- [ ] **Local Push Notifications:** Wire `flutter_local_notifications` + `timezone` so scheduled reminders fire on device.
-- [ ] **Pet Photos:** Real photo selection from camera/library (`image_picker` / `photo_manager`).
+- [x] **Local Push Notifications:** Wired `flutter_local_notifications` + `timezone` with Android 13+ permission, exact alarms, boot receiver, and a 50-item rolling window refreshed on app resume for iOS.
+- [x] **Pet Photos:** Gallery photo picker (`image_picker`) in Create Pet and Edit Pet backed by `Pets.photoRef` with vector avatar fallback.
+- [x] **App ID & CI:** Set `work.highbridge.pettracker` on Android and iOS (removed `share_plus` to avoid KGP warning), and configured `.github/workflows/ci.yml` (`flutter analyze` + 45 unit/DB/widget tests).
 
 ## Phase 2 — Insights, Records & Export (Flutter)
 
 Goal: turn logged events into long-term value for pet owners and vets.
 
-- [ ] **Weight & Health Charts (Screen 10):** `fl_chart` line chart with date range filters, species healthy-range band, and 10%/30-day weight change alert.
+- [x] **Enhanced Health Insights (Screen 10):** Date range filters (`3M`, `1Y`, `All`), species & size healthy-range band, interactive chart points, and 10%/30-day weight change alerts across Timeline Weight and Pet Profile Health tabs.
 - [ ] **Costs Dashboard (Screen 11):** 12-month bar chart, category breakdown, and budget alerts (monthly & lifetime totals + expense feed already live).
 - [ ] **Memories & Milestones (Screen 12):** On-this-day cards and shareable on-device image cards.
-- [ ] **Vet Summary & Pet Passport (Screen 13):** PDF generation & system share sheet (`pdf` + `printing`).
-- [ ] **Data Export (Screen 19):** Free JSON and CSV export of all local data.
+- [ ] **Vet Summary & Pet Passport (Screen 13):** PDF generation & system share sheet (`pdf` + `printing`), and Pro multi-photo event attachments.
+- [ ] **Data Export UI (Screen 19):** Backend JSON serializer (`exportAllDataAsJson`) is kept in `AppDatabase`; Export Data Settings tile was temporarily removed alongside `share_plus` until Phase 2/3 export/account deletion launches.
 
 ## Phase 3 — Backend & Multi-User Sync (Sibling `../backend` Cargo workspace)
 

@@ -58,13 +58,22 @@ abstract final class AppColors {
   }
 }
 
-/// Material 3 light & dark themes with Fredoka/Nunito (EN) and Prompt/NotoSansThai (TH).
+/// Material 3 light & dark themes with Fredoka/Nunito (EN) and NotoSansThai (TH).
 abstract final class AppTheme {
+  static bool _isThai = false;
+
   static TextStyle headingStyle({
     double fontSize = 22,
     FontWeight fontWeight = FontWeight.w600,
     Color? color,
   }) {
+    if (_isThai) {
+      return GoogleFonts.notoSansThai(
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        color: color,
+      );
+    }
     return GoogleFonts.fredoka(
       fontSize: fontSize,
       fontWeight: fontWeight,
@@ -76,10 +85,12 @@ abstract final class AppTheme {
   static ThemeData get dark => darkTheme();
 
   static ThemeData lightTheme({bool isThai = false}) {
+    _isThai = isThai;
     final base = ThemeData.light(useMaterial3: true);
     final textTheme = _applyFonts(base.textTheme, AppColors.ink, isThai: isThai);
     return _buildTheme(
       brightness: Brightness.light,
+      isThai: isThai,
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.ctaEnd,
         brightness: Brightness.light,
@@ -99,6 +110,7 @@ abstract final class AppTheme {
   }
 
   static ThemeData darkTheme({bool isThai = false}) {
+    _isThai = isThai;
     final base = ThemeData.dark(useMaterial3: true);
     final textTheme = _applyFonts(
       base.textTheme,
@@ -107,6 +119,7 @@ abstract final class AppTheme {
     );
     return _buildTheme(
       brightness: Brightness.dark,
+      isThai: isThai,
       colorScheme: ColorScheme.fromSeed(
         seedColor: AppColors.peach,
         brightness: Brightness.dark,
@@ -133,22 +146,23 @@ abstract final class AppTheme {
 
     if (isThai) {
       return colored.copyWith(
-        displayLarge: GoogleFonts.prompt(textStyle: colored.displayLarge),
-        displayMedium: GoogleFonts.prompt(textStyle: colored.displayMedium),
-        displaySmall: GoogleFonts.prompt(textStyle: colored.displaySmall),
-        headlineLarge: GoogleFonts.prompt(
+        displayLarge: GoogleFonts.notoSansThai(textStyle: colored.displayLarge),
+        displayMedium:
+            GoogleFonts.notoSansThai(textStyle: colored.displayMedium),
+        displaySmall: GoogleFonts.notoSansThai(textStyle: colored.displaySmall),
+        headlineLarge: GoogleFonts.notoSansThai(
           textStyle: colored.headlineLarge,
           fontWeight: FontWeight.w600,
         ),
-        headlineMedium: GoogleFonts.prompt(
+        headlineMedium: GoogleFonts.notoSansThai(
           textStyle: colored.headlineMedium,
           fontWeight: FontWeight.w600,
         ),
-        headlineSmall: GoogleFonts.prompt(
+        headlineSmall: GoogleFonts.notoSansThai(
           textStyle: colored.headlineSmall,
           fontWeight: FontWeight.w600,
         ),
-        titleLarge: GoogleFonts.prompt(
+        titleLarge: GoogleFonts.notoSansThai(
           textStyle: colored.titleLarge,
           fontWeight: FontWeight.w600,
         ),
@@ -196,13 +210,19 @@ abstract final class AppTheme {
 
   static ThemeData _buildTheme({
     required Brightness brightness,
+    required bool isThai,
     required ColorScheme colorScheme,
     required Color scaffoldBackground,
     required TextTheme textTheme,
   }) {
+    final globalFontFamily = isThai
+        ? GoogleFonts.notoSansThai().fontFamily
+        : GoogleFonts.nunito().fontFamily;
+
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
+      fontFamily: globalFontFamily,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: scaffoldBackground,
       textTheme: textTheme,
@@ -213,33 +233,92 @@ abstract final class AppTheme {
         centerTitle: false,
       ),
       cardTheme: CardThemeData(
-        color: colorScheme.surface.withValues(alpha: 0.55),
+        color: colorScheme.surface.withValues(alpha: 0.45),
         elevation: 0,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
         ),
         margin: EdgeInsets.zero,
       ),
+      elevatedButtonTheme: ElevatedButtonThemeData(
+        style: ElevatedButton.styleFrom(
+          minimumSize: const Size(48, 52),
+          elevation: 0,
+          backgroundColor: AppColors.ctaEnd,
+          foregroundColor: AppColors.ink,
+          textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(26),
+          ),
+        ),
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           minimumSize: const Size(48, 48),
+          backgroundColor: AppColors.ctaEnd,
+          foregroundColor: AppColors.ink,
+          textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(26),
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(48, 48),
+          foregroundColor: colorScheme.onSurface,
+          side: BorderSide(color: colorScheme.outlineVariant),
+          textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(26),
           ),
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: colorScheme.primary,
+          textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+        ),
+      ),
+      switchTheme: SwitchThemeData(
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return AppColors.peach;
+          }
+          return null;
+        }),
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return Colors.white;
+          }
+          return null;
+        }),
       ),
       chipTheme: ChipThemeData(
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(20),
         ),
+        selectedColor: AppColors.peach,
+        labelStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
+      dialogTheme: DialogThemeData(
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(28),
+        ),
+        titleTextStyle: textTheme.titleLarge,
+        contentTextStyle: textTheme.bodyMedium,
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        hintStyle: textTheme.bodyMedium?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
+      ),
+      snackBarTheme: SnackBarThemeData(
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+        ),
+        contentTextStyle: textTheme.bodyMedium?.copyWith(color: Colors.white),
       ),
     );
   }

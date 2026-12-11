@@ -139,18 +139,26 @@ class GlassSegmentedControl<T> extends StatelessWidget {
     super.key,
     required this.options,
     required this.selected,
-    required this.labelBuilder,
+    this.labelBuilder,
+    this.itemBuilder,
     required this.onChanged,
     this.height = 46,
     this.borderRadius = 24,
-  });
+    this.padding = const EdgeInsets.all(4),
+    this.fontSize,
+    this.enableBlur = true,
+  }) : assert(labelBuilder != null || itemBuilder != null);
 
   final List<T> options;
   final T selected;
-  final String Function(T option) labelBuilder;
+  final String Function(T option)? labelBuilder;
+  final Widget Function(T option, bool isSelected, Color color)? itemBuilder;
   final ValueChanged<T> onChanged;
   final double height;
   final double borderRadius;
+  final EdgeInsetsGeometry padding;
+  final double? fontSize;
+  final bool enableBlur;
 
   @override
   Widget build(BuildContext context) {
@@ -161,7 +169,8 @@ class GlassSegmentedControl<T> extends StatelessWidget {
 
     return GlassSurface(
       borderRadius: borderRadius,
-      padding: const EdgeInsets.all(4),
+      padding: padding,
+      enableBlur: enableBlur,
       child: SizedBox(
         height: height,
         child: Stack(
@@ -220,26 +229,37 @@ class GlassSegmentedControl<T> extends StatelessWidget {
                         }
                       },
                       child: Center(
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 200),
-                          style: (Theme.of(context).textTheme.labelLarge ??
-                                  const TextStyle())
-                              .copyWith(
-                            fontWeight: option == selected
-                                ? FontWeight.w800
-                                : FontWeight.w700,
-                            color: option == selected
-                                ? (isDark ? Colors.white : AppColors.ink)
-                                : Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                          ),
-                          child: Text(
-                            labelBuilder(option),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+                        child: itemBuilder != null
+                            ? itemBuilder!(
+                                option,
+                                option == selected,
+                                option == selected
+                                    ? (isDark ? Colors.white : AppColors.ink)
+                                    : Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                              )
+                            : AnimatedDefaultTextStyle(
+                                duration: const Duration(milliseconds: 200),
+                                style: (Theme.of(context).textTheme.labelLarge ??
+                                        const TextStyle())
+                                    .copyWith(
+                                  fontSize: fontSize,
+                                  fontWeight: option == selected
+                                      ? FontWeight.w800
+                                      : FontWeight.w700,
+                                  color: option == selected
+                                      ? (isDark ? Colors.white : AppColors.ink)
+                                      : Theme.of(context)
+                                          .colorScheme
+                                          .onSurfaceVariant,
+                                ),
+                                child: Text(
+                                  labelBuilder!(option),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
                       ),
                     ),
                   ),

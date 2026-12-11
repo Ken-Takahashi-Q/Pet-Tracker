@@ -16,6 +16,7 @@ class LiquidGlassNavBar extends StatefulWidget {
     required this.onTabSelected,
     required this.onAddPressed,
     this.isAddOpen = false,
+    this.useBackdropFilter = true,
     this.labels = const ['Today', 'Timeline', 'Costs', 'Pets'],
   });
 
@@ -23,6 +24,7 @@ class LiquidGlassNavBar extends StatefulWidget {
   final ValueChanged<int> onTabSelected;
   final VoidCallback onAddPressed;
   final bool isAddOpen;
+  final bool useBackdropFilter;
   final List<String> labels;
 
   @override
@@ -70,144 +72,140 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(35),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(35),
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: const [0.0, 0.45, 1.0],
-                    colors: isDark
-                        ? [
-                            Colors.white.withValues(alpha: 0.16),
-                            Colors.white.withValues(alpha: 0.07),
-                            Colors.white.withValues(alpha: 0.11),
-                          ]
-                        : [
-                            Colors.white.withValues(alpha: 0.72),
-                            Colors.white.withValues(alpha: 0.36),
-                            Colors.white.withValues(alpha: 0.52),
-                          ],
-                  ),
-                  border: Border.all(
-                    color: isDark
-                        ? Colors.white.withValues(alpha: 0.22)
-                        : Colors.white.withValues(alpha: 0.88),
-                    width: 1.2,
-                  ),
-                ),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: _horizontalPadding),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final innerWidth = constraints.maxWidth;
-                    final tabWidth = ((innerWidth - _centerZoneWidth) / 4)
-                        .clamp(0.0, double.infinity);
-                    final dropletLeft = _dropletLeftFor(
-                      widget.selectedIndex,
-                      tabWidth,
-                    );
-
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      alignment: Alignment.center,
-                      children: [
-                        // Specular top inner rim gleam
-                        Positioned(
-                          left: 20,
-                          right: 20,
-                          top: 1,
-                          child: IgnorePointer(
-                            child: Container(
-                              height: 1.5,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(1),
-                                gradient: LinearGradient(
-                                  colors: [
-                                    Colors.white.withValues(alpha: 0.0),
-                                    Colors.white.withValues(
-                                      alpha: isDark ? 0.3 : 0.9,
-                                    ),
-                                    Colors.white.withValues(alpha: 0.0),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-
-                        // Fluid sliding liquid-glass droplet pill
-                        AnimatedPositioned(
-                          duration: const Duration(milliseconds: 340),
-                          curve: Curves.easeOutBack,
-                          left: dropletLeft,
-                          top: 6,
-                          bottom: 6,
-                          width: tabWidth,
-                          child: _LiquidDropletPill(isDark: isDark),
-                        ),
-
-                        // Tab items + center glossy '+' orb sitting above droplet
-                        Positioned.fill(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              for (var i = 0; i < 2; i++)
-                                SizedBox(
-                                  width: tabWidth,
-                                  child: _LiquidTabItem(
-                                    icon: _tabIcons[i].$1,
-                                    selectedIcon: _tabIcons[i].$2,
-                                    label: widget.labels[i],
-                                    selected: widget.selectedIndex == i,
-                                    isDark: isDark,
-                                    onTap: () {
-                                      if (widget.selectedIndex != i) {
-                                        HapticFeedback.selectionClick();
-                                        widget.onTabSelected(i);
-                                      }
-                                    },
-                                  ),
-                                ),
-                              SizedBox(
-                                width: _centerZoneWidth,
-                                child: Center(
-                                  child: _GlossyPlusOrb(
-                                    isOpen: widget.isAddOpen,
-                                    onTap: widget.onAddPressed,
-                                  ),
-                                ),
-                              ),
-                              for (var i = 2; i < 4; i++)
-                                SizedBox(
-                                  width: tabWidth,
-                                  child: _LiquidTabItem(
-                                    icon: _tabIcons[i].$1,
-                                    selectedIcon: _tabIcons[i].$2,
-                                    label: widget.labels[i],
-                                    selected: widget.selectedIndex == i,
-                                    isDark: isDark,
-                                    onTap: () {
-                                      if (widget.selectedIndex != i) {
-                                        HapticFeedback.selectionClick();
-                                        widget.onTabSelected(i);
-                                      }
-                                    },
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
+            child: widget.useBackdropFilter
+                ? BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: 14,
+                      sigmaY: 14,
+                      tileMode: TileMode.clamp,
+                    ),
+                    child: _buildCapsuleBody(isDark),
+                  )
+                : _buildCapsuleBody(isDark),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildCapsuleBody(bool isDark) {
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark
+            ? const Color(0xFF1C1A17).withValues(alpha: 0.56)
+            : Colors.white.withValues(alpha: 0.46),
+        borderRadius: BorderRadius.circular(35),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.18)
+              : Colors.white.withValues(alpha: 0.72),
+          width: 1.0,
+        ),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: _horizontalPadding),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final innerWidth = constraints.maxWidth;
+          final tabWidth = ((innerWidth - _centerZoneWidth) / 4)
+              .clamp(0.0, double.infinity);
+          final dropletLeft = _dropletLeftFor(
+            widget.selectedIndex,
+            tabWidth,
+          );
+
+          return Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              // Specular top inner rim gleam
+              Positioned(
+                left: 20,
+                right: 20,
+                top: 1,
+                child: IgnorePointer(
+                  child: Container(
+                    height: 1.5,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(1),
+                      gradient: LinearGradient(
+                        colors: [
+                          Colors.white.withValues(alpha: 0.0),
+                          Colors.white.withValues(
+                            alpha: isDark ? 0.3 : 0.9,
+                          ),
+                          Colors.white.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Fluid sliding liquid-glass droplet pill
+              AnimatedPositioned(
+                duration: const Duration(milliseconds: 340),
+                curve: Curves.easeOutBack,
+                left: dropletLeft,
+                top: 6,
+                bottom: 6,
+                width: tabWidth,
+                child: _LiquidDropletPill(isDark: isDark),
+              ),
+
+              // Tab items + center glossy '+' orb sitting above droplet
+              Positioned.fill(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < 2; i++)
+                      SizedBox(
+                        width: tabWidth,
+                        child: _LiquidTabItem(
+                          icon: _tabIcons[i].$1,
+                          selectedIcon: _tabIcons[i].$2,
+                          label: widget.labels[i],
+                          selected: widget.selectedIndex == i,
+                          isDark: isDark,
+                          onTap: () {
+                            if (widget.selectedIndex != i) {
+                              HapticFeedback.selectionClick();
+                              widget.onTabSelected(i);
+                            }
+                          },
+                        ),
+                      ),
+                    SizedBox(
+                      width: _centerZoneWidth,
+                      child: Center(
+                        child: _GlossyPlusOrb(
+                          isOpen: widget.isAddOpen,
+                          onTap: widget.onAddPressed,
+                        ),
+                      ),
+                    ),
+                    for (var i = 2; i < 4; i++)
+                      SizedBox(
+                        width: tabWidth,
+                        child: _LiquidTabItem(
+                          icon: _tabIcons[i].$1,
+                          selectedIcon: _tabIcons[i].$2,
+                          label: widget.labels[i],
+                          selected: widget.selectedIndex == i,
+                          isDark: isDark,
+                          onTap: () {
+                            if (widget.selectedIndex != i) {
+                              HapticFeedback.selectionClick();
+                              widget.onTabSelected(i);
+                            }
+                          },
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -231,30 +229,20 @@ class _LiquidDropletPill extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(27),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: isDark
-              ? [
-                  Colors.white.withValues(alpha: 0.24),
-                  Colors.white.withValues(alpha: 0.12),
-                ]
-              : [
-                  Colors.white.withValues(alpha: 0.92),
-                  Colors.white.withValues(alpha: 0.64),
-                ],
-        ),
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.16)
+            : Colors.white.withValues(alpha: 0.62),
         border: Border.all(
           color: isDark
-              ? Colors.white.withValues(alpha: 0.30)
-              : Colors.white.withValues(alpha: 0.96),
+              ? Colors.white.withValues(alpha: 0.24)
+              : Colors.white.withValues(alpha: 0.86),
           width: 1,
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF463C32).withValues(alpha: isDark ? 0.26 : 0.08),
-            blurRadius: 12,
-            offset: const Offset(0, 4),
+            color: const Color(0xFF463C32).withValues(alpha: isDark ? 0.22 : 0.06),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -312,11 +300,16 @@ class _LiquidTabItem extends StatelessWidget {
             const SizedBox(height: 2),
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 200),
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-                color: color,
-              ),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontSize: 11,
+                        fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                        color: color,
+                      ) ??
+                  TextStyle(
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                    color: color,
+                  ),
               child: Text(
                 label,
                 maxLines: 1,
@@ -396,13 +389,10 @@ class _GlossyPlusOrb extends StatelessWidget {
               turns: isOpen ? 0.125 : 0.0,
               duration: const Duration(milliseconds: 240),
               curve: Curves.easeOutBack,
-              child: Text(
-                '+',
-                style: AppTheme.headingStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.ink,
-                ).copyWith(height: 1),
+              child: const Icon(
+                Icons.add_rounded,
+                size: 30,
+                color: AppColors.ink,
               ),
             ),
           ],

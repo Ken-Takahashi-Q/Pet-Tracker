@@ -149,8 +149,8 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                   )
                 else
                   Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
                       for (final preset in matchingPresets)
                         _CoralChip(
@@ -170,8 +170,8 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                 ),
                 const SizedBox(height: 8),
                 Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
+                  spacing: 6,
+                  runSpacing: 6,
                   children: [
                     for (final preset in _popularPresets)
                       _CoralChip(
@@ -180,14 +180,14 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                       ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.health).toUpperCase(),
                   types: const [EventType.symptom, EventType.grooming],
                   labelFor: s.eventTypeLabel,
                   onSelect: _selectType,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.dailyCare).toUpperCase(),
                   types: const [
@@ -200,14 +200,14 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                   labelFor: s.eventTypeLabel,
                   onSelect: _selectType,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.records).toUpperCase(),
                   types: const [EventType.document, EventType.renewal],
                   labelFor: s.eventTypeLabel,
                   onSelect: _selectType,
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.memories).toUpperCase(),
                   types: const [EventType.note, EventType.trip],
@@ -236,17 +236,17 @@ class _CoralChip extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: AppColors.peach,
-      borderRadius: BorderRadius.circular(22),
+      borderRadius: BorderRadius.circular(14),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(14),
         child: Container(
-          height: 44,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           child: Text(
             label,
-            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: AppColors.ink,
                   fontWeight: FontWeight.w700,
                 ),
@@ -270,45 +270,73 @@ class _CategoryGroup extends StatelessWidget {
   final String Function(EventType) labelFor;
   final ValueChanged<EventType> onSelect;
 
+  static IconData _iconFor(EventType type) => switch (type) {
+        EventType.symptom => Icons.healing_rounded,
+        EventType.grooming => Icons.content_cut_rounded,
+        EventType.meal => Icons.restaurant_rounded,
+        EventType.water => Icons.water_drop_rounded,
+        EventType.walk => Icons.directions_walk_rounded,
+        EventType.treat => Icons.cookie_rounded,
+        EventType.potty => Icons.grass_rounded,
+        EventType.document => Icons.description_rounded,
+        EventType.renewal => Icons.autorenew_rounded,
+        EventType.note => Icons.sticky_note_2_rounded,
+        EventType.trip => Icons.luggage_rounded,
+        _ => Icons.pets_rounded,
+      };
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    final chipBg = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.white.withValues(alpha: 0.62);
+
     return GlassSurface(
-      borderRadius: 24,
-      padding: const EdgeInsets.all(14),
+      borderRadius: 18,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             title,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: AppColors.subtext,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: subtextColor,
               fontWeight: FontWeight.w800,
               letterSpacing: 0.6,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 6,
+            runSpacing: 6,
             children: [
               for (final type in types)
                 Material(
-                  color: Colors.white.withValues(alpha: 0.65),
-                  borderRadius: BorderRadius.circular(22),
+                  color: chipBg,
+                  borderRadius: BorderRadius.circular(12),
                   child: InkWell(
                     onTap: () => onSelect(type),
-                    borderRadius: BorderRadius.circular(22),
+                    borderRadius: BorderRadius.circular(12),
                     child: Container(
-                      height: 44,
-                      padding: const EdgeInsets.symmetric(horizontal: 14),
-                      alignment: Alignment.center,
-                      child: Text(
-                        labelFor(type),
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: AppColors.ink,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      height: 34,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(_iconFor(type), size: 15, color: onSurface),
+                          const SizedBox(width: 5),
+                          Text(
+                            labelFor(type),
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: onSurface,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

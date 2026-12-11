@@ -13,28 +13,29 @@ The local-first Flutter app is actively built in `/Users/ken/Code/Pet-Tracker` (
 - Design canvas with core screens (Today, Timeline, Add event, Create pet, More types): https://claude.ai/artifact/NESrCEPWvd1tzbAbnfxJVQ
 - Full screen specs and backend design (API, MySQL schema, sync, invites, build order): https://claude.ai/artifact/9PAA3WuUf2y73v2Jk6KtWd (mirrored in `docs/design.md`)
 - **Implemented in `/Users/ken/Code/Pet-Tracker`:**
-  - Drift SQLite (`Households`, `Pets`, `Events`, `Reminders`), Riverpod, `go_router`, `shared_preferences`, `flutter_localizations`, and Chrome Drift Web (`web/sqlite3.wasm` + `web/drift_worker.js`).
-  - Unified **Liquid Glass** design language across **Light & Dark** modes, floating bottom-center `LiquidGlassNavBar`, custom vector `PetAvatarArt`, and persisted **English / Thai (`ไทย`)**, **System / Light / Dark**, and **kg / lb** settings.
-  - Screens built: **Today** (pet carousel, 3×2 quick care grid, reminders + swipe-to-snooze/skip), **Timeline** (search, 5-category filters, milestone hero, Event Detail + Edit/Delete), **Add Event** + **More Types** + contextual forms, **Create Pet** + celebration modal, **Pets List**, **Pet Profile** (Overview/Health/Records/Costs + Edit/Delete), **Reminders Calendar** + Add Reminder, **Costs**, and **Settings**.
+  - Drift SQLite (`Households`, `Pets`, `Events`, `Reminders`), Riverpod, `go_router` (auth-gated), `shared_preferences`, `flutter_localizations`, and Chrome Drift Web (`web/sqlite3.wasm` + `web/drift_worker.js`).
+  - Firebase Auth (`pet-tracker-hb-2026`) + Google Sign-In (`google_sign_in`): forced first-launch sign-in/register screen supporting Email verification links and Google login, Account management for linking Google to an Email account (migrating local ownership via `claimLocalDataForUser`) and unlinking Google while keeping all local records intact.
+  - Smooth Gaussian frosted glass (`BackdropGroup` + `BackdropFilter.grouped` + `RepaintBoundary`) across **Light & Dark** modes, blurred floating bottom `LiquidGlassNavBar`, swipeable 4-tab `PageView`, unified EN/TH typography, inline validation warnings, and compact single-line Settings (**EN / ไทย**, **System / Sun / Moon**, **kg / lb**, **Week start Sun / Mon**).
+  - Screens built: **Today** (ordered pet carousel, swipeable date-capped `PageView` care card with clickable date picker, clickable upcoming reminders with detail/edit sheet, swipe-to-snooze/skip), **Timeline** (**Important** default without search, **Daily** calendar heatmap for Meals/Water/Snacks, **Weight** line graph, category filters, Event Detail + Edit/Delete), **Add Event** (Material icon tiles + compact More grid, 1-photo auto-resized upload capped at 2 MB), **Create Pet** (searchable breeds, linked birthday & adoption dates), **Pets List** (drag-to-reorder synced with Today + footer Add pet card), **Pet Profile** (Overview/Health/Records/Costs + Edit/Delete), **Reminders Calendar** (repeating schedule projection + Sun/Mon start + detail/edit), **Costs**, and **Settings** (Export Data UI temporarily removed along with `share_plus`).
+- **Verification:** `flutter test` (**45/45 passing**) and `flutter analyze` (0 errors).
 - GitHub repo created. Domain `highbridge.work` bought, with `admin@highbridge.work` as the account email.
 - Apple Developer and Google Play are not enrolled yet. Decision: write code first and enroll in parallel.
 - App name is undecided. Shortlist: Petkeep, CoPet, Petlog, Petwise. The name must be species-neutral and not paw-based.
 
 ### Decisions
 
-- Stack: Flutter, Riverpod, Drift (SQLite), `go_router`, `shared_preferences`, local-first with no account needed. Backend later: Rust (Axum, Tokio), MySQL, Redis, S3-compatible storage, FCM. Rust is not needed for app performance.
+- Stack: Flutter, Riverpod, Drift (SQLite), `go_router`, `shared_preferences`, Firebase Auth + Google Sign-In. Backend later: Rust (Axum, Tokio), MySQL, Redis, S3-compatible storage, FCM. Rust is not needed for app performance.
+- **Forced Sign-In (Updated 11 Dec 2026):** Users sign in with Google or verified Email/Password before accessing the main app shell; all pet/event/reminder records continue saving locally to Drift and migrate cleanly when linking/unlinking Google.
 - No AI features. Health tracking is rule-based (weight range, schedules).
-- Photos stay on the device. Upload happens only for shared photos or paid backup.
+- Photos stay on the device (free tier allows 1 auto-resized image per event up to 2 MB; Pro will unlock multi-photo uploads & cloud backup). Upload happens only for shared photos or paid backup.
 - Households: a user can belong to 2, joined by invitation code or link. Premium follows the household owner (assumption, still open).
-- **Effortless Today panel:** simplified from food portion selectors to a **3×2 quick grid** — **Breakfast / Lunch / Dinner** one-tap tick toggles (`✓`/`—`), **Snack (`+1`/`−`, merged with Treats)**, **Drink water (`+1`/`−`)**, and **Weight** (uses the global `kg`/`lb` unit from Settings, with no inline unit selector; Walk tile removed).
-- Today has no redundant "All pets" chip bar above the pet cards, and no intrusive Undo SnackBars above the bottom navbar — taps update immediately with haptic feedback.
-- Today shows data at a glance and never forces tasks: reminders can be completed, snoozed, or skipped cleanly.
-- 3D pet animation is dropped for now. Rive or Lottie is the likely way later.
-- Look: sage and cream background (or warm charcoal + ambient blobs in Dark mode), soft peach/coral accent, unified Liquid Glass cards, floating bottom-center Liquid Glass navbar, and tilted pet cards with vector portraits.
+- **Effortless Today panel:** **3×2 quick grid** — **Breakfast / Lunch / Dinner** one-tap tick toggles (`✓`/`—`), **Snack (`+1`/`−`, merged with Treats)**, **Drink water (`+1`/`−`)**, and **Weight** (uses global `kg`/`lb`). Swiping left on the card (via nested `PageView`) or tapping its date label jumps to previous days capped at the pet's adoption date.
+- **Calendar & Reminders:** Week starts on Sunday by default (`Sun` / `Mon` configurable in Settings), repeating reminders project future occurrences onto calendar grids, and upcoming reminder rows open a detail/edit sheet when tapped.
+- Look: sage and cream background (or warm charcoal + ambient blobs in Dark mode), soft peach/coral accent, Gaussian frosted glass cards, blurred bottom navbar, and tilted pet cards with vector portraits.
 
 ### Event model
 
-There are 18 event types in 5 categories. Category is derived in code, and presets (for example rabies, nail trim) are a `subtype` field, not new types. Cost is a field on any event, so Expense is only for costs with no other event. The Add sheet shows 7 types plus More with search, and daily care stays off it.
+There are 18 event types in 5 categories. Category is derived in code, and presets (for example rabies, nail trim) are a `subtype` field, not new types. Cost is a field on any event, so Expense is only for costs with no other event. The Add sheet shows 7 types with Material icons plus compact More chips, and daily care stays off it.
 
 | Category | Types |
 | --- | --- |
@@ -46,11 +47,11 @@ There are 18 event types in 5 categories. Category is derived in code, and prese
 
 ### User flow
 
-1. First launch creates a local household silently and shows Today with a friendly "Add your first pet" card (or the Pets tab). No account is needed.
-2. Today shows tilted pet cards, a Today care panel (Breakfast / Lunch / Dinner tick toggles, Snack `+1`/`−`, Drink water `+1`/`−`, Weight), and Coming up reminders with one-tap complete and swipe-to-snooze/skip.
-3. There are three ways to log: a one-tap log on Today, the center `+` button to the Add sheet then a short form (or More with search), or completing a reminder.
-4. Every event lands on the Timeline, which filters by pet and the 5 categories, searches titles/notes, and supports editing or soft-deleting.
-5. Optional (Phase 3): Invite or join a household by code or link. This needs an account, and sharing, sync, and backup sit behind the paywall.
+1. First launch creates a local household silently and opens the forced Sign-In screen (language switcher in top-right, Google login, or Email register/sign-in with email verification activation).
+2. Today shows ordered tilted pet cards, the swipeable & date-clickable Today care panel, and clickable Coming up reminders with detail/edit, one-tap complete, and swipe-to-snooze/skip.
+3. There are three ways to log: a one-tap log on Today (for today or any past date since adoption), the center `+` button to the Add sheet + optional resized photo, or completing a reminder.
+4. Timeline defaults to **Important** events (hiding routine water/meals/snacks and weights), while **Daily** visualizes meals/water/snacks in a calendar heatmap and **Weight** plots weight history in a chart.
+5. Optional (Phase 3): Invite or join a household by code or link, cloud sync, multi-photo attachments, and server backup behind the paywall.
 
 ### Services
 
@@ -60,7 +61,7 @@ There are 18 event types in 5 categories. Category is derived in code, and prese
 | Domain highbridge.work and admin email | Accounts, invite links, privacy page | Now | Done |
 | Apple Developer | TestFlight, App Store, Sign in with Apple, purchases | Enroll in parallel | Not started |
 | Google Play Console | Android release, closed test (about 12 testers for 14 days, verify current rule) | Soon | Not started |
-| Firebase | Crash reports now, push (FCM) later | Before first beta | Not started |
+| Firebase | Auth (`pet-tracker-hb-2026`), Crashlytics later, push (FCM) later | Auth live; Crashlytics/FCM before beta | In progress |
 | Sentry (optional) | App and server errors | Before beta | Not started |
 | RevenueCat | Purchases and subscriptions | Before the paywall | Not started |
 | Apple tax and banking, Play merchant profile | Charging money | Before selling | Not started |

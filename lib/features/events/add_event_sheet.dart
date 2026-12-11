@@ -33,14 +33,14 @@ Future<AddEventSelection?> showAddEventSheet(BuildContext context) {
 
 class _TileSpec {
   const _TileSpec({
-    required this.badge,
+    required this.icon,
     required this.color,
     required this.tiltRadians,
     this.type,
     this.isMore = false,
   });
 
-  final String badge;
+  final IconData icon;
   final Color color;
   final double tiltRadians;
   final EventType? type;
@@ -52,49 +52,49 @@ class _AddEventSheet extends ConsumerWidget {
 
   static const List<_TileSpec> _tiles = [
     _TileSpec(
-      badge: 'H',
+      icon: Icons.local_hospital_rounded,
       color: AppColors.tileVetVisit,
       tiltRadians: -0.05,
       type: EventType.vetVisit,
     ),
     _TileSpec(
-      badge: 'V',
+      icon: Icons.vaccines_rounded,
       color: AppColors.tileVaccine,
       tiltRadians: 0.05,
       type: EventType.vaccine,
     ),
     _TileSpec(
-      badge: 'R',
+      icon: Icons.medication_rounded,
       color: AppColors.tileMedication,
       tiltRadians: -0.07,
       type: EventType.medication,
     ),
     _TileSpec(
-      badge: 'W',
+      icon: Icons.monitor_weight_rounded,
       color: AppColors.tileWeight,
       tiltRadians: 0.07,
       type: EventType.weight,
     ),
     _TileSpec(
-      badge: '\$',
+      icon: Icons.payments_rounded,
       color: AppColors.tileExpense,
       tiltRadians: -0.05,
       type: EventType.expense,
     ),
     _TileSpec(
-      badge: '*',
+      icon: Icons.auto_awesome_rounded,
       color: AppColors.tileMilestone,
       tiltRadians: 0.07,
       type: EventType.milestone,
     ),
     _TileSpec(
-      badge: 'P',
+      icon: Icons.photo_camera_rounded,
       color: AppColors.tilePhoto,
       tiltRadians: -0.07,
       type: EventType.photo,
     ),
     _TileSpec(
-      badge: '···',
+      icon: Icons.more_horiz_rounded,
       color: AppColors.tileMore,
       tiltRadians: 0.05,
       isMore: true,
@@ -107,32 +107,25 @@ class _AddEventSheet extends ConsumerWidget {
     final s = ref.watch(stringsProvider);
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
-    final subtextColor = theme.colorScheme.onSurfaceVariant;
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+        filter: ImageFilter.blur(
+          sigmaX: 18,
+          sigmaY: 18,
+          tileMode: TileMode.clamp,
+        ),
         child: Container(
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: isDark
-                  ? [
-                      const Color(0xFF2B2724).withValues(alpha: 0.90),
-                      AppColors.darkBackground.withValues(alpha: 0.94),
-                    ]
-                  : [
-                      Colors.white.withValues(alpha: 0.86),
-                      AppColors.bgMid.withValues(alpha: 0.90),
-                    ],
-            ),
+            color: isDark
+                ? const Color(0xFF221F1C).withValues(alpha: 0.72)
+                : Colors.white.withValues(alpha: 0.68),
             borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             border: Border(
               top: BorderSide(
-                color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.90),
-                width: 1.2,
+                color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
+                width: 1.0,
               ),
             ),
           ),
@@ -156,10 +149,7 @@ class _AddEventSheet extends ConsumerWidget {
                 const SizedBox(height: 16),
                 Text(
                   s.whatHappened,
-                  style: AppTheme.headingStyle(
-                    fontSize: 26,
-                    color: onSurface,
-                  ),
+                  style: AppTheme.headingStyle(fontSize: 26, color: onSurface),
                 ),
                 const SizedBox(height: 16),
                 GridView.count(
@@ -192,18 +182,18 @@ class _AddEventSheet extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 alignment: Alignment.center,
-                                child: Text(
-                                  tile.badge,
-                                  style: AppTheme.headingStyle(
-                                    fontSize: 22,
-                                    color: AppColors.ink,
-                                  ),
+                                child: Icon(
+                                  tile.icon,
+                                  size: 28,
+                                  color: AppColors.ink,
                                 ),
                               ),
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              tile.isMore ? s.more : s.eventTypeLabel(tile.type!),
+                              tile.isMore
+                                  ? s.more
+                                  : s.eventTypeLabel(tile.type!),
                               style: theme.textTheme.labelMedium?.copyWith(
                                 color: onSurface,
                                 fontWeight: FontWeight.w700,
@@ -216,13 +206,6 @@ class _AddEventSheet extends ConsumerWidget {
                         ),
                       ),
                   ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  s.addEventSheetFoot,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: subtextColor,
-                  ),
                 ),
               ],
             ),

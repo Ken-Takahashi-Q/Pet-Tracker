@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../domain/meal.dart';
+import '../../domain/reminder_schedule.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -28,6 +31,9 @@ class AppDatabase extends _$AppDatabase {
 
   static const _uuid = Uuid();
 
+  /// Active signed-in user ID stamped onto newly created local records.
+  String? currentUserId;
+
   /// A local household is created silently on first launch.
   Future<String> ensureLocalHousehold() async {
     final existing = await (select(households)
@@ -42,6 +48,7 @@ class AppDatabase extends _$AppDatabase {
       HouseholdsCompanion.insert(
         id: id,
         name: 'My household',
+        createdBy: Value(currentUserId),
         createdAt: now,
         updatedAt: now,
       ),
@@ -49,13 +56,75 @@ class AppDatabase extends _$AppDatabase {
     return id;
   }
 
+  /// Atomically claims existing local/email-owned records for [userId] so
+  /// linking or signing in with Google later preserves all data for sync.
+  Future<void> claimLocalDataForUser(
+    String userId, {
+    String? previousUserId,
+    bool claimLocalEmailRecords = false,
+  }) {
+    return transaction(() async {
+      final now = DateTime.now();
+
+      Expression<bool> matches(GeneratedColumn<String> col) {
+        var expr = col.isNull();
+        if (previousUserId != null && previousUserId.isNotEmpty) {
+          expr = expr | col.equals(previousUserId);
+        }
+        if (claimLocalEmailRecords) {
+          expr = expr | col.like('email:%');
+        }
+        return expr;
+      }
+
+      await (update(households)
+            ..where((h) => h.deletedAt.isNull() & matches(h.createdBy)))
+          .write(
+        HouseholdsCompanion(
+          createdBy: Value(userId),
+          updatedAt: Value(now),
+        ),
+      );
+
+      await (update(pets)
+            ..where((p) => p.deletedAt.isNull() & matches(p.createdBy)))
+          .write(
+        PetsCompanion(
+          createdBy: Value(userId),
+          updatedAt: Value(now),
+        ),
+      );
+
+      await (update(events)
+            ..where((e) => e.deletedAt.isNull() & matches(e.createdBy)))
+          .write(
+        EventsCompanion(
+          createdBy: Value(userId),
+          updatedAt: Value(now),
+        ),
+      );
+
+      await (update(reminders)
+            ..where((r) => r.deletedAt.isNull() & matches(r.createdBy)))
+          .write(
+        RemindersCompanion(
+          createdBy: Value(userId),
+          updatedAt: Value(now),
+        ),
+      );
+    });
+  }
+
   Future<String> addPet({
     required String householdId,
     required String name,
     required String species,
+    String? breed,
     DateTime? birthDate,
+    DateTime? adoptionDate,
     String? sizeClass,
     String foodPortion = 'medium',
+    String? photoRef,
   }) async {
     final now = DateTime.now();
     final id = _uuid.v4();
@@ -65,9 +134,13 @@ class AppDatabase extends _$AppDatabase {
         householdId: householdId,
         name: name,
         species: species,
+        breed: Value(breed),
         birthDate: Value(birthDate),
+        adoptionDate: Value(adoptionDate),
         sizeClass: Value(sizeClass),
         foodPortion: Value(foodPortion),
+        photoRef: Value(photoRef),
+        createdBy: Value(currentUserId),
         createdAt: now,
         updatedAt: now,
       ),
@@ -100,6 +173,7 @@ class AppDatabase extends _$AppDatabase {
           repeatUnit: const Value('month'),
           nextDue: today,
           status: ReminderStatus.active,
+          createdBy: Value(currentUserId),
           createdAt: now,
           updatedAt: now,
         ),
@@ -116,6 +190,7 @@ class AppDatabase extends _$AppDatabase {
           nextDue: today.add(const Duration(days: 5)),
           leadDays: const Value(7),
           status: ReminderStatus.active,
+          createdBy: Value(currentUserId),
           createdAt: now,
           updatedAt: now,
         ),
@@ -135,6 +210,7 @@ class AppDatabase extends _$AppDatabase {
           nextDue: today.add(const Duration(days: 7)),
           leadDays: const Value(3),
           status: ReminderStatus.active,
+          createdBy: Value(currentUserId),
           createdAt: now,
           updatedAt: now,
         ),
@@ -155,6 +231,7 @@ class AppDatabase extends _$AppDatabase {
     double? value,
     int? amountMinor,
     String? currency,
+    String? mediaRef,
     String? reminderId,
   }) async {
     final now = DateTime.now();
@@ -172,7 +249,9 @@ class AppDatabase extends _$AppDatabase {
         value: Value(value),
         amountMinor: Value(amountMinor),
         currency: Value(currency),
+        mediaRef: Value(mediaRef),
         reminderId: Value(reminderId),
+        createdBy: Value(currentUserId),
         createdAt: now,
         updatedAt: now,
       ),
@@ -226,6 +305,8 @@ class AppDatabase extends _$AppDatabase {
     String? sizeClass,
     String? microchip,
     String? notes,
+    String? photoRef,
+    bool updatePhoto = false,
   }) {
     return (update(pets)..where((p) => p.id.equals(id))).write(
       PetsCompanion(
@@ -237,6 +318,7 @@ class AppDatabase extends _$AppDatabase {
         sizeClass: Value(sizeClass),
         microchip: Value(microchip),
         notes: Value(notes),
+        photoRef: updatePhoto ? Value(photoRef) : const Value.absent(),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -276,6 +358,8 @@ class AppDatabase extends _$AppDatabase {
     double? value,
     int? amountMinor,
     String? currency,
+    String? mediaRef,
+    bool updateMedia = false,
   }) {
     return (update(events)..where((e) => e.id.equals(id))).write(
       EventsCompanion(
@@ -287,6 +371,7 @@ class AppDatabase extends _$AppDatabase {
         value: Value(value),
         amountMinor: Value(amountMinor),
         currency: Value(currency),
+        mediaRef: updateMedia ? Value(mediaRef) : const Value.absent(),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -352,7 +437,12 @@ class AppDatabase extends _$AppDatabase {
       final every = reminder.repeatEvery;
       final unit = reminder.repeatUnit;
       if (every != null && every > 0 && unit != null) {
-        final nextDue = _advanceDueDate(reminder.nextDue, every, unit);
+        final nextDue = advanceReminderDate(
+          reminder.nextDue,
+          every,
+          unit,
+          anchorDay: reminder.anchor.day,
+        );
         await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
           RemindersCompanion(
             nextDue: Value(nextDue),
@@ -370,33 +460,6 @@ class AppDatabase extends _$AppDatabase {
 
       return eventId;
     });
-  }
-
-  static DateTime _advanceDueDate(DateTime base, int every, String unit) {
-    switch (unit) {
-      case 'day':
-        return base.add(Duration(days: every));
-      case 'week':
-        return base.add(Duration(days: every * 7));
-      case 'month':
-        return DateTime(
-          base.year,
-          base.month + every,
-          base.day,
-          base.hour,
-          base.minute,
-        );
-      case 'year':
-        return DateTime(
-          base.year + every,
-          base.month,
-          base.day,
-          base.hour,
-          base.minute,
-        );
-      default:
-        return base.add(Duration(days: every));
-    }
   }
 
   /// Soft delete so deletions can sync later.
@@ -445,6 +508,7 @@ class AppDatabase extends _$AppDatabase {
         nextDue: nextDue,
         leadDays: Value(leadDays),
         status: ReminderStatus.active,
+        createdBy: Value(currentUserId),
         createdAt: now,
         updatedAt: now,
       ),
@@ -457,6 +521,32 @@ class AppDatabase extends _$AppDatabase {
     return (update(reminders)..where((r) => r.id.equals(reminderId))).write(
       RemindersCompanion(
         nextDue: Value(newDue),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Updates an existing reminder's pet, title, type, schedule, and repeat cadence.
+  Future<void> updateReminder({
+    required String id,
+    required String petId,
+    required String title,
+    required EventType eventType,
+    String? subtype,
+    required DateTime nextDue,
+    int? repeatEvery,
+    String? repeatUnit,
+  }) {
+    return (update(reminders)..where((r) => r.id.equals(id))).write(
+      RemindersCompanion(
+        petId: Value(petId),
+        title: Value(title),
+        eventType: Value(eventType),
+        subtype: Value(subtype),
+        anchor: Value(nextDue),
+        nextDue: Value(nextDue),
+        repeatEvery: Value(repeatEvery),
+        repeatUnit: Value(repeatUnit),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -481,7 +571,12 @@ class AppDatabase extends _$AppDatabase {
       final every = reminder.repeatEvery;
       final unit = reminder.repeatUnit;
       if (every != null && every > 0 && unit != null) {
-        final nextDue = _advanceDueDate(reminder.nextDue, every, unit);
+        final nextDue = advanceReminderDate(
+          reminder.nextDue,
+          every,
+          unit,
+          anchorDay: reminder.anchor.day,
+        );
         await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
           RemindersCompanion(
             nextDue: Value(nextDue),
@@ -539,5 +634,94 @@ class AppDatabase extends _$AppDatabase {
       subtype: pet.foodPortion,
       occurredAt: when,
     );
+  }
+
+  /// Exports all non-deleted households, pets, events, and reminders as pretty JSON.
+  Future<String> exportAllDataAsJson() async {
+    final householdRows =
+        await (select(households)..where((h) => h.deletedAt.isNull())).get();
+    final petRows =
+        await (select(pets)..where((p) => p.deletedAt.isNull())).get();
+    final eventRows = await (select(events)
+          ..where((e) => e.deletedAt.isNull())
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .get();
+    final reminderRows = await (select(reminders)
+          ..where((r) => r.deletedAt.isNull())
+          ..orderBy([(r) => OrderingTerm.asc(r.nextDue)]))
+        .get();
+
+    final payload = <String, dynamic>{
+      'schemaVersion': schemaVersion,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'households': [
+        for (final h in householdRows)
+          {
+            'id': h.id,
+            'name': h.name,
+            'createdAt': h.createdAt.toUtc().toIso8601String(),
+            'updatedAt': h.updatedAt.toUtc().toIso8601String(),
+          },
+      ],
+      'pets': [
+        for (final p in petRows)
+          {
+            'id': p.id,
+            'householdId': p.householdId,
+            'name': p.name,
+            'species': p.species,
+            'breed': p.breed,
+            'birthDate': p.birthDate?.toUtc().toIso8601String(),
+            'adoptionDate': p.adoptionDate?.toUtc().toIso8601String(),
+            'sizeClass': p.sizeClass,
+            'foodPortion': p.foodPortion,
+            'microchip': p.microchip,
+            'notes': p.notes,
+            'photoRef': p.photoRef,
+            'createdAt': p.createdAt.toUtc().toIso8601String(),
+            'updatedAt': p.updatedAt.toUtc().toIso8601String(),
+          },
+      ],
+      'events': [
+        for (final e in eventRows)
+          {
+            'id': e.id,
+            'householdId': e.householdId,
+            'petId': e.petId,
+            'type': e.type.name,
+            'subtype': e.subtype,
+            'occurredAt': e.occurredAt.toUtc().toIso8601String(),
+            'title': e.title,
+            'note': e.note,
+            'value': e.value,
+            'amountMinor': e.amountMinor,
+            'currency': e.currency,
+            'reminderId': e.reminderId,
+            'createdAt': e.createdAt.toUtc().toIso8601String(),
+            'updatedAt': e.updatedAt.toUtc().toIso8601String(),
+          },
+      ],
+      'reminders': [
+        for (final r in reminderRows)
+          {
+            'id': r.id,
+            'householdId': r.householdId,
+            'petId': r.petId,
+            'title': r.title,
+            'eventType': r.eventType.name,
+            'subtype': r.subtype,
+            'anchor': r.anchor.toUtc().toIso8601String(),
+            'repeatEvery': r.repeatEvery,
+            'repeatUnit': r.repeatUnit,
+            'nextDue': r.nextDue.toUtc().toIso8601String(),
+            'leadDays': r.leadDays,
+            'status': r.status.name,
+            'createdAt': r.createdAt.toUtc().toIso8601String(),
+            'updatedAt': r.updatedAt.toUtc().toIso8601String(),
+          },
+      ],
+    };
+
+    return const JsonEncoder.withIndent('  ').convert(payload);
   }
 }

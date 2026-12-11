@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_database.dart';
 
@@ -15,11 +16,63 @@ final localHouseholdIdProvider = FutureProvider<String>((ref) async {
   return db.ensureLocalHousehold();
 });
 
-/// Live stream of active pets in the local household.
+/// Persists user-defined pet ordering across launches.
+final petOrderProvider =
+    StateNotifierProvider<PetOrderNotifier, List<String>>((ref) {
+  return PetOrderNotifier();
+});
+
+class PetOrderNotifier extends StateNotifier<List<String>> {
+  PetOrderNotifier() : super(const []) {
+    _load();
+  }
+
+  static const String _key = 'pet_order_v1';
+  bool _userChanged = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getStringList(_key);
+    if (stored != null && stored.isNotEmpty) {
+      state = List<String>.unmodifiable(stored);
+    }
+  }
+
+  Future<void> setOrder(List<String> orderedIds) async {
+    _userChanged = true;
+    final next = List<String>.unmodifiable(orderedIds);
+    state = next;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_key, next);
+  }
+}
+
+/// Sorts [pets] by [order], keeping any newly added pets in their original
+/// relative order after ordered entries.
+List<Pet> applyPetOrder(List<Pet> pets, List<String> order) {
+  if (order.isEmpty || pets.length <= 1) return pets;
+  final rank = <String, int>{
+    for (var i = 0; i < order.length; i++) order[i]: i,
+  };
+  final sorted = List<Pet>.from(pets);
+  sorted.sort((a, b) {
+    final ra = rank[a.id];
+    final rb = rank[b.id];
+    if (ra != null && rb != null) return ra.compareTo(rb);
+    if (ra != null) return -1;
+    if (rb != null) return 1;
+    return 0;
+  });
+  return sorted;
+}
+
+/// Live stream of active pets in the local household, honoring [petOrderProvider].
 final petsStreamProvider = StreamProvider<List<Pet>>((ref) async* {
   final householdId = await ref.watch(localHouseholdIdProvider.future);
   final db = ref.watch(appDatabaseProvider);
-  yield* db.watchPets(householdId);
+  final order = ref.watch(petOrderProvider);
+  yield* db.watchPets(householdId).map((pets) => applyPetOrder(pets, order));
 });
 
 /// Live stream of timeline events, optionally filtered to a single pet.

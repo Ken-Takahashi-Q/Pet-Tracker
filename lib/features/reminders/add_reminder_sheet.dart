@@ -6,20 +6,23 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
 
-/// Opens a Liquid Glass bottom sheet to create a scheduled care reminder.
-/// Returns the created reminder UUID when saved.
+/// Opens a Liquid Glass bottom sheet to create or edit a scheduled care reminder.
+/// Returns the saved reminder UUID.
 Future<String?> showAddReminderSheet(
   BuildContext context, {
   String? initialPetId,
   DateTime? initialDate,
+  Reminder? existingReminder,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -29,8 +32,248 @@ Future<String?> showAddReminderSheet(
     builder: (context) => _AddReminderSheet(
       initialPetId: initialPetId,
       initialDate: initialDate,
+      existingReminder: existingReminder,
     ),
   );
+}
+
+/// Opens a Liquid Glass detail modal for an upcoming [reminder], with options
+/// to Edit, Delete, or Complete it.
+Future<void> showReminderDetailSheet(
+  BuildContext context, {
+  required Reminder reminder,
+  required Pet? pet,
+  required VoidCallback onEdit,
+  required VoidCallback onDelete,
+  VoidCallback? onComplete,
+}) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    barrierColor: AppColors.ink.withValues(alpha: 0.35),
+    isScrollControlled: true,
+    builder: (sheetCtx) => Consumer(
+      builder: (sheetCtx, ref, _) {
+        final theme = Theme.of(sheetCtx);
+        final s = ref.watch(stringsProvider);
+        final isDark = theme.brightness == Brightness.dark;
+        final onSurface = theme.colorScheme.onSurface;
+        final subtextColor = theme.colorScheme.onSurfaceVariant;
+        final repeatText =
+            reminder.repeatEvery != null && reminder.repeatUnit != null
+                ? 'Every ${reminder.repeatEvery} ${reminder.repeatUnit}'
+                : s.repeatOnce;
+        const months = [
+          'Jan',
+          'Feb',
+          'Mar',
+          'Apr',
+          'May',
+          'Jun',
+          'Jul',
+          'Aug',
+          'Sep',
+          'Oct',
+          'Nov',
+          'Dec',
+        ];
+        final dueText =
+            '${reminder.nextDue.day} ${months[reminder.nextDue.month - 1]} ${reminder.nextDue.year}';
+
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(
+              sigmaX: 16,
+              sigmaY: 16,
+              tileMode: TileMode.clamp,
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                color: isDark
+                    ? const Color(0xFF221F1C).withValues(alpha: 0.78)
+                    : Colors.white.withValues(alpha: 0.72),
+                borderRadius:
+                    const BorderRadius.vertical(top: Radius.circular(32)),
+                border: Border(
+                  top: BorderSide(
+                    color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
+                    width: 1.0,
+                  ),
+                ),
+              ),
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+              child: SafeArea(
+                top: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: onSurface.withValues(alpha: 0.25),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        PetAvatarArt(
+                          species: pet?.species ?? 'dog',
+                          photoRef: pet?.photoRef,
+                          size: 52,
+                          borderRadius: 18,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                reminder.title,
+                                style: AppTheme.headingStyle(
+                                  fontSize: 22,
+                                  color: onSurface,
+                                ),
+                              ),
+                              Text(
+                                '${s.eventTypeLabel(reminder.eventType)}${pet != null ? ' • ${pet.name}' : ''}',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: subtextColor,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (onComplete != null)
+                          IconButton(
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              onComplete();
+                            },
+                            icon: const Icon(
+                              Icons.check_circle_outline,
+                              color: AppColors.secondary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    GlassSurface(
+                      borderRadius: 20,
+                      enableBlur: false,
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _ReminderDetailRow(
+                            label: s.dueDateLabel,
+                            value: dueText,
+                          ),
+                          _ReminderDetailRow(
+                            label: s.repeatLabel,
+                            value: repeatText,
+                          ),
+                          _ReminderDetailRow(
+                            label: s.categoryLabelTitle,
+                            value: s.eventTypeLabel(reminder.eventType),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              onDelete();
+                            },
+                            icon: const Icon(
+                              Icons.delete_outline,
+                              color: AppColors.overdue,
+                            ),
+                            label: Text(
+                              s.delete,
+                              style: const TextStyle(color: AppColors.overdue),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(sheetCtx).pop();
+                              onEdit();
+                            },
+                            icon: Icon(Icons.edit_outlined, color: onSurface),
+                            label: Text(
+                              s.edit,
+                              style: TextStyle(color: onSurface),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () => Navigator.of(sheetCtx).pop(),
+                            child: Text(s.close),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _ReminderDetailRow extends StatelessWidget {
+  const _ReminderDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 96,
+            child: Text(
+              label,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              value,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 enum _RepeatCadence { once, weekly, monthly, yearly }
@@ -53,10 +296,12 @@ class _AddReminderSheet extends ConsumerStatefulWidget {
   const _AddReminderSheet({
     this.initialPetId,
     this.initialDate,
+    this.existingReminder,
   });
 
   final String? initialPetId;
   final DateTime? initialDate;
+  final Reminder? existingReminder;
 
   @override
   ConsumerState<_AddReminderSheet> createState() => _AddReminderSheetState();
@@ -71,6 +316,7 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
   late DateTime _dueDate;
   _RepeatCadence _cadence = _RepeatCadence.monthly;
   bool _saving = false;
+  String? _titleError;
 
   static const List<_SuggestedTemplate> _suggestions = [
     _SuggestedTemplate(
@@ -117,9 +363,24 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
   @override
   void initState() {
     super.initState();
-    _selectedPetId = widget.initialPetId;
-    final base = widget.initialDate ?? DateTime.now();
-    _dueDate = DateTime(base.year, base.month, base.day, 9, 0);
+    final existing = widget.existingReminder;
+    if (existing != null) {
+      _selectedPetId = existing.petId;
+      _titleController.text = existing.title;
+      _eventType = existing.eventType;
+      _subtype = existing.subtype;
+      _dueDate = existing.nextDue;
+      _cadence = switch (existing.repeatUnit) {
+        'week' => _RepeatCadence.weekly,
+        'month' => _RepeatCadence.monthly,
+        'year' => _RepeatCadence.yearly,
+        _ => _RepeatCadence.once,
+      };
+    } else {
+      _selectedPetId = widget.initialPetId;
+      final base = widget.initialDate ?? DateTime.now();
+      _dueDate = DateTime(base.year, base.month, base.day, 9, 0);
+    }
   }
 
   @override
@@ -148,9 +409,10 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
         pets.firstOrNull;
     if (pet == null) return;
 
-    var title = _titleController.text.trim();
+    final title = _titleController.text.trim();
     if (title.isEmpty) {
-      title = _eventType.label;
+      setState(() => _titleError = ref.read(stringsProvider).enterTitleWarning);
+      return;
     }
 
     final (every, unit) = switch (_cadence) {
@@ -162,17 +424,34 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
 
     setState(() => _saving = true);
     try {
-      final id = await ref.read(appDatabaseProvider).addReminder(
-            householdId: pet.householdId,
-            petId: pet.id,
-            title: title,
-            eventType: _eventType,
-            subtype: _subtype,
-            nextDue: _dueDate,
-            repeatEvery: every,
-            repeatUnit: unit,
-            leadDays: 1,
-          );
+      final db = ref.read(appDatabaseProvider);
+      final existing = widget.existingReminder;
+      late final String id;
+      if (existing != null) {
+        await db.updateReminder(
+          id: existing.id,
+          petId: pet.id,
+          title: title,
+          eventType: _eventType,
+          subtype: _subtype,
+          nextDue: _dueDate,
+          repeatEvery: every,
+          repeatUnit: unit,
+        );
+        id = existing.id;
+      } else {
+        id = await db.addReminder(
+          householdId: pet.householdId,
+          petId: pet.id,
+          title: title,
+          eventType: _eventType,
+          subtype: _subtype,
+          nextDue: _dueDate,
+          repeatEvery: every,
+          repeatUnit: unit,
+          leadDays: 1,
+        );
+      }
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.of(context).pop(id);
     } finally {
@@ -207,23 +486,13 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    final sheetGradient = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: isDark
-          ? [
-              const Color(0xFF2B2724).withValues(alpha: 0.92),
-              AppColors.darkBackground.withValues(alpha: 0.96),
-            ]
-          : [
-              Colors.white.withValues(alpha: 0.90),
-              AppColors.bgMid.withValues(alpha: 0.94),
-            ],
-    );
+    final sheetColor = isDark
+        ? const Color(0xFF221F1C).withValues(alpha: 0.72)
+        : Colors.white.withValues(alpha: 0.68);
     final topBorder = Border(
       top: BorderSide(
-        color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.90),
-        width: 1.2,
+        color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
+        width: 1.0,
       ),
     );
 
@@ -231,10 +500,14 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
       return ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
           child: Container(
             decoration: BoxDecoration(
-              gradient: sheetGradient,
+              color: sheetColor,
               border: topBorder,
             ),
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
@@ -298,13 +571,17 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
       child: ClipRRect(
         borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
           child: Container(
             constraints: BoxConstraints(
               maxHeight: MediaQuery.of(context).size.height * 0.88,
             ),
             decoration: BoxDecoration(
-              gradient: sheetGradient,
+              color: sheetColor,
               borderRadius:
                   const BorderRadius.vertical(top: Radius.circular(32)),
               border: topBorder,
@@ -329,7 +606,9 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'New reminder',
+                          widget.existingReminder != null
+                              ? ref.watch(stringsProvider).editReminderTitle
+                              : ref.watch(stringsProvider).newReminderTitle,
                           style: AppTheme.headingStyle(
                             fontSize: 22,
                             color: onSurface,
@@ -451,6 +730,7 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
                                       _eventType = s.type;
                                       _subtype = s.subtype;
                                       _cadence = s.cadence;
+                                      _titleError = null;
                                     });
                                   },
                                 ),
@@ -460,16 +740,21 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
                           _ReminderLabel('Title', subtextColor),
                           GlassSurface(
                             borderRadius: 16,
+                            borderColor:
+                                _titleError != null ? AppColors.overdue : null,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: TextField(
                               controller: _titleController,
                               textCapitalization: TextCapitalization.sentences,
+                              onChanged: (_) =>
+                                  setState(() => _titleError = null),
                               decoration: const InputDecoration(
                                 border: InputBorder.none,
                                 hintText: 'e.g. Flea and tick treatment',
                               ),
                             ),
                           ),
+                          InlineFieldError(message: _titleError),
                           const SizedBox(height: 14),
                           _ReminderLabel('Category', subtextColor),
                           Wrap(
@@ -517,7 +802,9 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          'Save reminder',
+                          widget.existingReminder != null
+                              ? ref.watch(stringsProvider).save
+                              : ref.watch(stringsProvider).saveReminderButton,
                           style: AppTheme.headingStyle(
                             fontSize: 18,
                             color: AppColors.ink,

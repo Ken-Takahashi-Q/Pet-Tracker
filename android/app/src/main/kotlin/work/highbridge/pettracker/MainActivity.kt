@@ -1,4 +1,4 @@
-package com.example.pet_tracker
+package work.highbridge.pettracker
 
 import io.flutter.embedding.android.FlutterActivity
 

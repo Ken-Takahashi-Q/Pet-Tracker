@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "837973006192",
+    "project_id": "pet-tracker-hb-2026",
+    "storage_bucket": "pet-tracker-hb-2026.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:837973006192:android:8fc8b975e3bcfe592da1b5",
+        "android_client_info": {
+          "package_name": "work.highbridge.pettracker"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "837973006192-2q42nn2cq6b5o5b3791ju6m1eic6m6kf.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "work.highbridge.pettracker",
+            "certificate_hash": "eaef458db3cee32aece68db807397e92bcd8a06a"
+          }
+        },
+        {
+          "client_id": "837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyApq-En-oXUr0TDwLWG1PZoq_DNQNRde8Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "837973006192-k6u1djpotmm3ki6f08h9f7avbsrosn7s.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "work.highbridge.pettracker"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

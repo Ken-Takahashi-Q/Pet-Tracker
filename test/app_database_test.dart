@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pet_tracker/data/local/app_database.dart';
@@ -223,5 +225,176 @@ void main() {
     await db.softDeletePet(petId);
     expect(await db.watchPet(petId).first, isNull);
     expect(await db.watchUpcomingReminders(householdId).first, isEmpty);
+  });
+
+  test('exportAllDataAsJson serializes household, pets, events, and reminders',
+      () async {
+    final householdId = await db.ensureLocalHousehold();
+    final petId = await db.addPet(
+      householdId: householdId,
+      name: 'Mochi',
+      species: 'dog',
+      photoRef: '/tmp/mochi.jpg',
+    );
+    await db.addEvent(
+      householdId: householdId,
+      petId: petId,
+      type: EventType.meal,
+      title: 'Breakfast',
+    );
+    await db.addReminder(
+      householdId: householdId,
+      petId: petId,
+      title: 'Rabies booster',
+      eventType: EventType.vaccine,
+      nextDue: DateTime(2027, 5, 1, 9, 0),
+    );
+
+    final raw = await db.exportAllDataAsJson();
+    final decoded = jsonDecode(raw) as Map<String, dynamic>;
+
+    expect(decoded['schemaVersion'], 1);
+    expect((decoded['households'] as List).length, 1);
+    expect((decoded['pets'] as List).single['name'], 'Mochi');
+    expect((decoded['pets'] as List).single['photoRef'], '/tmp/mochi.jpg');
+    expect((decoded['events'] as List).single['title'], 'Breakfast');
+    expect((decoded['reminders'] as List).single['title'], 'Rabies booster');
+  });
+
+  test('addPet persists breed and adoptionDate', () async {
+    final householdId = await db.ensureLocalHousehold();
+    final birth = DateTime(2024, 3, 10);
+    final adoption = DateTime(2024, 5, 15);
+    final petId = await db.addPet(
+      householdId: householdId,
+      name: 'Mochi',
+      species: 'dog',
+      breed: 'Shiba Inu',
+      birthDate: birth,
+      adoptionDate: adoption,
+    );
+
+    final pet = await db.watchPet(petId).first;
+    expect(pet, isNotNull);
+    expect(pet!.breed, 'Shiba Inu');
+    expect(pet.birthDate, birth);
+    expect(pet.adoptionDate, adoption);
+  });
+
+  test('claimLocalDataForUser migrates email-owned records to Google user',
+      () async {
+    db.currentUserId = 'email:alice@example.com';
+    final householdId = await db.ensureLocalHousehold();
+    final petId = await db.addPet(
+      householdId: householdId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+    final eventId = await db.addEvent(
+      householdId: householdId,
+      petId: petId,
+      type: EventType.meal,
+      title: 'Breakfast',
+    );
+    final reminderId = await db.addReminder(
+      householdId: householdId,
+      petId: petId,
+      title: 'Rabies booster',
+      eventType: EventType.vaccine,
+      nextDue: DateTime(2027, 5, 1, 9, 0),
+    );
+
+    await db.claimLocalDataForUser(
+      'google-sub-123',
+      previousUserId: 'email:alice@example.com',
+      claimLocalEmailRecords: true,
+    );
+
+    final householdRow = await (db.select(db.households)
+          ..where((h) => h.id.equals(householdId)))
+        .getSingle();
+    final petRow = await db.watchPet(petId).first;
+    final eventRows = await db.watchTimeline(petId).first;
+    final reminderRows = await db.watchUpcomingReminders(householdId).first;
+
+    expect(householdRow.createdBy, 'google-sub-123');
+    expect(petRow?.createdBy, 'google-sub-123');
+    expect(eventRows.single.id, eventId);
+    expect(eventRows.single.createdBy, 'google-sub-123');
+    expect(reminderRows.single.id, reminderId);
+    expect(reminderRows.single.createdBy, 'google-sub-123');
+  });
+
+  test('addEvent and updateEvent persist and replace mediaRef', () async {
+    final householdId = await db.ensureLocalHousehold();
+    final petId = await db.addPet(
+      householdId: householdId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+
+    final eventId = await db.addEvent(
+      householdId: householdId,
+      petId: petId,
+      type: EventType.vetVisit,
+      title: 'Checkup',
+      mediaRef: '/tmp/receipt.jpg',
+    );
+
+    final created = (await db.watchTimeline(petId).first).single;
+    expect(created.mediaRef, '/tmp/receipt.jpg');
+
+    await db.updateEvent(
+      id: eventId,
+      petId: petId,
+      title: 'Checkup',
+      occurredAt: created.occurredAt,
+      mediaRef: null,
+      updateMedia: true,
+    );
+
+    final updated = (await db.watchTimeline(petId).first).single;
+    expect(updated.mediaRef, isNull);
+  });
+
+  test('updateReminder updates title, category, due date, and repeat cadence',
+      () async {
+    final householdId = await db.ensureLocalHousehold();
+    final petId = await db.addPet(
+      householdId: householdId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+    final initialDue = DateTime(2027, 3, 1, 9, 0);
+    final reminderId = await db.addReminder(
+      householdId: householdId,
+      petId: petId,
+      title: 'Nail trim',
+      eventType: EventType.grooming,
+      nextDue: initialDue,
+      repeatEvery: 1,
+      repeatUnit: 'month',
+    );
+
+    final updatedDue = DateTime(2027, 4, 15, 9, 0);
+    await db.updateReminder(
+      id: reminderId,
+      petId: petId,
+      title: 'Annual Vet Check',
+      eventType: EventType.vetVisit,
+      subtype: 'checkup',
+      nextDue: updatedDue,
+      repeatEvery: 1,
+      repeatUnit: 'year',
+    );
+
+    final row = (await db.watchUpcomingReminders(householdId).first).single;
+    expect(row.id, reminderId);
+    expect(row.title, 'Annual Vet Check');
+    expect(row.eventType, EventType.vetVisit);
+    expect(row.subtype, 'checkup');
+    expect(row.nextDue, updatedDue);
+    expect(row.repeatEvery, 1);
+    expect(row.repeatUnit, 'year');
   });
 }

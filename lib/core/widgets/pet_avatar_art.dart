@@ -3,33 +3,45 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_theme.dart';
+import 'pet_photo_image.dart';
 
 /// Custom-drawn vector portraits matching the `.dc.html` artboards for
-/// Dog, Cat, Rabbit, Bird, and Other species.
+/// Dog, Cat, Rabbit, Bird, and Other species, or a picked pet photo if set.
 class PetAvatarArt extends StatelessWidget {
   const PetAvatarArt({
     super.key,
     required this.species,
+    this.photoRef,
     this.size = 132,
     this.borderRadius,
   });
 
   final String species;
+  final String? photoRef;
   final double size;
   final double? borderRadius;
 
   @override
   Widget build(BuildContext context) {
     final radius = borderRadius ?? size / 2;
+    final vectorPortrait = SizedBox(
+      width: size,
+      height: size,
+      child: CustomPaint(
+        painter: _PetPortraitPainter(species.trim().toLowerCase()),
+      ),
+    );
+    final ref = photoRef?.trim();
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: CustomPaint(
-          painter: _PetPortraitPainter(species.trim().toLowerCase()),
-        ),
-      ),
+      child: ref != null && ref.isNotEmpty
+          ? buildPetPhotoImage(
+              ref,
+              width: size,
+              height: size,
+              fallback: vectorPortrait,
+            )
+          : vectorPortrait,
     );
   }
 }

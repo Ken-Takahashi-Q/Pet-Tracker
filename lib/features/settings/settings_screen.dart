@@ -2,12 +2,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/routes.dart';
+import '../../core/auth/auth_provider.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/notifications/notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../data/local/database_providers.dart';
 
 /// Screen 17 & 19: Settings, Language (EN/TH), Appearance (System / Light / Dark),
 /// Units, notifications, households, and data export.
@@ -21,6 +25,8 @@ class SettingsScreen extends ConsumerWidget {
     final language = ref.watch(languageProvider);
     final themeMode = ref.watch(themeModeProvider);
     final weightUnit = ref.watch(weightUnitProvider);
+    final weekStart = ref.watch(weekStartProvider);
+    final auth = ref.watch(authProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
 
@@ -59,128 +65,171 @@ class SettingsScreen extends ConsumerWidget {
                 ],
               ),
               const SizedBox(height: 18),
-              GlassSurface(
-                borderRadius: 24,
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.translate_rounded, color: onSurface),
-                        const SizedBox(width: 10),
-                        Text(
-                          s.language,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: onSurface,
-                          ),
+              PressableScale(
+                onTap: () => context.push('${AppRoutes.signIn}?manage=1'),
+                child: GlassSurface(
+                  borderRadius: 24,
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      _AccountBadge(user: auth.user),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              auth.user?.displayName ?? s.signInPromptTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              auth.user?.email ?? s.signInPromptSubtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: subtextColor,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      s.languageSubtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: subtextColor,
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    GlassSegmentedControl<AppLanguage>(
-                      options: AppLanguage.values,
-                      selected: language,
-                      labelBuilder: (lang) => lang.nativeName,
-                      onChanged: (lang) {
-                        ref.read(languageProvider.notifier).setLanguage(lang);
-                      },
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Icon(Icons.chevron_right, color: subtextColor),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 12),
               GlassSurface(
                 borderRadius: 24,
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(Icons.palette_outlined, color: onSurface),
-                        const SizedBox(width: 10),
-                        Text(
-                          s.appearance,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      s.appearanceSubtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: subtextColor,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    GlassSegmentedControl<ThemeMode>(
-                      options: const [
-                        ThemeMode.system,
-                        ThemeMode.light,
-                        ThemeMode.dark,
-                      ],
-                      selected: themeMode,
-                      labelBuilder: (mode) => switch (mode) {
-                        ThemeMode.system => s.themeSystem,
-                        ThemeMode.light => s.themeLight,
-                        ThemeMode.dark => s.themeDark,
-                      },
-                      onChanged: (mode) {
-                        ref
-                            .read(themeModeProvider.notifier)
-                            .setThemeMode(mode);
-                      },
-                    ),
-                  ],
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 6,
                 ),
-              ),
-              const SizedBox(height: 12),
-              GlassSurface(
-                borderRadius: 24,
-                padding: const EdgeInsets.all(16),
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.straighten_outlined, color: onSurface),
-                        const SizedBox(width: 10),
-                        Text(
-                          s.units,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      s.unitsSubtitle,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: subtextColor,
+                    _CompactSettingRow(
+                      icon: Icons.translate_rounded,
+                      label: s.language,
+                      onSurface: onSurface,
+                      controlWidth: 118,
+                      control: GlassSegmentedControl<AppLanguage>(
+                        height: 32,
+                        borderRadius: 16,
+                        padding: const EdgeInsets.all(3),
+                        fontSize: 12,
+                        enableBlur: false,
+                        options: AppLanguage.values,
+                        selected: language,
+                        labelBuilder: (lang) =>
+                            lang == AppLanguage.en ? 'EN' : 'ไทย',
+                        onChanged: (lang) {
+                          ref.read(languageProvider.notifier).setLanguage(lang);
+                        },
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    GlassSegmentedControl<String>(
-                      options: const ['kg', 'lb'],
-                      selected: weightUnit,
-                      labelBuilder: (u) => u == 'kg' ? s.unitKg : s.unitLb,
-                      onChanged: (unit) {
-                        ref.read(weightUnitProvider.notifier).setUnit(unit);
-                      },
+                    Divider(
+                      height: 1,
+                      thickness: 0.6,
+                      color: onSurface.withValues(alpha: 0.08),
+                    ),
+                    _CompactSettingRow(
+                      icon: Icons.palette_outlined,
+                      label: s.appearance,
+                      onSurface: onSurface,
+                      controlWidth: 126,
+                      control: GlassSegmentedControl<ThemeMode>(
+                        height: 32,
+                        borderRadius: 16,
+                        padding: const EdgeInsets.all(3),
+                        enableBlur: false,
+                        options: const [
+                          ThemeMode.system,
+                          ThemeMode.light,
+                          ThemeMode.dark,
+                        ],
+                        selected: themeMode,
+                        itemBuilder: (mode, _, color) => Tooltip(
+                          message: switch (mode) {
+                            ThemeMode.system => s.themeSystem,
+                            ThemeMode.light => s.themeLight,
+                            ThemeMode.dark => s.themeDark,
+                          },
+                          child: Icon(
+                            switch (mode) {
+                              ThemeMode.system => Icons.brightness_auto_rounded,
+                              ThemeMode.light => Icons.wb_sunny_rounded,
+                              ThemeMode.dark => Icons.nightlight_round,
+                            },
+                            size: 18,
+                            color: color,
+                          ),
+                        ),
+                        onChanged: (mode) {
+                          ref
+                              .read(themeModeProvider.notifier)
+                              .setThemeMode(mode);
+                        },
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      thickness: 0.6,
+                      color: onSurface.withValues(alpha: 0.08),
+                    ),
+                    _CompactSettingRow(
+                      icon: Icons.straighten_outlined,
+                      label: s.units,
+                      onSurface: onSurface,
+                      controlWidth: 108,
+                      control: GlassSegmentedControl<String>(
+                        height: 32,
+                        borderRadius: 16,
+                        padding: const EdgeInsets.all(3),
+                        fontSize: 12,
+                        enableBlur: false,
+                        options: const ['kg', 'lb'],
+                        selected: weightUnit,
+                        labelBuilder: (u) => u,
+                        onChanged: (unit) {
+                          ref.read(weightUnitProvider.notifier).setUnit(unit);
+                        },
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      thickness: 0.6,
+                      color: onSurface.withValues(alpha: 0.08),
+                    ),
+                    _CompactSettingRow(
+                      icon: Icons.calendar_view_week_outlined,
+                      label: s.weekStartsOn,
+                      onSurface: onSurface,
+                      controlWidth: 118,
+                      control: GlassSegmentedControl<CalendarWeekStart>(
+                        height: 32,
+                        borderRadius: 16,
+                        padding: const EdgeInsets.all(3),
+                        fontSize: 12,
+                        enableBlur: false,
+                        options: const [
+                          CalendarWeekStart.sunday,
+                          CalendarWeekStart.monday,
+                        ],
+                        selected: weekStart,
+                        labelBuilder: (w) => w == CalendarWeekStart.sunday
+                            ? s.weekStartSun
+                            : s.weekStartMon,
+                        onChanged: (w) {
+                          ref.read(weekStartProvider.notifier).setWeekStart(w);
+                        },
+                      ),
                     ),
                   ],
                 ),
@@ -197,18 +246,12 @@ class SettingsScreen extends ConsumerWidget {
                       subtitle: s.notificationsSubtitle,
                       onSurface: onSurface,
                       subtextColor: subtextColor,
+                      onTap: () => _showNotificationsSheet(context, ref),
                     ),
                     _SettingsTile(
                       icon: Icons.home_outlined,
                       title: s.households,
                       subtitle: s.householdsSubtitle,
-                      onSurface: onSurface,
-                      subtextColor: subtextColor,
-                    ),
-                    _SettingsTile(
-                      icon: Icons.download_outlined,
-                      title: s.dataExport,
-                      subtitle: s.dataExportSubtitle,
                       onSurface: onSurface,
                       subtextColor: subtextColor,
                     ),
@@ -228,6 +271,153 @@ class SettingsScreen extends ConsumerWidget {
       ),
     );
   }
+
+  Future<void> _showNotificationsSheet(BuildContext context, WidgetRef ref) {
+    final s = ref.read(stringsProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.ink.withValues(alpha: 0.35),
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        final onSurface = theme.colorScheme.onSurface;
+        final subtextColor = theme.colorScheme.onSurfaceVariant;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: GlassSurface(
+            borderRadius: 28,
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.notifications,
+                  style: AppTheme.headingStyle(fontSize: 22, color: onSurface),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  s.notificationsSheetNote,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: subtextColor,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.notifications_active_outlined,
+                    color: onSurface,
+                  ),
+                  title: Text(
+                    s.enableNotifications,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: onSurface,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    final service = ref.read(notificationServiceProvider);
+                    await service.requestPermissions();
+                    final reminders =
+                        ref.read(upcomingRemindersStreamProvider).valueOrNull ??
+                        const [];
+                    final pets =
+                        ref.read(petsStreamProvider).valueOrNull ?? const [];
+                    await service.rescheduleUpcoming(
+                      reminders: reminders,
+                      pets: pets,
+                    );
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(s.notificationPermissionGranted)),
+                    );
+                  },
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.send_outlined, color: onSurface),
+                  title: Text(
+                    s.sendTestNotification,
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: onSurface,
+                    ),
+                  ),
+                  onTap: () async {
+                    Navigator.of(sheetContext).pop();
+                    await ref
+                        .read(notificationServiceProvider)
+                        .sendTestNotification(
+                          title: s.testNotificationTitle,
+                          body: s.testNotificationBody,
+                        );
+                    messenger.showSnackBar(
+                      SnackBar(content: Text(s.testNotificationSent)),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AccountBadge extends StatelessWidget {
+  const _AccountBadge({required this.user});
+
+  final AuthUser? user;
+
+  @override
+  Widget build(BuildContext context) {
+    final current = user;
+    if (current == null) {
+      return Container(
+        width: 46,
+        height: 46,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: AppColors.peach.withValues(alpha: 0.25),
+        ),
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.person_outline_rounded,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+      );
+    }
+
+    final fallback = Container(
+      width: 46,
+      height: 46,
+      decoration: const BoxDecoration(
+        shape: BoxShape.circle,
+        color: AppColors.peach,
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        current.initial,
+        style: AppTheme.headingStyle(fontSize: 20, color: AppColors.ink),
+      ),
+    );
+
+    final url = current.photoUrl?.trim();
+    if (url == null || url.isEmpty) return fallback;
+
+    return ClipOval(
+      child: Image.network(
+        url,
+        width: 46,
+        height: 46,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
 }
 
 class _SettingsTile extends StatelessWidget {
@@ -237,6 +427,7 @@ class _SettingsTile extends StatelessWidget {
     required this.subtitle,
     required this.onSurface,
     required this.subtextColor,
+    this.onTap,
   });
 
   final IconData icon;
@@ -244,18 +435,70 @@ class _SettingsTile extends StatelessWidget {
   final String subtitle;
   final Color onSurface;
   final Color subtextColor;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
     return ListTile(
+      onTap: onTap,
       leading: Icon(icon, color: onSurface),
       title: Text(
         title,
-        style: TextStyle(fontWeight: FontWeight.w700, color: onSurface),
+        style: textTheme.bodyLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: onSurface,
+        ),
       ),
       subtitle: Text(
         subtitle,
-        style: TextStyle(color: subtextColor),
+        style: textTheme.bodyMedium?.copyWith(color: subtextColor),
+      ),
+      trailing: onTap != null
+          ? Icon(Icons.chevron_right, color: subtextColor)
+          : null,
+    );
+  }
+}
+
+class _CompactSettingRow extends StatelessWidget {
+  const _CompactSettingRow({
+    required this.icon,
+    required this.label,
+    required this.onSurface,
+    required this.controlWidth,
+    required this.control,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color onSurface;
+  final double controlWidth;
+  final Widget control;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: onSurface),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: onSurface,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(width: controlWidth, child: control),
+        ],
       ),
     );
   }

@@ -1,13 +1,16 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/breed_picker_field.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/database_providers.dart';
 
@@ -23,14 +26,20 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _customSpeciesController =
       TextEditingController();
+  final TextEditingController _breedController = TextEditingController();
 
   String _species = 'dog';
   DateTime? _birthDate;
-  bool _useApproxAge = false;
-  String? _approxAgeLabel;
+  DateTime? _adoptionDate;
+  bool _adoptionManuallyEdited = false;
   String _sizeClass = 'medium';
-  bool _addSuggestedSchedule = true;
+  String? _photoRef;
   bool _saving = false;
+
+  String? _nameError;
+  String? _customSpeciesError;
+  String? _adoptionError;
+  String? _submitError;
 
   static const List<(String, String)> _speciesOptions = [
     ('dog', 'Dog'),
@@ -40,62 +49,119 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
     ('other', 'Other'),
   ];
 
-  static const List<(String, int)> _approxAgeOptions = [
-    ('< 1 yr', 6),
-    ('1–3 yrs', 24),
-    ('4–7 yrs', 60),
-    ('8+ yrs', 108),
-  ];
-
   @override
   void dispose() {
     _nameController.dispose();
     _customSpeciesController.dispose();
+    _breedController.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickPhoto() async {
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      imageQuality: 85,
+    );
+    if (picked != null && mounted) {
+      setState(() => _photoRef = picked.path);
+    }
+  }
+
+  DateTime _clampDate(DateTime value, DateTime min, DateTime max) {
+    if (value.isBefore(min)) return min;
+    if (value.isAfter(max)) return max;
+    return value;
   }
 
   Future<void> _pickBirthDate() async {
     final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final minDate = DateTime(now.year - 30);
+    final initial = _clampDate(
+      _birthDate ?? DateTime(now.year - 2, now.month, now.day),
+      minDate,
+      today,
+    );
     final picked = await showDatePicker(
       context: context,
-      initialDate: _birthDate ?? DateTime(now.year - 2, now.month, now.day),
-      firstDate: DateTime(now.year - 30),
-      lastDate: now,
+      initialDate: initial,
+      firstDate: minDate,
+      lastDate: today,
     );
     if (picked != null && mounted) {
+      final normalized = DateTime(picked.year, picked.month, picked.day);
       setState(() {
-        _birthDate = picked;
-        _useApproxAge = false;
-        _approxAgeLabel = null;
+        _birthDate = normalized;
+        if (_adoptionDate == null ||
+            !_adoptionManuallyEdited ||
+            _adoptionDate!.isBefore(normalized)) {
+          _adoptionDate = normalized;
+        }
+        _adoptionError = null;
       });
     }
   }
 
-  DateTime? _resolvedBirthDate() {
-    if (!_useApproxAge) return _birthDate;
-    if (_approxAgeLabel == null) return null;
-    final months = _approxAgeOptions
-        .firstWhere((e) => e.$1 == _approxAgeLabel, orElse: () => ('', 24))
-        .$2;
+  Future<void> _pickAdoptionDate() async {
     final now = DateTime.now();
-    return DateTime(now.year, now.month - months, now.day);
+    final today = DateTime(now.year, now.month, now.day);
+    final minDate = _birthDate ?? DateTime(now.year - 30);
+    final initial = _clampDate(
+      _adoptionDate ?? _birthDate ?? today,
+      minDate,
+      today,
+    );
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: minDate,
+      lastDate: today,
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _adoptionDate = DateTime(picked.year, picked.month, picked.day);
+        _adoptionManuallyEdited = true;
+        _adoptionError = null;
+      });
+    }
   }
 
   Future<void> _savePet() async {
+    final s = ref.read(stringsProvider);
     final name = _nameController.text.trim();
-    if (name.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter your pet’s name')),
-      );
+    final customSpecies = _customSpeciesController.text.trim();
+
+    final nameError = name.isEmpty ? s.enterPetNameWarning : null;
+    final customSpeciesError = (_species == 'other' && customSpecies.isEmpty)
+        ? s.enterSpeciesWarning
+        : null;
+    final adoptionError =
+        (_birthDate != null &&
+            _adoptionDate != null &&
+            _adoptionDate!.isBefore(_birthDate!))
+        ? s.adoptionBeforeBirthdayWarning
+        : null;
+
+    if (nameError != null ||
+        customSpeciesError != null ||
+        adoptionError != null) {
+      setState(() {
+        _nameError = nameError;
+        _customSpeciesError = customSpeciesError;
+        _adoptionError = adoptionError;
+        _submitError = null;
+      });
       return;
     }
 
-    final resolvedSpecies = _species == 'other' &&
-            _customSpeciesController.text.trim().isNotEmpty
-        ? _customSpeciesController.text.trim()
-        : _species;
+    final resolvedSpecies = _species == 'other' ? customSpecies : _species;
+    final breed = _breedController.text.trim();
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
     try {
       final db = ref.read(appDatabaseProvider);
       final householdId = await ref.read(localHouseholdIdProvider.future);
@@ -103,34 +169,27 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
         householdId: householdId,
         name: name,
         species: resolvedSpecies,
-        birthDate: _resolvedBirthDate(),
+        breed: breed.isEmpty ? null : breed,
+        birthDate: _birthDate,
+        adoptionDate: _adoptionDate,
         sizeClass: _sizeClass,
+        photoRef: _photoRef,
       );
-
-      if (_addSuggestedSchedule) {
-        await db.addSuggestedReminders(
-          householdId: householdId,
-          petId: petId,
-          species: resolvedSpecies,
-        );
-      }
 
       HapticFeedback.mediumImpact();
       if (!mounted) return;
-      final s = ref.read(stringsProvider);
       await _showWelcomeHomeCelebration(
         s: s,
         name: name,
         species: resolvedSpecies,
+        photoRef: _photoRef,
       );
       if (mounted && context.canPop()) {
         context.pop(petId);
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save pet: $e')),
-        );
+        setState(() => _submitError = 'Could not save pet: $e');
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -141,6 +200,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
     required AppStrings s,
     required String name,
     required String species,
+    String? photoRef,
   }) {
     return showGeneralDialog<void>(
       context: context,
@@ -150,9 +210,9 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
       pageBuilder: (dialogContext, _, _) {
         return _WelcomeHomeModal(
           title: s.welcomeHome(name),
-          subtitle: s.timelineStartsToday,
           ctaLabel: s.goToToday,
           species: species,
+          photoRef: photoRef,
           onDone: () => Navigator.of(dialogContext).pop(),
         );
       },
@@ -172,21 +232,21 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
     );
   }
 
-  String _formatDate(AppStrings s, DateTime? date) {
-    if (date == null) return s.selectBirthdayHint;
+  String _formatDate(DateTime? date, String emptyHint) {
+    if (date == null) return emptyHint;
     const months = [
-      'January',
-      'February',
-      'March',
-      'April',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
       'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
@@ -271,33 +331,79 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                 switchInCurve: Curves.easeOutBack,
                                 transitionBuilder: (child, anim) =>
                                     FadeTransition(
-                                  opacity: anim,
-                                  child: ScaleTransition(
-                                    scale: anim,
-                                    child: child,
-                                  ),
-                                ),
+                                      opacity: anim,
+                                      child: ScaleTransition(
+                                        scale: anim,
+                                        child: child,
+                                      ),
+                                    ),
                                 child: PetAvatarArt(
-                                  key: ValueKey(_species),
+                                  key: ValueKey('$_species:${_photoRef ?? ''}'),
                                   species: _species,
+                                  photoRef: _photoRef,
                                   size: 132,
                                 ),
                               ),
                             ),
                             const SizedBox(height: 10),
-                            GlassSurface(
-                              borderRadius: 22,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 10,
-                              ),
-                              child: Text(
-                                s.photoPickerSoon,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: theme.colorScheme.onSurfaceVariant,
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PressableScale(
+                                  onTap: _pickPhoto,
+                                  child: GlassSurface(
+                                    borderRadius: 22,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                      vertical: 10,
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.photo_library_outlined,
+                                          size: 16,
+                                          color: theme.colorScheme.onSurface,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          _photoRef == null
+                                              ? s.addPhoto
+                                              : s.changePhoto,
+                                          style: theme.textTheme.labelMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                                color:
+                                                    theme.colorScheme.onSurface,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                if (_photoRef != null) ...[
+                                  const SizedBox(width: 8),
+                                  PressableScale(
+                                    onTap: () =>
+                                        setState(() => _photoRef = null),
+                                    child: GlassSurface(
+                                      borderRadius: 22,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      child: Text(
+                                        s.removePhoto,
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                              color: AppColors.overdue,
+                                            ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           ],
                         ),
@@ -312,11 +418,17 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                           _FieldLabel(s.nameLabel),
                           GlassSurface(
                             borderRadius: 16,
+                            borderColor: _nameError != null
+                                ? AppColors.overdue
+                                : null,
                             padding: const EdgeInsets.symmetric(horizontal: 16),
                             child: TextField(
                               controller: _nameController,
                               textCapitalization: TextCapitalization.words,
-                              onChanged: (_) => setState(() {}),
+                              onChanged: (_) => setState(() {
+                                _nameError = null;
+                                _submitError = null;
+                              }),
                               style: theme.textTheme.titleMedium?.copyWith(
                                 fontWeight: FontWeight.w700,
                               ),
@@ -326,6 +438,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                               ),
                             ),
                           ),
+                          InlineFieldError(message: _nameError),
                         ],
                       ),
                     ),
@@ -344,11 +457,19 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                   Padding(
                                     padding: const EdgeInsets.only(right: 8),
                                     child: PressableScale(
-                                      onTap: () =>
-                                          setState(() => _species = value),
+                                      onTap: () {
+                                        if (_species == value) return;
+                                        setState(() {
+                                          _species = value;
+                                          _breedController.clear();
+                                          _customSpeciesError = null;
+                                          _submitError = null;
+                                        });
+                                      },
                                       child: AnimatedContainer(
-                                        duration:
-                                            const Duration(milliseconds: 180),
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
                                         height: 40,
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 16,
@@ -356,15 +477,18 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                         decoration: BoxDecoration(
                                           color: _species == value
                                               ? AppColors.peach
-                                              : Colors.white
-                                                  .withValues(alpha: 0.55),
-                                          borderRadius:
-                                              BorderRadius.circular(20),
+                                              : Colors.white.withValues(
+                                                  alpha: 0.55,
+                                                ),
+                                          borderRadius: BorderRadius.circular(
+                                            20,
+                                          ),
                                           border: Border.all(
                                             color: _species == value
                                                 ? AppColors.peach
-                                                : Colors.white
-                                                    .withValues(alpha: 0.85),
+                                                : Colors.white.withValues(
+                                                    alpha: 0.85,
+                                                  ),
                                           ),
                                         ),
                                         alignment: Alignment.center,
@@ -372,9 +496,9 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                           s.speciesName(value),
                                           style: theme.textTheme.labelLarge
                                               ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: AppColors.ink,
-                                          ),
+                                                fontWeight: FontWeight.w700,
+                                                color: AppColors.ink,
+                                              ),
                                         ),
                                       ),
                                     ),
@@ -388,24 +512,50 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                             child: _species == 'other'
                                 ? Padding(
                                     padding: const EdgeInsets.only(top: 10),
-                                    child: GlassSurface(
-                                      borderRadius: 16,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 16,
-                                      ),
-                                      child: TextField(
-                                        controller: _customSpeciesController,
-                                        textCapitalization:
-                                            TextCapitalization.words,
-                                        decoration: const InputDecoration(
-                                          border: InputBorder.none,
-                                          hintText:
-                                              'What kind of pet? (e.g. Hedgehog)',
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        GlassSurface(
+                                          borderRadius: 16,
+                                          borderColor:
+                                              _customSpeciesError != null
+                                              ? AppColors.overdue
+                                              : null,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 16,
+                                          ),
+                                          child: TextField(
+                                            controller:
+                                                _customSpeciesController,
+                                            textCapitalization:
+                                                TextCapitalization.words,
+                                            onChanged: (_) => setState(() {
+                                              _customSpeciesError = null;
+                                              _submitError = null;
+                                            }),
+                                            decoration: const InputDecoration(
+                                              border: InputBorder.none,
+                                              hintText: 'What kind of pet? (e.g. Hedgehog)',
+                                            ),
+                                          ),
                                         ),
-                                      ),
+                                        InlineFieldError(
+                                          message: _customSpeciesError,
+                                        ),
+                                      ],
                                     ),
                                   )
                                 : const SizedBox.shrink(),
+                          ),
+                          const SizedBox(height: 14),
+                          _FieldLabel(s.breedLabel),
+                          BreedPickerField(
+                            controller: _breedController,
+                            species: _species == 'other'
+                                ? _customSpeciesController.text
+                                : _species,
+                            hintText: s.breedHint,
                           ),
                         ],
                       ),
@@ -416,80 +566,136 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _FieldLabel(s.birthdayLabel),
-                          PressableScale(
-                            onTap: _pickBirthDate,
-                            child: GlassSurface(
-                              borderRadius: 16,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
-                              child: SizedBox(
-                                height: 48,
-                                child: Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    Text(
-                                      _formatDate(s, _birthDate),
-                                      style:
-                                          theme.textTheme.bodyLarge?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        color: _birthDate == null
-                                            ? theme.colorScheme.onSurfaceVariant
-                                            : theme.colorScheme.onSurface,
+                                    _FieldLabel(s.birthdayLabel),
+                                    PressableScale(
+                                      onTap: _pickBirthDate,
+                                      child: GlassSurface(
+                                        borderRadius: 16,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                        ),
+                                        child: SizedBox(
+                                          height: 48,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  _formatDate(
+                                                    _birthDate,
+                                                    s.selectBirthdayHint,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color:
+                                                            _birthDate == null
+                                                            ? theme
+                                                                  .colorScheme
+                                                                  .onSurfaceVariant
+                                                            : theme
+                                                                  .colorScheme
+                                                                  .onSurface,
+                                                      ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Icon(
+                                                Icons.calendar_today_outlined,
+                                                size: 16,
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                            ],
+                                          ),
+                                        ),
                                       ),
-                                    ),
-                                    Icon(
-                                      Icons.calendar_today_outlined,
-                                      size: 18,
-                                      color: theme.colorScheme.onSurfaceVariant,
                                     ),
                                   ],
                                 ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          GestureDetector(
-                            onTap: () => setState(
-                              () => _useApproxAge = !_useApproxAge,
-                            ),
-                            child: Text(
-                              _useApproxAge
-                                  ? s.hideApproxAge
-                                  : s.approxAgeToggle,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: theme.colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w700,
-                                decoration: TextDecoration.underline,
-                              ),
-                            ),
-                          ),
-                          AnimatedSize(
-                            duration: const Duration(milliseconds: 200),
-                            curve: Curves.easeOutCubic,
-                            child: _useApproxAge
-                                ? Padding(
-                                    padding: const EdgeInsets.only(top: 10),
-                                    child: Wrap(
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
-                                        for (final (label, _)
-                                            in _approxAgeOptions)
-                                          ChoiceChip(
-                                            label: Text(label),
-                                            selected: _approxAgeLabel == label,
-                                            selectedColor: AppColors.peach,
-                                            onSelected: (_) => setState(
-                                              () => _approxAgeLabel = label,
-                                            ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    _FieldLabel(s.adoptionDateLabel),
+                                    PressableScale(
+                                      onTap: _pickAdoptionDate,
+                                      child: GlassSurface(
+                                        borderRadius: 16,
+                                        borderColor: _adoptionError != null
+                                            ? AppColors.overdue
+                                            : null,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                        ),
+                                        child: SizedBox(
+                                          height: 48,
+                                          child: Row(
+                                            mainAxisAlignment:
+                                                MainAxisAlignment.spaceBetween,
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  _formatDate(
+                                                    _adoptionDate,
+                                                    s.selectAdoptionDateHint,
+                                                  ),
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color:
+                                                            _adoptionDate ==
+                                                                null
+                                                            ? theme
+                                                                  .colorScheme
+                                                                  .onSurfaceVariant
+                                                            : theme
+                                                                  .colorScheme
+                                                                  .onSurface,
+                                                      ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Icon(
+                                                Icons.calendar_today_outlined,
+                                                size: 16,
+                                                color: theme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                              ),
+                                            ],
                                           ),
-                                      ],
+                                        ),
+                                      ),
                                     ),
-                                  )
-                                : const SizedBox.shrink(),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
+                          InlineFieldError(message: _adoptionError),
                         ],
                       ),
                     ),
@@ -510,92 +716,62 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    FadeSlideIn(
-                      delay: const Duration(milliseconds: 200),
-                      child: GlassSurface(
-                        borderRadius: 20,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    s.suggestedCareTitle,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    s.suggestedCareSubtitle,
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Switch(
-                              value: _addSuggestedSchedule,
-                              activeTrackColor: AppColors.peach,
-                              onChanged: (value) =>
-                                  setState(() => _addSuggestedSchedule = value),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                child: PressableScale(
-                  onTap: _saving ? null : _savePet,
-                  child: Container(
-                    height: 58,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(29),
-                      gradient: const LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [AppColors.ctaStart, AppColors.ctaEnd],
-                      ),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.9),
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: const Color(0xFFC86E50).withValues(alpha: 0.35),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    alignment: Alignment.center,
-                    child: _saving
-                        ? const SizedBox(
-                            width: 24,
-                            height: 24,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              color: AppColors.ink,
-                            ),
-                          )
-                        : Text(
-                            ctaLabel,
-                            style: AppTheme.headingStyle(
-                              fontSize: 20,
-                              color: AppColors.ink,
-                            ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_submitError != null) ...[
+                      InlineFieldError(message: _submitError),
+                      const SizedBox(height: 8),
+                    ],
+                    PressableScale(
+                      onTap: _saving ? null : _savePet,
+                      child: Container(
+                        height: 58,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(29),
+                          gradient: const LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [AppColors.ctaStart, AppColors.ctaEnd],
                           ),
-                  ),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.9),
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: const Color(0xFFC86E50)
+                                  .withValues(alpha: 0.35),
+                              blurRadius: 20,
+                              offset: const Offset(0, 8),
+                            ),
+                          ],
+                        ),
+                        alignment: Alignment.center,
+                        child: _saving
+                            ? const SizedBox(
+                                width: 24,
+                                height: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: AppColors.ink,
+                                ),
+                              )
+                            : Text(
+                                ctaLabel,
+                                style: AppTheme.headingStyle(
+                                  fontSize: 20,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -616,10 +792,8 @@ class _FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: AppColors.subtext,
-            ),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(fontWeight: FontWeight.w800, color: AppColors.subtext),
       ),
     );
   }
@@ -628,16 +802,16 @@ class _FieldLabel extends StatelessWidget {
 class _WelcomeHomeModal extends StatefulWidget {
   const _WelcomeHomeModal({
     required this.title,
-    required this.subtitle,
     required this.ctaLabel,
     required this.species,
     required this.onDone,
+    this.photoRef,
   });
 
   final String title;
-  final String subtitle;
   final String ctaLabel;
   final String species;
+  final String? photoRef;
   final VoidCallback onDone;
 
   @override
@@ -699,7 +873,11 @@ class _WelcomeHomeModalState extends State<_WelcomeHomeModal>
                         ),
                       ],
                     ),
-                    child: PetAvatarArt(species: widget.species, size: 112),
+                    child: PetAvatarArt(
+                      species: widget.species,
+                      photoRef: widget.photoRef,
+                      size: 112,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 18),
@@ -709,14 +887,6 @@ class _WelcomeHomeModalState extends State<_WelcomeHomeModal>
                     fontSize: 26,
                     color: Theme.of(context).colorScheme.onSurface,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  widget.subtitle,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 20),

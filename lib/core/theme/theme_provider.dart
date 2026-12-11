@@ -106,3 +106,37 @@ class WeightUnitNotifier extends StateNotifier<String> {
     await prefs.setString(_key, unit);
   }
 }
+
+/// First day of the week displayed in calendar grids (default: Sunday).
+enum CalendarWeekStart { sunday, monday }
+
+/// Persists and exposes the preferred calendar week start day.
+final weekStartProvider =
+    StateNotifierProvider<WeekStartNotifier, CalendarWeekStart>((ref) {
+  return WeekStartNotifier();
+});
+
+class WeekStartNotifier extends StateNotifier<CalendarWeekStart> {
+  WeekStartNotifier() : super(CalendarWeekStart.sunday) {
+    _load();
+  }
+
+  static const _key = 'calendar_week_start';
+  bool _userChanged = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getString(_key);
+    state = stored == 'monday'
+        ? CalendarWeekStart.monday
+        : CalendarWeekStart.sunday;
+  }
+
+  Future<void> setWeekStart(CalendarWeekStart weekStart) async {
+    _userChanged = true;
+    state = weekStart;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, weekStart.name);
+  }
+}

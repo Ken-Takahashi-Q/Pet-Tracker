@@ -11,9 +11,11 @@ import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
+import '../../core/widgets/weight_insights_card.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
+import '../../domain/weight_insights.dart';
 import '../events/add_event_form_sheet.dart';
 import 'edit_pet_sheet.dart';
 
@@ -145,7 +147,11 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
                               ),
                             ],
                           ),
-                          child: PetAvatarArt(species: pet.species, size: 104),
+                          child: PetAvatarArt(
+                            species: pet.species,
+                            photoRef: pet.photoRef,
+                            size: 104,
+                          ),
                         ),
                         const SizedBox(height: 10),
                         Text(
@@ -269,7 +275,7 @@ class _OverviewTab extends ConsumerWidget {
                     const SizedBox(height: 2),
                     Text(
                       latestWeight != null
-                          ? _formatWeight(latestWeight.value!, weightUnit)
+                          ? formatWeightValue(latestWeight.value!, weightUnit)
                           : '—',
                       style: AppTheme.headingStyle(
                         fontSize: 22,
@@ -401,7 +407,7 @@ class _OverviewTab extends ConsumerWidget {
           for (final e in events.take(3))
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _MiniEventCard(event: e),
+              child: _MiniEventCard(event: e, weightUnit: weightUnit),
             ),
         ],
       ],
@@ -423,7 +429,6 @@ class _HealthTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
 
     final weights = events
@@ -438,58 +443,23 @@ class _HealthTab extends StatelessWidget {
             e.type == EventType.grooming)
         .toList();
 
-    String weightTrend = 'No weights logged yet';
-    if (weights.length >= 2) {
-      final diffKg = weights.first.value! - weights[1].value!;
-      final displayDiff = weightUnit == 'lb' ? diffKg * 2.20462 : diffKg;
-      final sign = displayDiff >= 0 ? '+' : '';
-      weightTrend =
-          '$sign${displayDiff.toStringAsFixed(1)} $weightUnit since last check';
-    } else if (weights.length == 1) {
-      weightTrend =
-          'Latest: ${_formatWeight(weights.first.value!, weightUnit)}';
-    }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        GlassSurface(
-          borderRadius: 24,
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Weight history',
-                      style: AppTheme.headingStyle(
-                        fontSize: 18,
-                        color: onSurface,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      weightTrend,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: subtextColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              FilledButton.tonal(
-                onPressed: () => showAddEventFormSheet(
-                  context,
-                  type: EventType.weight,
-                  initialPetId: pet.id,
-                ),
-                child: const Text('Log'),
-              ),
-            ],
+        WeightInsightsCard(
+          allEvents: events,
+          pet: pet,
+          weightUnit: weightUnit,
+          showEmptyState: false,
+          onLogWeight: () => showAddEventFormSheet(
+            context,
+            type: EventType.weight,
+            initialPetId: pet.id,
+          ),
+          onTapPoint: (event) => showAddEventFormSheet(
+            context,
+            type: event.type,
+            existingEvent: event,
           ),
         ),
         const SizedBox(height: 14),
@@ -517,7 +487,7 @@ class _HealthTab extends StatelessWidget {
           for (final e in [...healthEvents, ...weights])
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
-              child: _MiniEventCard(event: e),
+              child: _MiniEventCard(event: e, weightUnit: weightUnit),
             ),
         ],
       ],
@@ -705,9 +675,13 @@ class _FactRow extends StatelessWidget {
 }
 
 class _MiniEventCard extends StatelessWidget {
-  const _MiniEventCard({required this.event});
+  const _MiniEventCard({
+    required this.event,
+    this.weightUnit = 'kg',
+  });
 
   final Event event;
+  final String weightUnit;
 
   @override
   Widget build(BuildContext context) {
@@ -747,7 +721,7 @@ class _MiniEventCard extends StatelessWidget {
             )
           else if (event.value != null && event.type == EventType.weight)
             Text(
-              '${event.value!.toStringAsFixed(1)} kg',
+              formatWeightValue(event.value!, weightUnit),
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: theme.colorScheme.onSurface,
@@ -757,13 +731,6 @@ class _MiniEventCard extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatWeight(double kg, String unit) {
-  if (unit == 'lb') {
-    return '${(kg * 2.20462).toStringAsFixed(1)} lb';
-  }
-  return '${kg.toStringAsFixed(1)} kg';
 }
 
 String _formatDate(DateTime? date) {

@@ -35,6 +35,68 @@ class TodayScreen extends ConsumerStatefulWidget {
 
 class _TodayScreenState extends ConsumerState<TodayScreen> {
   String? _activePetId;
+  late DateTime _selectedDate;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedDate = _dateOnly(DateTime.now());
+  }
+
+  static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
+
+  DateTime? _minDateFor(Pet pet, DateTime today) {
+    final anchor = pet.adoptionDate ?? pet.birthDate;
+    if (anchor == null) return null;
+    final day = _dateOnly(anchor);
+    return day.isAfter(today) ? today : day;
+  }
+
+  DateTime _clampDateForPet(DateTime date, Pet? pet, DateTime today) {
+    var clamped = date.isAfter(today) ? today : date;
+    if (pet != null) {
+      final minDate = _minDateFor(pet, today);
+      if (minDate != null && clamped.isBefore(minDate)) {
+        clamped = minDate;
+      }
+    }
+    return clamped;
+  }
+
+  DateTime _timestampForSelectedDate(DateTime selectedDate) {
+    final now = DateTime.now();
+    if (selectedDate == _dateOnly(now)) return now;
+    return DateTime(
+      selectedDate.year,
+      selectedDate.month,
+      selectedDate.day,
+      now.hour,
+      now.minute,
+    );
+  }
+
+  void _selectDate(DateTime date, Pet pet) {
+    final today = _dateOnly(DateTime.now());
+    final clamped = _clampDateForPet(_dateOnly(date), pet, today);
+    if (clamped == _selectedDate) return;
+    HapticFeedback.selectionClick();
+    setState(() => _selectedDate = clamped);
+  }
+
+  Future<void> _pickCareDate(Pet pet) async {
+    final today = _dateOnly(DateTime.now());
+    final minDate = _minDateFor(pet, today);
+    final initial = _clampDateForPet(_selectedDate, pet, today);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: minDate ?? DateTime(today.year - 25),
+      lastDate: today,
+    );
+    if (picked != null && mounted) {
+      _selectDate(picked, pet);
+    }
+  }
 
   Pet? _resolveActivePet(List<Pet> pets) {
     if (pets.isEmpty) return null;
@@ -60,6 +122,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     required Pet pet,
     required EventType type,
     required String title,
+    required DateTime occurredAt,
     String? subtype,
   }) async {
     final db = ref.read(appDatabaseProvider);
@@ -69,7 +132,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       type: type,
       title: title,
       subtype: subtype,
-      occurredAt: DateTime.now(),
+      occurredAt: occurredAt,
     );
     HapticFeedback.mediumImpact();
   }
@@ -86,6 +149,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     Pet pet,
     MealSlot slot,
     List<Event> slotEvents,
+    DateTime occurredAt,
   ) async {
     final db = ref.read(appDatabaseProvider);
     if (slotEvents.isEmpty) {
@@ -95,7 +159,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         type: EventType.meal,
         title: slot.label,
         subtype: slot.name,
-        occurredAt: DateTime.now(),
+        occurredAt: occurredAt,
       );
       HapticFeedback.mediumImpact();
     } else {
@@ -179,6 +243,23 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     HapticFeedback.lightImpact();
   }
 
+  void _openReminderDetail(Reminder reminder, Pet? pet) {
+    showReminderDetailSheet(
+      context,
+      reminder: reminder,
+      pet: pet,
+      onComplete: () => _completeReminder(reminder),
+      onEdit: () => showAddReminderSheet(
+        context,
+        existingReminder: reminder,
+      ),
+      onDelete: () async {
+        await ref.read(appDatabaseProvider).softDeleteReminder(reminder.id);
+        HapticFeedback.lightImpact();
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -187,21 +268,28 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
     final todayEvents =
         ref.watch(todayEventsStreamProvider).valueOrNull ?? const <Event>[];
+    final allEvents =
+        ref.watch(timelineStreamProvider(null)).valueOrNull ?? todayEvents;
     final reminders =
         ref.watch(upcomingRemindersStreamProvider).valueOrNull ??
-            const <Reminder>[];
+        const <Reminder>[];
 
     final activePet = _resolveActivePet(pets);
+    final now = DateTime.now();
+    final today = _dateOnly(now);
+    final effectiveSelectedDate = _clampDateForPet(_selectedDate, activePet, today);
+    final minDateForActive =
+        activePet != null ? _minDateFor(activePet, today) : null;
+
     final filteredReminders = activePet == null
         ? reminders
         : reminders.where((r) => r.petId == activePet.id).toList();
 
-    final now = DateTime.now();
     final subtitle = pets.isEmpty
         ? s.addFirstPetSubtitle
         : filteredReminders.isEmpty
-            ? s.everythingLooksGood
-            : s.comingUpCountSubtitle(filteredReminders.length);
+        ? s.everythingLooksGood
+        : s.comingUpCountSubtitle(filteredReminders.length);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(0, 10, 0, 112),
@@ -365,20 +453,31 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   weightUnit: weightUnit,
                   pets: pets,
                   activePet: activePet,
-                  todayEvents: todayEvents,
+                  today: today,
+                  minDate: minDateForActive,
+                  selectedDate: effectiveSelectedDate,
+                  allEvents: allEvents,
                   onSelectPet: (id) => setState(() => _activePetId = id),
-                  onToggleMealSlot: (slot, slotEvents) =>
-                      _toggleMealSlot(activePet, slot, slotEvents),
+                  onSelectDate: (d) => _selectDate(d, activePet),
+                  onTapDate: () => _pickCareDate(activePet),
+                  onToggleMealSlot: (slot, slotEvents) => _toggleMealSlot(
+                    activePet,
+                    slot,
+                    slotEvents,
+                    _timestampForSelectedDate(effectiveSelectedDate),
+                  ),
                   onAddSnack: () => _logQuickEvent(
                     pet: activePet,
                     type: EventType.meal,
                     title: MealSlot.snack.label,
                     subtype: MealSlot.snack.name,
+                    occurredAt: _timestampForSelectedDate(effectiveSelectedDate),
                   ),
                   onAddWater: () => _logQuickEvent(
                     pet: activePet,
                     type: EventType.water,
                     title: 'Drink water',
+                    occurredAt: _timestampForSelectedDate(effectiveSelectedDate),
                   ),
                   onDecrementEvent: _decrementLatest,
                   onOpenWeightSheet: (lastWeightKg) async {
@@ -386,6 +485,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                       context,
                       pet: activePet,
                       lastWeightKg: lastWeightKg,
+                      occurredAt:
+                          _timestampForSelectedDate(effectiveSelectedDate),
                     );
                   },
                 ),
@@ -482,7 +583,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           key: ValueKey(reminder.id),
                           background: Container(
                             decoration: BoxDecoration(
-                              color: AppColors.secondary.withValues(alpha: 0.25),
+                              color: AppColors.secondary.withValues(
+                                alpha: 0.25,
+                              ),
                               borderRadius: BorderRadius.circular(20),
                             ),
                             padding: const EdgeInsets.symmetric(horizontal: 18),
@@ -540,7 +643,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           },
                           child: _ReminderRow(
                             reminder: reminder,
-                            petName: pets
+                            petName:
+                                pets
                                     .where((p) => p.id == reminder.petId)
                                     .map((p) => p.name)
                                     .firstOrNull ??
@@ -550,6 +654,12 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                               DateTime(now.year, now.month, now.day),
                             ),
                             onComplete: () => _completeReminder(reminder),
+                            onTap: () => _openReminderDetail(
+                              reminder,
+                              pets
+                                  .where((p) => p.id == reminder.petId)
+                                  .firstOrNull,
+                            ),
                           ),
                         ),
                       ),
@@ -617,6 +727,7 @@ class _PetCarouselCard extends StatelessWidget {
                 Positioned.fill(
                   child: PetAvatarArt(
                     species: pet.species,
+                    photoRef: pet.photoRef,
                     size: 150,
                     borderRadius: 0,
                   ),
@@ -648,12 +759,12 @@ class _PetCarouselCard extends StatelessWidget {
                           statusLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
                         ),
                       ],
                     ),
@@ -668,14 +779,19 @@ class _PetCarouselCard extends StatelessWidget {
   }
 }
 
-class _TodayCareCard extends ConsumerWidget {
+class _TodayCareCard extends ConsumerStatefulWidget {
   const _TodayCareCard({
     required this.s,
     required this.weightUnit,
     required this.pets,
     required this.activePet,
-    required this.todayEvents,
+    required this.today,
+    required this.minDate,
+    required this.selectedDate,
+    required this.allEvents,
     required this.onSelectPet,
+    required this.onSelectDate,
+    required this.onTapDate,
     required this.onToggleMealSlot,
     required this.onAddSnack,
     required this.onAddWater,
@@ -687,31 +803,125 @@ class _TodayCareCard extends ConsumerWidget {
   final String weightUnit;
   final List<Pet> pets;
   final Pet activePet;
-  final List<Event> todayEvents;
+  final DateTime today;
+  final DateTime? minDate;
+  final DateTime selectedDate;
+  final List<Event> allEvents;
   final ValueChanged<String> onSelectPet;
+  final ValueChanged<DateTime> onSelectDate;
+  final VoidCallback onTapDate;
   final void Function(MealSlot slot, List<Event> slotEvents) onToggleMealSlot;
   final VoidCallback onAddSnack;
   final VoidCallback onAddWater;
   final ValueChanged<List<Event>> onDecrementEvent;
   final ValueChanged<double?> onOpenWeightSheet;
 
+  @override
+  ConsumerState<_TodayCareCard> createState() => _TodayCareCardState();
+}
+
+class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
+  late final PageController _pageController;
+  bool _syncingPage = false;
+
+  int get _maxDaysAgo {
+    final min = widget.minDate;
+    if (min == null) return 3650;
+    final todayUtc =
+        DateTime.utc(widget.today.year, widget.today.month, widget.today.day);
+    final minUtc = DateTime.utc(min.year, min.month, min.day);
+    return todayUtc.difference(minUtc).inDays.clamp(0, 36500);
+  }
+
+  int _daysAgoFor(DateTime date) {
+    final todayUtc =
+        DateTime.utc(widget.today.year, widget.today.month, widget.today.day);
+    final targetUtc = DateTime.utc(date.year, date.month, date.day);
+    return todayUtc.difference(targetUtc).inDays.clamp(0, _maxDaysAgo);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(initialPage: _daysAgoFor(widget.selectedDate));
+  }
+
+  @override
+  void didUpdateWidget(covariant _TodayCareCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final targetPage = _daysAgoFor(widget.selectedDate);
+    if (_pageController.hasClients) {
+      final currentPage = _pageController.page?.round() ?? _pageController.initialPage;
+      if (currentPage != targetPage) {
+        _syncingPage = true;
+        if ((currentPage - targetPage).abs() == 1) {
+          _pageController
+              .animateToPage(
+                targetPage,
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+              )
+              .whenComplete(() => _syncingPage = false);
+        } else {
+          _pageController.jumpToPage(targetPage);
+          _syncingPage = false;
+        }
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
   List<Event> _mealSlotEvents(List<Event> meals, MealSlot slot) {
     return meals
         .where(
-          (e) =>
-              e.subtype == slot.name ||
-              e.title.toLowerCase() == slot.name,
+          (e) => e.subtype == slot.name || e.title.toLowerCase() == slot.name,
         )
         .toList();
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  String _dateLabel(AppStrings s, DateTime date) {
+    final today = DateTime(widget.today.year, widget.today.month, widget.today.day);
+    final yesterday = DateTime(widget.today.year, widget.today.month, widget.today.day - 1);
+    if (date == today) return s.navToday;
+    if (date == yesterday) return s.yesterday;
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${date.day} ${months[date.month - 1]}';
+  }
+
+  Widget _buildDayPage(BuildContext context, DateTime pageDate) {
     final theme = Theme.of(context);
-    final petEvents =
-        todayEvents.where((e) => e.petId == activePet.id).toList();
-    final mealsToday =
-        petEvents.where((e) => e.type == EventType.meal).toList();
+    final s = widget.s;
+    final activePet = widget.activePet;
+    final petEvents = widget.allEvents
+        .where(
+          (e) =>
+              e.petId == activePet.id &&
+              e.occurredAt.year == pageDate.year &&
+              e.occurredAt.month == pageDate.month &&
+              e.occurredAt.day == pageDate.day,
+        )
+        .toList();
+    final mealsToday = petEvents
+        .where((e) => e.type == EventType.meal)
+        .toList();
     final breakfastEvents = _mealSlotEvents(mealsToday, MealSlot.breakfast);
     final lunchEvents = _mealSlotEvents(mealsToday, MealSlot.lunch);
     final dinnerEvents = _mealSlotEvents(mealsToday, MealSlot.dinner);
@@ -724,76 +934,41 @@ class _TodayCareCard extends ConsumerWidget {
                       e.title.toLowerCase() == MealSlot.snack.name)),
         )
         .toList();
-    final waterEvents =
-        petEvents.where((e) => e.type == EventType.water).toList();
+    final waterEvents = petEvents
+        .where((e) => e.type == EventType.water)
+        .toList();
 
+    final pageEnd = DateTime(
+      pageDate.year,
+      pageDate.month,
+      pageDate.day,
+      23,
+      59,
+      59,
+    );
+    final latestWeightFromTimeline = widget.allEvents
+        .where(
+          (e) =>
+              e.petId == activePet.id &&
+              e.type == EventType.weight &&
+              e.value != null &&
+              !e.occurredAt.isAfter(pageEnd),
+        )
+        .firstOrNull;
     final latestWeight =
+        latestWeightFromTimeline ??
         ref.watch(latestWeightProvider(activePet.id)).valueOrNull;
     final weightLabel = latestWeight?.value != null
-        ? (weightUnit == 'lb'
-            ? '${(latestWeight!.value! * 2.20462).toStringAsFixed(1)} lb'
-            : '${latestWeight!.value!.toStringAsFixed(1)} kg')
+        ? (widget.weightUnit == 'lb'
+              ? '${(latestWeight!.value! * 2.20462).toStringAsFixed(1)} lb'
+              : '${latestWeight!.value!.toStringAsFixed(1)} kg')
         : '—';
 
-    return GlassSurface(
-      borderRadius: 28,
-      padding: const EdgeInsets.all(14),
+    return Padding(
+      padding: const EdgeInsets.only(right: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Text(
-                s.navToday,
-                style: AppTheme.headingStyle(
-                  fontSize: 18,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  reverse: true,
-                  child: Row(
-                    children: [
-                      for (final pet in pets)
-                        Padding(
-                          padding: const EdgeInsets.only(left: 6),
-                          child: GestureDetector(
-                            onTap: () => onSelectPet(pet.id),
-                            child: AnimatedContainer(
-                              duration: const Duration(milliseconds: 180),
-                              height: 32,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 12),
-                              decoration: BoxDecoration(
-                                color: pet.id == activePet.id
-                                    ? AppColors.peach
-                                    : theme.colorScheme.surface
-                                        .withValues(alpha: 0.45),
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                pet.name,
-                                style: theme.textTheme.labelMedium?.copyWith(
-                                  fontWeight: FontWeight.w700,
-                                  color: pet.id == activePet.id
-                                      ? AppColors.ink
-                                      : theme.colorScheme.onSurface,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
           Text(
             s.mealsLabel,
             style: theme.textTheme.labelMedium?.copyWith(
@@ -809,8 +984,10 @@ class _TodayCareCard extends ConsumerWidget {
                   label: s.mealSlotLabel(MealSlot.breakfast),
                   value: breakfastEvents.isNotEmpty ? '✓' : '—',
                   isChecked: breakfastEvents.isNotEmpty,
-                  onTap: () =>
-                      onToggleMealSlot(MealSlot.breakfast, breakfastEvents),
+                  onTap: () => widget.onToggleMealSlot(
+                    MealSlot.breakfast,
+                    breakfastEvents,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
@@ -819,7 +996,8 @@ class _TodayCareCard extends ConsumerWidget {
                   label: s.mealSlotLabel(MealSlot.lunch),
                   value: lunchEvents.isNotEmpty ? '✓' : '—',
                   isChecked: lunchEvents.isNotEmpty,
-                  onTap: () => onToggleMealSlot(MealSlot.lunch, lunchEvents),
+                  onTap: () =>
+                      widget.onToggleMealSlot(MealSlot.lunch, lunchEvents),
                 ),
               ),
               const SizedBox(width: 8),
@@ -828,7 +1006,8 @@ class _TodayCareCard extends ConsumerWidget {
                   label: s.mealSlotLabel(MealSlot.dinner),
                   value: dinnerEvents.isNotEmpty ? '✓' : '—',
                   isChecked: dinnerEvents.isNotEmpty,
-                  onTap: () => onToggleMealSlot(MealSlot.dinner, dinnerEvents),
+                  onTap: () =>
+                      widget.onToggleMealSlot(MealSlot.dinner, dinnerEvents),
                 ),
               ),
             ],
@@ -841,9 +1020,9 @@ class _TodayCareCard extends ConsumerWidget {
                   label: s.mealSlotLabel(MealSlot.snack),
                   value: '${snackEvents.length}',
                   count: snackEvents.length,
-                  onTap: onAddSnack,
+                  onTap: widget.onAddSnack,
                   onDecrement: snackEvents.isNotEmpty
-                      ? () => onDecrementEvent(snackEvents)
+                      ? () => widget.onDecrementEvent(snackEvents)
                       : null,
                 ),
               ),
@@ -853,9 +1032,9 @@ class _TodayCareCard extends ConsumerWidget {
                   label: s.water,
                   value: '${waterEvents.length}',
                   count: waterEvents.length,
-                  onTap: onAddWater,
+                  onTap: widget.onAddWater,
                   onDecrement: waterEvents.isNotEmpty
-                      ? () => onDecrementEvent(waterEvents)
+                      ? () => widget.onDecrementEvent(waterEvents)
                       : null,
                 ),
               ),
@@ -864,10 +1043,180 @@ class _TodayCareCard extends ConsumerWidget {
                 child: _QuickStatTile(
                   label: s.weight,
                   value: weightLabel,
-                  onTap: () => onOpenWeightSheet(latestWeight?.value),
+                  onTap: () => widget.onOpenWeightSheet(latestWeight?.value),
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = widget.s;
+    final activePet = widget.activePet;
+    final maxDaysAgo = _maxDaysAgo;
+    final canGoPrevious = widget.minDate == null ||
+        widget.selectedDate.isAfter(widget.minDate!);
+    final canGoNext = widget.selectedDate.isBefore(widget.today);
+
+    return GlassSurface(
+      borderRadius: 28,
+      padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: Row(
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: canGoPrevious
+                      ? () => widget.onSelectDate(
+                            DateTime(
+                              widget.selectedDate.year,
+                              widget.selectedDate.month,
+                              widget.selectedDate.day - 1,
+                            ),
+                          )
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.chevron_left_rounded,
+                      size: 20,
+                      color: canGoPrevious
+                          ? theme.colorScheme.onSurface
+                          : theme.colorScheme.onSurfaceVariant
+                              .withValues(alpha: 0.3),
+                    ),
+                  ),
+                ),
+                PressableScale(
+                  onTap: widget.onTapDate,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 2,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _dateLabel(s, widget.selectedDate),
+                          style: AppTheme.headingStyle(
+                            fontSize: 18,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          Icons.calendar_today_rounded,
+                          size: 12,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: canGoNext
+                      ? () => widget.onSelectDate(
+                            DateTime(
+                              widget.selectedDate.year,
+                              widget.selectedDate.month,
+                              widget.selectedDate.day + 1,
+                            ),
+                          )
+                      : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.chevron_right_rounded,
+                      size: 20,
+                      color: canGoNext
+                          ? theme.colorScheme.onSurface
+                          : theme.colorScheme.onSurfaceVariant
+                              .withValues(alpha: 0.3),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    reverse: true,
+                    child: Row(
+                      children: [
+                        for (final pet in widget.pets)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 6),
+                            child: GestureDetector(
+                              onTap: () => widget.onSelectPet(pet.id),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                height: 32,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: pet.id == activePet.id
+                                      ? AppColors.peach
+                                      : theme.colorScheme.surface.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  pet.name,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: pet.id == activePet.id
+                                        ? AppColors.ink
+                                        : theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 174,
+            child: PageView.builder(
+              controller: _pageController,
+              physics: const ClampingScrollPhysics(),
+              itemCount: maxDaysAgo + 1,
+              onPageChanged: (index) {
+                if (_syncingPage) return;
+                final newDate = DateTime(
+                  widget.today.year,
+                  widget.today.month,
+                  widget.today.day - index,
+                );
+                widget.onSelectDate(newDate);
+              },
+              itemBuilder: (context, index) {
+                final pageDate = DateTime(
+                  widget.today.year,
+                  widget.today.month,
+                  widget.today.day - index,
+                );
+                return _buildDayPage(context, pageDate);
+              },
+            ),
           ),
         ],
       ),
@@ -993,6 +1342,7 @@ class _ReminderRow extends StatelessWidget {
     required this.dueLabel,
     required this.isOverdue,
     required this.onComplete,
+    this.onTap,
   });
 
   final Reminder reminder;
@@ -1000,6 +1350,7 @@ class _ReminderRow extends StatelessWidget {
   final String dueLabel;
   final bool isOverdue;
   final VoidCallback onComplete;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -1019,40 +1370,46 @@ class _ReminderRow extends StatelessWidget {
                 color: Colors.white,
                 border: Border.all(color: AppColors.peach, width: 3),
               ),
-              child: const Icon(
-                Icons.check,
-                size: 18,
-                color: AppColors.peach,
-              ),
+              child: const Icon(Icons.check, size: 18, color: AppColors.peach),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  reminder.title,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onTap,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          reminder.title,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          petName,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Text(
-                  petName,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
+                  Text(
+                    dueLabel,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: isOverdue
+                          ? AppColors.overdue
+                          : theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          Text(
-            dueLabel,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: isOverdue
-                  ? AppColors.overdue
-                  : theme.colorScheme.onSurfaceVariant,
+                ],
+              ),
             ),
           ),
         ],
