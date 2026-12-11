@@ -11,6 +11,7 @@ import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/subscription_modal.dart';
 import '../../data/local/database_providers.dart';
 
 /// Screen 17 & 19: Settings, Language (EN/TH), Appearance (System / Light / Dark),
@@ -26,6 +27,7 @@ class SettingsScreen extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final weightUnit = ref.watch(weightUnitProvider);
     final weekStart = ref.watch(weekStartProvider);
+    final notificationsEnabled = ref.watch(notificationsEnabledProvider);
     final auth = ref.watch(authProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
@@ -241,9 +243,13 @@ class SettingsScreen extends ConsumerWidget {
                 child: Column(
                   children: [
                     _SettingsTile(
-                      icon: Icons.notifications_outlined,
+                      icon: notificationsEnabled
+                          ? Icons.notifications_outlined
+                          : Icons.notifications_off_outlined,
                       title: s.notifications,
-                      subtitle: s.notificationsSubtitle,
+                      subtitle: notificationsEnabled
+                          ? s.allowNotifications
+                          : s.disallowNotifications,
                       onSurface: onSurface,
                       subtextColor: subtextColor,
                       onTap: () => _showNotificationsSheet(context, ref),
@@ -251,9 +257,10 @@ class SettingsScreen extends ConsumerWidget {
                     _SettingsTile(
                       icon: Icons.home_outlined,
                       title: s.households,
-                      subtitle: s.householdsSubtitle,
+                      subtitle: s.manageHomeAndMembers,
                       onSurface: onSurface,
                       subtextColor: subtextColor,
+                      onTap: () => context.push(AppRoutes.household),
                     ),
                     _SettingsTile(
                       icon: Icons.workspace_premium_outlined,
@@ -261,6 +268,7 @@ class SettingsScreen extends ConsumerWidget {
                       subtitle: s.subscriptionSubtitle,
                       onSurface: onSurface,
                       subtextColor: subtextColor,
+                      onTap: () => showSubscriptionModal(context),
                     ),
                   ],
                 ),
@@ -273,96 +281,114 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _showNotificationsSheet(BuildContext context, WidgetRef ref) {
-    final s = ref.read(stringsProvider);
-    final messenger = ScaffoldMessenger.of(context);
     return showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.ink.withValues(alpha: 0.35),
-      builder: (sheetContext) {
-        final theme = Theme.of(sheetContext);
-        final onSurface = theme.colorScheme.onSurface;
-        final subtextColor = theme.colorScheme.onSurfaceVariant;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: GlassSurface(
-            borderRadius: 28,
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.notifications,
-                  style: AppTheme.headingStyle(fontSize: 22, color: onSurface),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  s.notificationsSheetNote,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: subtextColor,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    Icons.notifications_active_outlined,
-                    color: onSurface,
-                  ),
-                  title: Text(
-                    s.enableNotifications,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+      builder: (sheetContext) => Consumer(
+        builder: (sheetContext, sheetRef, _) {
+          final theme = Theme.of(sheetContext);
+          final s = sheetRef.watch(stringsProvider);
+          final enabled = sheetRef.watch(notificationsEnabledProvider);
+          final onSurface = theme.colorScheme.onSurface;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            child: GlassSurface(
+              borderRadius: 28,
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    s.notifications,
+                    style: AppTheme.headingStyle(
+                      fontSize: 22,
                       color: onSurface,
                     ),
                   ),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    final service = ref.read(notificationServiceProvider);
-                    await service.requestPermissions();
-                    final reminders =
-                        ref.read(upcomingRemindersStreamProvider).valueOrNull ??
-                        const [];
-                    final pets =
-                        ref.read(petsStreamProvider).valueOrNull ?? const [];
-                    await service.rescheduleUpcoming(
-                      reminders: reminders,
-                      pets: pets,
-                    );
-                    messenger.showSnackBar(
-                      SnackBar(content: Text(s.notificationPermissionGranted)),
-                    );
-                  },
-                ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: Icon(Icons.send_outlined, color: onSurface),
-                  title: Text(
-                    s.sendTestNotification,
-                    style: theme.textTheme.bodyLarge?.copyWith(
-                      fontWeight: FontWeight.w700,
+                  const SizedBox(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.notifications_active_outlined,
                       color: onSurface,
                     ),
+                    title: Text(
+                      s.allowNotifications,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: onSurface,
+                      ),
+                    ),
+                    trailing: enabled
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: AppColors.secondary,
+                          )
+                        : null,
+                    onTap: () async {
+                      await sheetRef
+                          .read(notificationsEnabledProvider.notifier)
+                          .setEnabled(true);
+                      final service = sheetRef.read(
+                        notificationServiceProvider,
+                      );
+                      await service.requestPermissions();
+                      final reminders =
+                          sheetRef
+                              .read(upcomingRemindersStreamProvider)
+                              .valueOrNull ??
+                          const [];
+                      final pets =
+                          sheetRef.read(petsStreamProvider).valueOrNull ??
+                          const [];
+                      await service.rescheduleUpcoming(
+                        reminders: reminders,
+                        pets: pets,
+                      );
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
+                    },
                   ),
-                  onTap: () async {
-                    Navigator.of(sheetContext).pop();
-                    await ref
-                        .read(notificationServiceProvider)
-                        .sendTestNotification(
-                          title: s.testNotificationTitle,
-                          body: s.testNotificationBody,
-                        );
-                    messenger.showSnackBar(
-                      SnackBar(content: Text(s.testNotificationSent)),
-                    );
-                  },
-                ),
-              ],
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      Icons.notifications_off_outlined,
+                      color: onSurface,
+                    ),
+                    title: Text(
+                      s.disallowNotifications,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: onSurface,
+                      ),
+                    ),
+                    trailing: !enabled
+                        ? const Icon(
+                            Icons.check_rounded,
+                            color: AppColors.secondary,
+                          )
+                        : null,
+                    onTap: () async {
+                      await sheetRef
+                          .read(notificationsEnabledProvider.notifier)
+                          .setEnabled(false);
+                      await sheetRef
+                          .read(notificationServiceProvider)
+                          .cancelAll();
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

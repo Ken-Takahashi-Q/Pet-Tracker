@@ -8,12 +8,15 @@ import '../core/auth/auth_provider.dart';
 import '../core/l10n/app_strings.dart';
 import '../core/notifications/notification_service.dart';
 import '../core/theme/app_theme.dart';
+import '../core/theme/theme_provider.dart';
 import '../core/widgets/ambient_background.dart';
 import '../core/widgets/glass_surface.dart';
 import '../core/widgets/liquid_glass_nav_bar.dart';
 import '../core/widgets/pet_filter_bar.dart';
 import '../data/local/app_database.dart';
 import '../data/local/database_providers.dart';
+import '../data/remote/household_invite_service.dart';
+import '../domain/household_sharing.dart';
 import '../features/costs/costs_screen.dart';
 import '../features/events/add_event_form_sheet.dart';
 import '../features/events/add_event_sheet.dart';
@@ -62,6 +65,7 @@ class _AppShellState extends ConsumerState<AppShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _syncNotifications();
+      ref.read(householdShareControllerProvider.notifier).refresh();
     }
   }
 
@@ -72,13 +76,16 @@ class _AppShellState extends ConsumerState<AppShell>
 
   Future<void> _syncNotifications() async {
     if (!mounted) return;
+    final enabled = ref.read(notificationsEnabledProvider);
+    final service = ref.read(notificationServiceProvider);
+    if (!enabled) {
+      await service.cancelAll();
+      return;
+    }
     final reminders = ref.read(upcomingRemindersStreamProvider).valueOrNull;
     final pets = ref.read(petsStreamProvider).valueOrNull;
     if (reminders == null || pets == null) return;
-    await ref.read(notificationServiceProvider).rescheduleUpcoming(
-          reminders: reminders,
-          pets: pets,
-        );
+    await service.rescheduleUpcoming(reminders: reminders, pets: pets);
   }
 
   Future<void> _openAddEvent() async {
@@ -115,36 +122,128 @@ class _AppShellState extends ConsumerState<AppShell>
   }
 
   void _showHouseholdSwitcher() {
-    final s = ref.read(stringsProvider);
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
-      builder: (context) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.households,
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
+      isScrollControlled: true,
+      builder: (sheetContext) => Consumer(
+        builder: (sheetContext, sheetRef, _) {
+          final s = sheetRef.watch(stringsProvider);
+          final shareState = sheetRef.watch(householdShareControllerProvider);
+          final activeHousehold =
+              sheetRef.watch(activeHouseholdStreamProvider).valueOrNull;
+          final authUser = sheetRef.watch(authProvider).user;
+          final activeId =
+              activeHousehold?.id ?? shareState.activeRecord?.householdId;
+          final homes = shareState.userHomes;
+
+          String labelFor(String rawName) {
+            final trimmed = rawName.trim();
+            if (trimmed.isEmpty || trimmed == 'My household') {
+              return s.myHousehold;
+            }
+            return trimmed;
+          }
+
+          return SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.households,
+                        style: Theme.of(sheetContext)
+                            .textTheme
+                            .titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
                       ),
-                ),
-                const SizedBox(height: 12),
-                ListTile(
-                  leading: const Icon(Icons.home_outlined),
-                  title: Text(s.myHousehold),
-                  subtitle: Text(s.localJournalSubtitle),
-                  trailing: const Icon(Icons.check),
-                ),
-              ],
+                      Text(
+                        s.homesLimitNote,
+                        style: Theme.of(sheetContext)
+                            .textTheme
+                            .labelMedium
+                            ?.copyWith(
+                              color: Theme.of(sheetContext)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                      ),
+                    ],
+                  ),
+                  if (homes.length > 1) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      s.switchHomeHint,
+                      style: Theme.of(sheetContext)
+                          .textTheme
+                          .bodySmall
+                          ?.copyWith(
+                            color: Theme.of(sheetContext)
+                                .colorScheme
+                                .onSurfaceVariant,
+                          ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  if (homes.isEmpty)
+                    ListTile(
+                      leading: const Icon(Icons.home_outlined),
+                      title: Text(labelFor(activeHousehold?.name ?? '')),
+                      trailing: const Icon(Icons.check_rounded),
+                      onTap: () => Navigator.of(sheetContext).pop(),
+                    )
+                  else
+                    for (final home in homes)
+                      ListTile(
+                        leading: Icon(
+                          home.householdId == activeId
+                              ? Icons.home_rounded
+                              : Icons.home_outlined,
+                          color: home.householdId == activeId
+                              ? AppColors.peach
+                              : null,
+                        ),
+                        title: Text(labelFor(home.householdName)),
+                        subtitle: Text(
+                          '${(authUser != null && home.ownerUserId == authUser.id) ? s.ownerRole : s.memberRole} • ${home.members.length}/$maxHouseholdMembers',
+                        ),
+                        trailing: home.householdId == activeId
+                            ? const Icon(
+                                Icons.check_rounded,
+                                color: AppColors.secondary,
+                              )
+                            : null,
+                        onTap: () {
+                          Navigator.of(sheetContext).pop();
+                          if (mounted) {
+                            setState(() => _selectedPetByTab.clear());
+                          }
+                          ref
+                              .read(householdShareControllerProvider.notifier)
+                              .selectHome(home.householdId);
+                        },
+                      ),
+                  const Divider(height: 16),
+                  ListTile(
+                    leading: const Icon(Icons.settings_outlined),
+                    title: Text(s.manageHomeAndMembers),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      context.push(AppRoutes.household);
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -152,40 +251,320 @@ class _AppShellState extends ConsumerState<AppShell>
     context.push(AppRoutes.addPet);
   }
 
+  void _showHomeNotificationsSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.ink.withValues(alpha: 0.35),
+      isScrollControlled: true,
+      builder: (sheetContext) => Consumer(
+        builder: (sheetContext, sheetRef, _) {
+          final theme = Theme.of(sheetContext);
+          final s = sheetRef.watch(stringsProvider);
+          final shareState = sheetRef.watch(householdShareControllerProvider);
+          final isDark = theme.brightness == Brightness.dark;
+          final onSurface = theme.colorScheme.onSurface;
+          final subtextColor = theme.colorScheme.onSurfaceVariant;
+          final notifications = shareState.notifications;
+          final unreadCount = shareState.unreadNotificationCount;
+          final pendingById = {
+            for (final req in shareState.activeRecord?.pendingRequests ??
+                const <HouseholdJoinRequest>[])
+              req.id: req,
+          };
+
+          return ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(
+                sigmaX: 18,
+                sigmaY: 18,
+                tileMode: TileMode.clamp,
+              ),
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(sheetContext).size.height * 0.72,
+                ),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF221F1C).withValues(alpha: 0.80)
+                      : Colors.white.withValues(alpha: 0.78),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(32)),
+                  border: Border(
+                    top: BorderSide(
+                      color: Colors.white.withValues(
+                        alpha: isDark ? 0.18 : 0.78,
+                      ),
+                      width: 1.0,
+                    ),
+                  ),
+                ),
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 28),
+                child: SafeArea(
+                  top: false,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: onSurface.withValues(alpha: 0.25),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.homeNotificationsTitle,
+                              style: AppTheme.headingStyle(
+                                fontSize: 22,
+                                color: onSurface,
+                              ),
+                            ),
+                          ),
+                          if (unreadCount > 0)
+                            TextButton(
+                              onPressed: () => sheetRef
+                                  .read(
+                                    householdShareControllerProvider.notifier,
+                                  )
+                                  .markAllNotificationsRead(),
+                              child: Text(s.markAllRead),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      if (notifications.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                s.noHomeNotifications,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: subtextColor,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton.icon(
+                                onPressed: () {
+                                  Navigator.of(sheetContext).pop();
+                                  context.push(AppRoutes.household);
+                                },
+                                icon: const Icon(Icons.home_outlined, size: 16),
+                                label: Text(s.manageHomeAndMembers),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        Flexible(
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: notifications.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (context, index) {
+                              final n = notifications[index];
+                              final trimmedHome = n.householdName.trim();
+                              final homeLabel = (trimmedHome.isEmpty ||
+                                      trimmedHome == 'My household')
+                                  ? s.myHousehold
+                                  : trimmedHome;
+                              final title = switch (n.type) {
+                                HouseholdNotificationType.joinRequestReceived =>
+                                  s.notifJoinRequestTitle,
+                                HouseholdNotificationType.joinRequestAccepted =>
+                                  s.notifJoinAcceptedTitle,
+                              };
+                              final body = switch (n.type) {
+                                HouseholdNotificationType.joinRequestReceived =>
+                                  s.notifJoinRequestBody(
+                                    n.actorName,
+                                    homeLabel,
+                                  ),
+                                HouseholdNotificationType.joinRequestAccepted =>
+                                  s.notifJoinAcceptedBody(homeLabel),
+                              };
+                              final pendingReq = n.requestId != null &&
+                                      n.type ==
+                                          HouseholdNotificationType
+                                              .joinRequestReceived
+                                  ? pendingById[n.requestId!]
+                                  : null;
+
+                              return GestureDetector(
+                                onTap: () async {
+                                  await sheetRef
+                                      .read(
+                                        householdShareControllerProvider
+                                            .notifier,
+                                      )
+                                      .markNotificationRead(n.id);
+                                  if (!sheetContext.mounted) return;
+                                  Navigator.of(sheetContext).pop();
+                                  context.push(AppRoutes.household);
+                                },
+                                child: GlassSurface(
+                                  borderRadius: 18,
+                                  enableBlur: false,
+                                  padding: const EdgeInsets.all(12),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            n.type ==
+                                                    HouseholdNotificationType
+                                                        .joinRequestAccepted
+                                                ? Icons.check_circle_outline
+                                                : Icons.person_add_outlined,
+                                            size: 18,
+                                            color: n.type ==
+                                                    HouseholdNotificationType
+                                                        .joinRequestAccepted
+                                                ? AppColors.secondary
+                                                : AppColors.peach,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: Text(
+                                              title,
+                                              style: theme.textTheme.labelLarge
+                                                  ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                                color: onSurface,
+                                              ),
+                                            ),
+                                          ),
+                                          if (!n.isRead)
+                                            Container(
+                                              width: 8,
+                                              height: 8,
+                                              decoration: const BoxDecoration(
+                                                shape: BoxShape.circle,
+                                                color: AppColors.peach,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        body,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                          color: subtextColor,
+                                        ),
+                                      ),
+                                      if (pendingReq != null) ...[
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: OutlinedButton(
+                                                onPressed: () => sheetRef
+                                                    .read(
+                                                      householdShareControllerProvider
+                                                          .notifier,
+                                                    )
+                                                    .respondToRequest(
+                                                      requestId: pendingReq.id,
+                                                      accept: false,
+                                                    ),
+                                                child: Text(s.decline),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: FilledButton(
+                                                onPressed: () => sheetRef
+                                                    .read(
+                                                      householdShareControllerProvider
+                                                          .notifier,
+                                                    )
+                                                    .respondToRequest(
+                                                      requestId: pendingReq.id,
+                                                      accept: true,
+                                                    ),
+                                                style: FilledButton.styleFrom(
+                                                  backgroundColor:
+                                                      AppColors.peach,
+                                                  foregroundColor: AppColors.ink,
+                                                ),
+                                                child: Text(s.accept),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(stringsProvider);
     final auth = ref.watch(authProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final blurBaseColor = isDark ? AppColors.darkBackground : AppColors.bgBottom;
+    final blurBaseColor = isDark
+        ? AppColors.darkBackground
+        : AppColors.bgBottom;
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
+    final activeHousehold = ref.watch(activeHouseholdStreamProvider).valueOrNull;
+    final shareState = ref.watch(householdShareControllerProvider);
+    final unreadNotifications = shareState.unreadNotificationCount;
+    final rawHomeName = activeHousehold?.name.trim() ?? '';
+    final homeChipLabel = (rawHomeName.isEmpty || rawHomeName == 'My household')
+        ? s.homeChip
+        : '$rawHomeName ▾';
     final selectedPetId = _selectedPetByTab[_tabIndex];
 
-    ref.listen<AsyncValue<List<Reminder>>>(
-      upcomingRemindersStreamProvider,
-      (_, next) {
-        final reminders = next.valueOrNull;
-        if (reminders != null) {
-          ref.read(notificationServiceProvider).rescheduleUpcoming(
-                reminders: reminders,
-                pets: pets,
-              );
-        }
-      },
-    );
-    ref.listen<AsyncValue<List<Pet>>>(
-      petsStreamProvider,
-      (_, next) {
-        final updatedPets = next.valueOrNull;
-        final reminders = ref.read(upcomingRemindersStreamProvider).valueOrNull;
-        if (updatedPets != null && reminders != null) {
-          ref.read(notificationServiceProvider).rescheduleUpcoming(
-                reminders: reminders,
-                pets: updatedPets,
-              );
-        }
-      },
-    );
+    ref.listen<AsyncValue<List<Reminder>>>(upcomingRemindersStreamProvider, (
+      _,
+      next,
+    ) {
+      final reminders = next.valueOrNull;
+      if (reminders != null && ref.read(notificationsEnabledProvider)) {
+        ref
+            .read(notificationServiceProvider)
+            .rescheduleUpcoming(reminders: reminders, pets: pets);
+      }
+    });
+    ref.listen<AsyncValue<List<Pet>>>(petsStreamProvider, (_, next) {
+      final updatedPets = next.valueOrNull;
+      final reminders = ref.read(upcomingRemindersStreamProvider).valueOrNull;
+      if (updatedPets != null &&
+          reminders != null &&
+          ref.read(notificationsEnabledProvider)) {
+        ref
+            .read(notificationServiceProvider)
+            .rescheduleUpcoming(reminders: reminders, pets: updatedPets);
+      }
+    });
 
     return Scaffold(
       extendBody: true,
@@ -208,35 +587,100 @@ class _AppShellState extends ConsumerState<AppShell>
                           height: 40,
                           child: Center(
                             child: Text(
-                              s.homeChip,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelLarge
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                              homeChipLabel,
+                              style: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(fontWeight: FontWeight.w700),
                             ),
                           ),
                         ),
                       ),
                     ),
-                    GestureDetector(
-                      onTap: _openSettings,
-                      child: GlassSurface(
-                        borderRadius: 20,
-                        child: SizedBox(
-                          width: 40,
-                          height: 40,
-                          child: Center(
-                            child: _ShellAccountAvatar(user: auth.user),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Tooltip(
+                          message: s.homeNotificationsTitle,
+                          child: GestureDetector(
+                            onTap: _showHomeNotificationsSheet,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                GlassSurface(
+                                  borderRadius: 20,
+                                  child: SizedBox(
+                                    width: 40,
+                                    height: 40,
+                                    child: Center(
+                                      child: Icon(
+                                        unreadNotifications > 0
+                                            ? Icons.notifications_active_rounded
+                                            : Icons.notifications_outlined,
+                                        size: 20,
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onSurface,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (unreadNotifications > 0)
+                                  Positioned(
+                                    top: -3,
+                                    right: -3,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 5,
+                                        vertical: 1,
+                                      ),
+                                      constraints: const BoxConstraints(
+                                        minWidth: 18,
+                                        minHeight: 18,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.overdue,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: Colors.white,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                      alignment: Alignment.center,
+                                      child: Text(
+                                        unreadNotifications > 9
+                                            ? '9+'
+                                            : '$unreadNotifications',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
                           ),
                         ),
-                      ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          onTap: _openSettings,
+                          child: GlassSurface(
+                            borderRadius: 20,
+                            child: SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: Center(
+                                child: _ShellAccountAvatar(user: auth.user),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              if (_tabIndex == 1 || _tabIndex == 2) ...[
+              if (_tabIndex == 1) ...[
                 const SizedBox(height: 6),
                 PetFilterBar(
                   pets: pets,
@@ -250,38 +694,37 @@ class _AppShellState extends ConsumerState<AppShell>
                 ),
               ],
               Expanded(
-                child: RepaintBoundary(
-                  child: PageView(
-                    controller: _pageController,
-                    onPageChanged: (index) {
-                      if (!_animatingToTab && _tabIndex != index) {
-                        setState(() => _tabIndex = index);
-                      }
-                    },
-                    children: [
-                      _KeepAliveTab(
-                        child: TodayScreen(
-                          selectedPetId: _selectedPetByTab[0],
-                          onAddTask: _openAddEvent,
-                        ),
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: (index) {
+                    if (!_animatingToTab && _tabIndex != index) {
+                      setState(() => _tabIndex = index);
+                    }
+                  },
+                  children: [
+                    _KeepAliveTab(
+                      child: TodayScreen(
+                        selectedPetId: _selectedPetByTab[0],
+                        onAddTask: _openAddEvent,
                       ),
-                      _KeepAliveTab(
-                        child: TimelineScreen(
-                          selectedPetId: _selectedPetByTab[1],
-                          onAddEvent: _openAddEvent,
-                        ),
+                    ),
+                    _KeepAliveTab(
+                      child: TimelineScreen(
+                        selectedPetId: _selectedPetByTab[1],
+                        onAddEvent: _openAddEvent,
+                        onSelectPet: (petId) {
+                          setState(() => _selectedPetByTab[1] = petId);
+                        },
                       ),
-                      _KeepAliveTab(
-                        child: CostsScreen(
-                          selectedPetId: _selectedPetByTab[2],
-                          onAddExpense: _openAddEvent,
-                        ),
+                    ),
+                    _KeepAliveTab(
+                      child: CostsScreen(
+                        selectedPetId: _selectedPetByTab[2],
+                        onAddExpense: _openAddEvent,
                       ),
-                      _KeepAliveTab(
-                        child: PetsScreen(onAddPet: _promptAddPet),
-                      ),
-                    ],
-                  ),
+                    ),
+                    _KeepAliveTab(child: PetsScreen(onAddPet: _promptAddPet)),
+                  ],
                 ),
               ),
             ],
@@ -383,9 +826,8 @@ class _ShellAccountAvatar extends StatelessWidget {
 
     final initialWidget = Text(
       current.initial,
-      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w800,
-          ),
+      style: Theme.of(context).textTheme.titleSmall
+          ?.copyWith(fontWeight: FontWeight.w800),
     );
 
     final url = current.photoUrl?.trim();

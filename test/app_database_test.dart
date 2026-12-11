@@ -397,4 +397,85 @@ void main() {
     expect(row.repeatEvery, 1);
     expect(row.repeatUnit, 'year');
   });
+
+  test('ensureLocalHousehold isolates households per signed-in user', () async {
+    db.currentUserId = 'fb:email1@example.com';
+    final h1 = await db.ensureLocalHousehold(ownerUserId: 'fb:email1@example.com');
+    await db.addPet(
+      householdId: h1,
+      name: 'Mochi',
+      species: 'dog',
+    );
+
+    db.currentUserId = 'fb:email2@example.com';
+    final h2 = await db.ensureLocalHousehold(ownerUserId: 'fb:email2@example.com');
+    expect(h2, isNot(equals(h1)));
+    expect(await db.watchPets(h2).first, isEmpty);
+
+    // Signing back into Email 1 returns the original household and pet.
+    db.currentUserId = 'fb:email1@example.com';
+    final h1Again =
+        await db.ensureLocalHousehold(ownerUserId: 'fb:email1@example.com');
+    expect(h1Again, h1);
+    final pets1 = await db.watchPets(h1Again).first;
+    expect(pets1.length, 1);
+    expect(pets1.single.name, 'Mochi');
+  });
+
+  test('upsertPetFromRemote applies last-write-wins by updatedAt', () async {
+    const userId = 'user-1';
+    db.currentUserId = userId;
+    final hId = await db.ensureLocalHousehold(ownerUserId: userId);
+    final now = DateTime(2026, 12, 11, 10, 0);
+
+    final initialPet = Pet(
+      id: 'pet-lww-1',
+      householdId: hId,
+      name: 'Local Name',
+      species: 'dog',
+      breed: null,
+      birthDate: null,
+      adoptionDate: null,
+      sizeClass: 'medium',
+      foodPortion: 'medium',
+      microchip: null,
+      photoRef: null,
+      notes: null,
+      createdBy: userId,
+      createdAt: now,
+      updatedAt: now,
+      deletedAt: null,
+    );
+    await db.upsertPetFromRemote(initialPet);
+    expect((await db.watchPet('pet-lww-1').first)?.name, 'Local Name');
+
+    // Older remote update should be ignored.
+    await db.upsertPetFromRemote(
+      initialPet.copyWith(
+        name: 'Stale Remote',
+        updatedAt: now.subtract(const Duration(minutes: 5)),
+      ),
+    );
+    expect((await db.watchPet('pet-lww-1').first)?.name, 'Local Name');
+
+    // Newer remote update should overwrite.
+    await db.upsertPetFromRemote(
+      initialPet.copyWith(
+        name: 'Newer Remote',
+        updatedAt: now.add(const Duration(minutes: 5)),
+      ),
+    );
+    expect((await db.watchPet('pet-lww-1').first)?.name, 'Newer Remote');
+  });
+
+  test('watchPets orders pets by creation time so new pets appear under latest',
+      () async {
+    final hId = await db.ensureLocalHousehold();
+    await db.addPet(householdId: hId, name: 'Zara', species: 'dog');
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    await db.addPet(householdId: hId, name: 'Alpha', species: 'cat');
+
+    final list = await db.watchPets(hId).first;
+    expect(list.map((p) => p.name).toList(), ['Zara', 'Alpha']);
+  });
 }

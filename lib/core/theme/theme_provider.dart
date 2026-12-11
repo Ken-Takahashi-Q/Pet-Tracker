@@ -140,3 +140,37 @@ class WeekStartNotifier extends StateNotifier<CalendarWeekStart> {
     await prefs.setString(_key, weekStart.name);
   }
 }
+
+/// Persists whether OS/local notifications are allowed by the user.
+final notificationsEnabledProvider =
+    StateNotifierProvider<NotificationsEnabledNotifier, bool>((ref) {
+  return NotificationsEnabledNotifier();
+});
+
+class NotificationsEnabledNotifier extends StateNotifier<bool> {
+  NotificationsEnabledNotifier() : super(true) {
+    _load();
+  }
+
+  static const _key = 'notifications_enabled';
+  bool _userChanged = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getBool(_key);
+    if (stored != null) {
+      state = stored;
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    _userChanged = true;
+    state = enabled;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_key, enabled);
+  }
+}
+
+/// Whether the active user holds an active Pro subscription.
+final isSubscribedProvider = StateProvider<bool>((ref) => false);

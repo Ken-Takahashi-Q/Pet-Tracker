@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/auth/auth_provider.dart';
 import '../features/auth/auth_screen.dart';
 import '../features/events/more_types_screen.dart';
+import '../features/household/household_screen.dart';
 import '../features/pets/create_pet_screen.dart';
 import '../features/pets/pet_profile_screen.dart';
 import '../features/reminders/reminders_screen.dart';
@@ -90,6 +91,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.moreEventTypes,
         builder: (context, state) => const MoreTypesScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.household,
+        builder: (context, state) => const HouseholdScreen(),
       ),
     ],
   );

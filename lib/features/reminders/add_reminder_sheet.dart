@@ -15,6 +15,7 @@ import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
+import '../../domain/event_display.dart';
 
 /// Opens a Liquid Glass bottom sheet to create or edit a scheduled care reminder.
 /// Returns the saved reminder UUID.
@@ -134,7 +135,7 @@ Future<void> showReminderDetailSheet(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                reminder.title,
+                                localizedReminderTitle(reminder, s),
                                 style: AppTheme.headingStyle(
                                   fontSize: 22,
                                   color: onSurface,
@@ -691,6 +692,7 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
                                       children: [
                                         PetAvatarArt(
                                           species: pet.species,
+                                          photoRef: pet.photoRef,
                                           size: 24,
                                           borderRadius: 12,
                                         ),

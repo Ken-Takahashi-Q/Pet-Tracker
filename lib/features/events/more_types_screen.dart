@@ -36,10 +36,10 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
   String _query = '';
 
   static const List<Preset> _popularPresets = [
-    Preset(EventType.vaccine, 'rabies', 'Rabies'),
-    Preset(EventType.medication, 'flea_tick', 'Flea and tick'),
-    Preset(EventType.grooming, 'nail_trim', 'Nail trim'),
-    Preset(EventType.weight, 'weigh_in', 'Weight check'),
+    Preset(EventType.vaccine, 'rabies', 'Rabies', 'วัคซีนพิษสุนัขบ้า'),
+    Preset(EventType.medication, 'flea_tick', 'Flea & tick', 'ป้องกันเห็บหมัด'),
+    Preset(EventType.grooming, 'nail_trim', 'Nail trim', 'ตัดเล็บ'),
+    Preset(EventType.expense, 'food_bag', 'Pet food & treats', 'ค่าอาหารและขนม'),
   ];
 
   @override
@@ -48,21 +48,21 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
     super.dispose();
   }
 
-  void _selectPreset(Preset preset) {
+  void _selectPreset(Preset preset, {required bool isThai}) {
     if (context.canPop()) {
       context.pop(
         MoreEventPick(
           type: preset.type,
-          label: preset.label,
+          label: preset.displayLabel(isThai: isThai),
           subtype: preset.subtype,
         ),
       );
     }
   }
 
-  void _selectType(EventType type) {
+  void _selectType(EventType type, AppStrings s) {
     if (context.canPop()) {
-      context.pop(MoreEventPick(type: type, label: type.label));
+      context.pop(MoreEventPick(type: type, label: s.eventTypeLabel(type)));
     }
   }
 
@@ -141,7 +141,7 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                     borderRadius: 24,
                     padding: const EdgeInsets.all(16),
                     child: Text(
-                      'No matching types for "$_query"',
+                      s.noMatchingTypesFor(_query),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: AppColors.subtext,
                       ),
@@ -154,8 +154,8 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                     children: [
                       for (final preset in matchingPresets)
                         _CoralChip(
-                          label: preset.label,
-                          onTap: () => _selectPreset(preset),
+                          label: preset.displayLabel(isThai: s.isThai),
+                          onTap: () => _selectPreset(preset, isThai: s.isThai),
                         ),
                     ],
                   ),
@@ -175,8 +175,8 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                   children: [
                     for (final preset in _popularPresets)
                       _CoralChip(
-                        label: preset.label,
-                        onTap: () => _selectPreset(preset),
+                        label: preset.displayLabel(isThai: s.isThai),
+                        onTap: () => _selectPreset(preset, isThai: s.isThai),
                       ),
                   ],
                 ),
@@ -185,7 +185,7 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                   title: s.categoryLabel(EventCategory.health).toUpperCase(),
                   types: const [EventType.symptom, EventType.grooming],
                   labelFor: s.eventTypeLabel,
-                  onSelect: _selectType,
+                  onSelect: (type) => _selectType(type, s),
                 ),
                 const SizedBox(height: 8),
                 _CategoryGroup(
@@ -198,21 +198,21 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                     EventType.potty,
                   ],
                   labelFor: s.eventTypeLabel,
-                  onSelect: _selectType,
+                  onSelect: (type) => _selectType(type, s),
                 ),
                 const SizedBox(height: 8),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.records).toUpperCase(),
                   types: const [EventType.document, EventType.renewal],
                   labelFor: s.eventTypeLabel,
-                  onSelect: _selectType,
+                  onSelect: (type) => _selectType(type, s),
                 ),
                 const SizedBox(height: 8),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.memories).toUpperCase(),
                   types: const [EventType.note, EventType.trip],
                   labelFor: s.eventTypeLabel,
-                  onSelect: _selectType,
+                  onSelect: (type) => _selectType(type, s),
                 ),
               ],
             ],

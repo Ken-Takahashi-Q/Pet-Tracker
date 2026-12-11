@@ -13,6 +13,7 @@ import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
+import '../../domain/event_display.dart';
 import '../../domain/meal.dart';
 import '../reminders/add_reminder_sheet.dart';
 import 'log_weight_sheet.dart';
@@ -200,7 +201,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  s.snoozeTitle(reminder.title),
+                  s.snoozeTitle(localizedReminderTitle(reminder, s)),
                   style: AppTheme.headingStyle(fontSize: 20, color: onSurface),
                 ),
                 const SizedBox(height: 8),
@@ -249,10 +250,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       reminder: reminder,
       pet: pet,
       onComplete: () => _completeReminder(reminder),
-      onEdit: () => showAddReminderSheet(
-        context,
-        existingReminder: reminder,
-      ),
+      onEdit: () => showAddReminderSheet(context, existingReminder: reminder),
       onDelete: () async {
         await ref.read(appDatabaseProvider).softDeleteReminder(reminder.id);
         HapticFeedback.lightImpact();
@@ -277,9 +275,14 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final activePet = _resolveActivePet(pets);
     final now = DateTime.now();
     final today = _dateOnly(now);
-    final effectiveSelectedDate = _clampDateForPet(_selectedDate, activePet, today);
-    final minDateForActive =
-        activePet != null ? _minDateFor(activePet, today) : null;
+    final effectiveSelectedDate = _clampDateForPet(
+      _selectedDate,
+      activePet,
+      today,
+    );
+    final minDateForActive = activePet != null
+        ? _minDateFor(activePet, today)
+        : null;
 
     final filteredReminders = activePet == null
         ? reminders
@@ -436,7 +439,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     pet: pet,
                     isSelected: isSelected,
                     tiltRadians: tilt,
-                    statusLabel: _petStatusLabel(s, pet, todayEvents),
                     onTap: () => setState(() => _activePetId = pet.id),
                   );
                 },
@@ -471,13 +473,17 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     type: EventType.meal,
                     title: MealSlot.snack.label,
                     subtype: MealSlot.snack.name,
-                    occurredAt: _timestampForSelectedDate(effectiveSelectedDate),
+                    occurredAt: _timestampForSelectedDate(
+                      effectiveSelectedDate,
+                    ),
                   ),
                   onAddWater: () => _logQuickEvent(
                     pet: activePet,
                     type: EventType.water,
-                    title: 'Drink water',
-                    occurredAt: _timestampForSelectedDate(effectiveSelectedDate),
+                    title: EventType.water.label,
+                    occurredAt: _timestampForSelectedDate(
+                      effectiveSelectedDate,
+                    ),
                   ),
                   onDecrementEvent: _decrementLatest,
                   onOpenWeightSheet: (lastWeightKg) async {
@@ -485,8 +491,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                       context,
                       pet: activePet,
                       lastWeightKg: lastWeightKg,
-                      occurredAt:
-                          _timestampForSelectedDate(effectiveSelectedDate),
+                      occurredAt: _timestampForSelectedDate(
+                        effectiveSelectedDate,
+                      ),
                     );
                   },
                 ),
@@ -643,6 +650,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           },
                           child: _ReminderRow(
                             reminder: reminder,
+                            displayTitle: localizedReminderTitle(reminder, s),
                             petName:
                                 pets
                                     .where((p) => p.id == reminder.petId)
@@ -671,12 +679,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       ],
     );
   }
-
-  String _petStatusLabel(AppStrings s, Pet pet, List<Event> todayEvents) {
-    final count = todayEvents.where((e) => e.petId == pet.id).length;
-    if (count == 0) return s.readyForToday;
-    return s.loggedToday(count);
-  }
 }
 
 class _PetCarouselCard extends StatelessWidget {
@@ -684,14 +686,12 @@ class _PetCarouselCard extends StatelessWidget {
     required this.pet,
     required this.isSelected,
     required this.tiltRadians,
-    required this.statusLabel,
     required this.onTap,
   });
 
   final Pet pet;
   final bool isSelected;
   final double tiltRadians;
-  final String statusLabel;
   final VoidCallback onTap;
 
   @override
@@ -755,17 +755,6 @@ class _PetCarouselCard extends StatelessWidget {
                             color: Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
-                        Text(
-                          statusLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
-                        ),
                       ],
                     ),
                   ),
@@ -827,15 +816,21 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
   int get _maxDaysAgo {
     final min = widget.minDate;
     if (min == null) return 3650;
-    final todayUtc =
-        DateTime.utc(widget.today.year, widget.today.month, widget.today.day);
+    final todayUtc = DateTime.utc(
+      widget.today.year,
+      widget.today.month,
+      widget.today.day,
+    );
     final minUtc = DateTime.utc(min.year, min.month, min.day);
     return todayUtc.difference(minUtc).inDays.clamp(0, 36500);
   }
 
   int _daysAgoFor(DateTime date) {
-    final todayUtc =
-        DateTime.utc(widget.today.year, widget.today.month, widget.today.day);
+    final todayUtc = DateTime.utc(
+      widget.today.year,
+      widget.today.month,
+      widget.today.day,
+    );
     final targetUtc = DateTime.utc(date.year, date.month, date.day);
     return todayUtc.difference(targetUtc).inDays.clamp(0, _maxDaysAgo);
   }
@@ -843,7 +838,9 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
   @override
   void initState() {
     super.initState();
-    _pageController = PageController(initialPage: _daysAgoFor(widget.selectedDate));
+    _pageController = PageController(
+      initialPage: _daysAgoFor(widget.selectedDate),
+    );
   }
 
   @override
@@ -851,7 +848,8 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
     super.didUpdateWidget(oldWidget);
     final targetPage = _daysAgoFor(widget.selectedDate);
     if (_pageController.hasClients) {
-      final currentPage = _pageController.page?.round() ?? _pageController.initialPage;
+      final currentPage =
+          _pageController.page?.round() ?? _pageController.initialPage;
       if (currentPage != targetPage) {
         _syncingPage = true;
         if ((currentPage - targetPage).abs() == 1) {
@@ -885,8 +883,16 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
   }
 
   String _dateLabel(AppStrings s, DateTime date) {
-    final today = DateTime(widget.today.year, widget.today.month, widget.today.day);
-    final yesterday = DateTime(widget.today.year, widget.today.month, widget.today.day - 1);
+    final today = DateTime(
+      widget.today.year,
+      widget.today.month,
+      widget.today.day,
+    );
+    final yesterday = DateTime(
+      widget.today.year,
+      widget.today.month,
+      widget.today.day - 1,
+    );
     if (date == today) return s.navToday;
     if (date == yesterday) return s.yesterday;
     const months = [
@@ -907,7 +913,6 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
   }
 
   Widget _buildDayPage(BuildContext context, DateTime pageDate) {
-    final theme = Theme.of(context);
     final s = widget.s;
     final activePet = widget.activePet;
     final petEvents = widget.allEvents
@@ -969,14 +974,6 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            s.mealsLabel,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-          const SizedBox(height: 8),
           Row(
             children: [
               Expanded(
@@ -1059,8 +1056,8 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
     final s = widget.s;
     final activePet = widget.activePet;
     final maxDaysAgo = _maxDaysAgo;
-    final canGoPrevious = widget.minDate == null ||
-        widget.selectedDate.isAfter(widget.minDate!);
+    final canGoPrevious =
+        widget.minDate == null || widget.selectedDate.isAfter(widget.minDate!);
     final canGoNext = widget.selectedDate.isBefore(widget.today);
 
     return GlassSurface(
@@ -1077,12 +1074,12 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
                   behavior: HitTestBehavior.opaque,
                   onTap: canGoPrevious
                       ? () => widget.onSelectDate(
-                            DateTime(
-                              widget.selectedDate.year,
-                              widget.selectedDate.month,
-                              widget.selectedDate.day - 1,
-                            ),
-                          )
+                          DateTime(
+                            widget.selectedDate.year,
+                            widget.selectedDate.month,
+                            widget.selectedDate.day - 1,
+                          ),
+                        )
                       : null,
                   child: Padding(
                     padding: const EdgeInsets.all(2),
@@ -1091,8 +1088,9 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
                       size: 20,
                       color: canGoPrevious
                           ? theme.colorScheme.onSurface
-                          : theme.colorScheme.onSurfaceVariant
-                              .withValues(alpha: 0.3),
+                          : theme.colorScheme.onSurfaceVariant.withValues(
+                              alpha: 0.3,
+                            ),
                     ),
                   ),
                 ),
@@ -1113,12 +1111,6 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
                             color: theme.colorScheme.onSurface,
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          Icons.calendar_today_rounded,
-                          size: 12,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
                       ],
                     ),
                   ),
@@ -1127,12 +1119,12 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
                   behavior: HitTestBehavior.opaque,
                   onTap: canGoNext
                       ? () => widget.onSelectDate(
-                            DateTime(
-                              widget.selectedDate.year,
-                              widget.selectedDate.month,
-                              widget.selectedDate.day + 1,
-                            ),
-                          )
+                          DateTime(
+                            widget.selectedDate.year,
+                            widget.selectedDate.month,
+                            widget.selectedDate.day + 1,
+                          ),
+                        )
                       : null,
                   child: Padding(
                     padding: const EdgeInsets.all(2),
@@ -1141,8 +1133,9 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
                       size: 20,
                       color: canGoNext
                           ? theme.colorScheme.onSurface
-                          : theme.colorScheme.onSurfaceVariant
-                              .withValues(alpha: 0.3),
+                          : theme.colorScheme.onSurfaceVariant.withValues(
+                              alpha: 0.3,
+                            ),
                     ),
                   ),
                 ),
@@ -1194,9 +1187,10 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 174,
+            height: 138,
             child: PageView.builder(
               controller: _pageController,
+              reverse: true, // today on the right, older days to the left
               physics: const ClampingScrollPhysics(),
               itemCount: maxDaysAgo + 1,
               onPageChanged: (index) {
@@ -1338,6 +1332,7 @@ class _QuickStatTile extends StatelessWidget {
 class _ReminderRow extends StatelessWidget {
   const _ReminderRow({
     required this.reminder,
+    required this.displayTitle,
     required this.petName,
     required this.dueLabel,
     required this.isOverdue,
@@ -1346,6 +1341,7 @@ class _ReminderRow extends StatelessWidget {
   });
 
   final Reminder reminder;
+  final String displayTitle;
   final String petName;
   final String dueLabel;
   final bool isOverdue;
@@ -1385,7 +1381,7 @@ class _ReminderRow extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          reminder.title,
+                          displayTitle,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w800,
                           ),

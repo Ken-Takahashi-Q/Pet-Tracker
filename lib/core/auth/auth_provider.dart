@@ -432,7 +432,8 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
       await db.claimLocalDataForUser(
         user.id,
         previousUserId: previousUserId,
-        claimLocalEmailRecords: user.provider == 'google',
+        claimLocalEmailRecords:
+            user.provider == 'google' && previousUserId != null,
       );
     },
     onSignedOut: () {

@@ -1,0 +1,597 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// All user data is strictly scoped under /users/{userId}.
+// Note: /users/{userId} is a virtual namespace container (not a stored
+// document) and is denied by default; only the 4 subcollections below
+// are accessible to the authenticated owner (request.auth.uid == userId).
+//
+// 1. Collection: /users/{userId}/households/{householdId}
+//    Document ID: householdId (UUID string, 1..128 chars)
+//    Fields:
+//      - id: string (required, immutable, == householdId, 1..128 chars)
+//      - name: string (required, 1..120 chars)
+//      - createdBy: string | null (optional, if non-null must == userId; immutable once non-null)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//      - deletedAt: timestamp | null (optional, soft delete marker)
+//
+// 2. Collection: /users/{userId}/pets/{petId}
+//    Document ID: petId (UUID string, 1..128 chars)
+//    Fields:
+//      - id: string (required, immutable, == petId, 1..128 chars)
+//      - householdId: string (required, 1..128 chars)
+//      - name: string (required, 1..120 chars)
+//      - species: string (required, 1..60 chars)
+//      - breed: string | null (optional, 0..120 chars)
+//      - birthDate: timestamp | null (optional)
+//      - adoptionDate: timestamp | null (optional)
+//      - sizeClass: string | null (optional, 0..32 chars)
+//      - foodPortion: string (required, 1..32 chars)
+//      - microchip: string | null (optional, 0..64 chars)
+//      - photoRef: string | null (optional, 0..750000 chars; allows inline cropped data URLs up to 700k chars while protecting against 1 MiB document DoS)
+//      - notes: string | null (optional, 0..2000 chars)
+//      - createdBy: string | null (optional, if non-null must == userId; immutable once non-null)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//      - deletedAt: timestamp | null (optional, soft delete marker)
+//
+// 3. Collection: /users/{userId}/events/{eventId}
+//    Document ID: eventId (UUID string, 1..128 chars)
+//    Fields:
+//      - id: string (required, immutable, == eventId, 1..128 chars)
+//      - householdId: string (required, 1..128 chars)
+//      - petId: string (required, 1..128 chars)
+//      - type: string (required, EventType enum name)
+//      - subtype: string | null (optional, 0..100 chars)
+//      - occurredAt: timestamp (required)
+//      - title: string (required, 1..200 chars)
+//      - note: string | null (optional, 0..2000 chars)
+//      - value: number | null (optional, 0..1000000)
+//      - amountMinor: int | null (optional, 0..1000000000)
+//      - currency: string | null (optional, 0..10 chars)
+//      - mediaRef: string | null (optional, 0..750000 chars; allows inline photo data URLs up to 700k chars while protecting against 1 MiB document DoS)
+//      - reminderId: string | null (optional, 0..128 chars)
+//      - createdBy: string | null (optional, if non-null must == userId; immutable once non-null)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//      - deletedAt: timestamp | null (optional, soft delete marker)
+//
+// 4. Collection: /users/{userId}/reminders/{reminderId}
+//    Document ID: reminderId (UUID string, 1..128 chars)
+//    Fields:
+//      - id: string (required, immutable, == reminderId, 1..128 chars)
+//      - householdId: string (required, 1..128 chars)
+//      - petId: string (required, 1..128 chars)
+//      - title: string (required, 1..200 chars)
+//      - eventType: string (required, EventType enum name)
+//      - subtype: string | null (optional, 0..100 chars)
+//      - anchor: timestamp (required)
+//      - repeatEvery: int | null (optional, 1..1000)
+//      - repeatUnit: string | null (optional, one of ['day', 'week', 'month', 'year'])
+//      - nextDue: timestamp (required)
+//      - leadDays: int (required, 0..365)
+//      - status: string (required, one of ['active', 'paused', 'done'])
+//      - createdBy: string | null (optional, if non-null must == userId; immutable once non-null)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//      - deletedAt: timestamp | null (optional, soft delete marker)
+//
+// 5. Collection: /householdInvites/{inviteCode}
+//    Document ID: inviteCode (6-char uppercase code from ABCDEFGHJKLMNPQRSTUVWXYZ)
+//    Fields:
+//      - inviteCode: string (required, immutable, == inviteCode)
+//      - householdId: string (required, immutable, 1..128 chars)
+//      - householdName: string (required, 1..120 chars)
+//      - ownerUserId: string (required, immutable, == request.auth.uid on create)
+//      - memberIds: list of strings (required, 1..4 UIDs, includes ownerUserId)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//
+// 6. Collection: /householdInvites/{inviteCode}/requests/{requesterUserId}
+//    Document ID: requesterUserId (Firebase Auth UID string, 1..128 chars)
+//    Fields:
+//      - id: string (required, immutable, 1..128 chars)
+//      - householdId: string (required, immutable, 1..128 chars)
+//      - householdName: string (required, 1..120 chars)
+//      - inviteCode: string (required, immutable, == inviteCode)
+//      - requesterUserId: string (required, immutable, == requesterUserId)
+//      - requesterName: string (required, 1..120 chars)
+//      - requesterEmail: string | null (optional, 0..200 chars)
+//      - status: string (required, one of ['pending', 'accepted', 'declined'])
+//      - createdAt: timestamp (required, immutable)
+//      - respondedAt: timestamp | null (optional)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated.
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the /users/{userId} scope.
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate required fields exist on the incoming document.
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate the incoming document contains only allowed fields.
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate a required non-empty string with bounded length.
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    // Validate an optional/nullable string field with bounded length.
+    function isOptionalNullableString(field, maxLen) {
+      return !(field in request.resource.data) ||
+             request.resource.data[field] == null ||
+             (request.resource.data[field] is string &&
+              request.resource.data[field].size() <= maxLen);
+    }
+
+    // Validate an optional/nullable timestamp field.
+    function isOptionalNullableTimestamp(field) {
+      return !(field in request.resource.data) ||
+             request.resource.data[field] == null ||
+             request.resource.data[field] is timestamp;
+    }
+
+    // Validate optional/nullable createdBy field matches path owner when non-null.
+    function isValidCreatedBy(userId) {
+      return !('createdBy' in request.resource.data) ||
+             request.resource.data.createdBy == null ||
+             (request.resource.data.createdBy is string &&
+              request.resource.data.createdBy == userId);
+    }
+
+    // Prevent changing or clearing createdBy once it has been set non-null.
+    function createdByNotDowngraded() {
+      return !('createdBy' in resource.data) ||
+             resource.data.createdBy == null ||
+             ('createdBy' in request.resource.data &&
+              request.resource.data.createdBy == resource.data.createdBy);
+    }
+
+    // Verify immutable fields have not changed on update.
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate 6-letter household invite code (excluding I and O).
+    function isValidInviteCode(inviteCode) {
+      return inviteCode is string &&
+             inviteCode.matches('^[A-HJ-NP-Z]{6}$');
+    }
+
+    // Validate household memberIds list (1 to 4 non-empty UID strings).
+    function isValidMemberIds(memberIds) {
+      return memberIds is list &&
+             memberIds.size() >= 1 &&
+             memberIds.size() <= 4 &&
+             isNonEmptyString(memberIds[0], 128) &&
+             (memberIds.size() < 2 || isNonEmptyString(memberIds[1], 128)) &&
+             (memberIds.size() < 3 || isNonEmptyString(memberIds[2], 128)) &&
+             (memberIds.size() < 4 || isNonEmptyString(memberIds[3], 128));
+    }
+
+    // Check if the parent household invite document exists.
+    function inviteExists(inviteCode) {
+      return exists(/databases/$(database)/documents/householdInvites/$(inviteCode));
+    }
+
+    // Read the parent household invite document.
+    function getInvite(inviteCode) {
+      return get(/databases/$(database)/documents/householdInvites/$(inviteCode));
+    }
+
+    // Check if the authenticated user owns the parent household invite.
+    function isInviteOwner(inviteCode) {
+      return isAuthenticated() &&
+             inviteExists(inviteCode) &&
+             getInvite(inviteCode).data.ownerUserId == request.auth.uid;
+    }
+
+    // Validate EventType enum string values.
+    function isValidEventType(eventType) {
+      return eventType is string && eventType in [
+        'meal',
+        'water',
+        'walk',
+        'treat',
+        'potty',
+        'vaccine',
+        'vetVisit',
+        'medication',
+        'weight',
+        'symptom',
+        'grooming',
+        'expense',
+        'milestone',
+        'photo',
+        'note',
+        'trip',
+        'document',
+        'renewal'
+      ];
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidHousehold(data, userId, householdId) {
+      return hasRequiredFields(['id', 'name', 'createdAt', 'updatedAt']) &&
+             hasOnlyAllowedFields([
+               'id',
+               'name',
+               'createdBy',
+               'createdAt',
+               'updatedAt',
+               'deletedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == householdId &&
+             isNonEmptyString(data.name, 120) &&
+             isValidCreatedBy(userId) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             isOptionalNullableTimestamp('deletedAt');
+    }
+
+    function isValidPet(data, userId, petId) {
+      return hasRequiredFields([
+               'id',
+               'householdId',
+               'name',
+               'species',
+               'foodPortion',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'householdId',
+               'name',
+               'species',
+               'breed',
+               'birthDate',
+               'adoptionDate',
+               'sizeClass',
+               'foodPortion',
+               'microchip',
+               'photoRef',
+               'notes',
+               'createdBy',
+               'createdAt',
+               'updatedAt',
+               'deletedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == petId &&
+             isNonEmptyString(data.householdId, 128) &&
+             isNonEmptyString(data.name, 120) &&
+             isNonEmptyString(data.species, 60) &&
+             isOptionalNullableString('breed', 120) &&
+             isOptionalNullableTimestamp('birthDate') &&
+             isOptionalNullableTimestamp('adoptionDate') &&
+             isOptionalNullableString('sizeClass', 32) &&
+             isNonEmptyString(data.foodPortion, 32) &&
+             isOptionalNullableString('microchip', 64) &&
+             isOptionalNullableString('photoRef', 750000) &&
+             isOptionalNullableString('notes', 2000) &&
+             isValidCreatedBy(userId) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             isOptionalNullableTimestamp('deletedAt');
+    }
+
+    function isValidEvent(data, userId, eventId) {
+      return hasRequiredFields([
+               'id',
+               'householdId',
+               'petId',
+               'type',
+               'occurredAt',
+               'title',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'householdId',
+               'petId',
+               'type',
+               'subtype',
+               'occurredAt',
+               'title',
+               'note',
+               'value',
+               'amountMinor',
+               'currency',
+               'mediaRef',
+               'reminderId',
+               'createdBy',
+               'createdAt',
+               'updatedAt',
+               'deletedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == eventId &&
+             isNonEmptyString(data.householdId, 128) &&
+             isNonEmptyString(data.petId, 128) &&
+             isValidEventType(data.type) &&
+             isOptionalNullableString('subtype', 100) &&
+             data.occurredAt is timestamp &&
+             isNonEmptyString(data.title, 200) &&
+             isOptionalNullableString('note', 2000) &&
+             (!('value' in data) ||
+              data.value == null ||
+              (data.value is number && data.value >= 0 && data.value <= 1000000)) &&
+             (!('amountMinor' in data) ||
+              data.amountMinor == null ||
+              (data.amountMinor is int && data.amountMinor >= 0 && data.amountMinor <= 1000000000)) &&
+             isOptionalNullableString('currency', 10) &&
+             isOptionalNullableString('mediaRef', 750000) &&
+             isOptionalNullableString('reminderId', 128) &&
+             isValidCreatedBy(userId) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             isOptionalNullableTimestamp('deletedAt');
+    }
+
+    function isValidReminder(data, userId, reminderId) {
+      return hasRequiredFields([
+               'id',
+               'householdId',
+               'petId',
+               'title',
+               'eventType',
+               'anchor',
+               'nextDue',
+               'leadDays',
+               'status',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'householdId',
+               'petId',
+               'title',
+               'eventType',
+               'subtype',
+               'anchor',
+               'repeatEvery',
+               'repeatUnit',
+               'nextDue',
+               'leadDays',
+               'status',
+               'createdBy',
+               'createdAt',
+               'updatedAt',
+               'deletedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == reminderId &&
+             isNonEmptyString(data.householdId, 128) &&
+             isNonEmptyString(data.petId, 128) &&
+             isNonEmptyString(data.title, 200) &&
+             isValidEventType(data.eventType) &&
+             isOptionalNullableString('subtype', 100) &&
+             data.anchor is timestamp &&
+             (!('repeatEvery' in data) ||
+              data.repeatEvery == null ||
+              (data.repeatEvery is int && data.repeatEvery >= 1 && data.repeatEvery <= 1000)) &&
+             (!('repeatUnit' in data) ||
+              data.repeatUnit == null ||
+              (data.repeatUnit is string && data.repeatUnit in ['day', 'week', 'month', 'year'])) &&
+             data.nextDue is timestamp &&
+             data.leadDays is int &&
+             data.leadDays >= 0 &&
+             data.leadDays <= 365 &&
+             data.status is string &&
+             data.status in ['active', 'paused', 'done'] &&
+             isValidCreatedBy(userId) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             isOptionalNullableTimestamp('deletedAt');
+    }
+
+    function isValidHouseholdInvite(data, inviteCode) {
+      return isValidInviteCode(inviteCode) &&
+             hasRequiredFields([
+               'inviteCode',
+               'householdId',
+               'householdName',
+               'ownerUserId',
+               'memberIds',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'inviteCode',
+               'householdId',
+               'householdName',
+               'ownerUserId',
+               'memberIds',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.inviteCode is string &&
+             data.inviteCode == inviteCode &&
+             isNonEmptyString(data.householdId, 128) &&
+             isNonEmptyString(data.householdName, 120) &&
+             isNonEmptyString(data.ownerUserId, 128) &&
+             isValidMemberIds(data.memberIds) &&
+             data.ownerUserId in data.memberIds &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidJoinRequest(data, inviteCode, requesterUserId) {
+      return isValidInviteCode(inviteCode) &&
+             hasRequiredFields([
+               'id',
+               'householdId',
+               'householdName',
+               'inviteCode',
+               'requesterUserId',
+               'requesterName',
+               'status',
+               'createdAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'householdId',
+               'householdName',
+               'inviteCode',
+               'requesterUserId',
+               'requesterName',
+               'requesterEmail',
+               'status',
+               'createdAt',
+               'respondedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             isNonEmptyString(data.householdId, 128) &&
+             isNonEmptyString(data.householdName, 120) &&
+             data.inviteCode is string &&
+             data.inviteCode == inviteCode &&
+             isNonEmptyString(data.requesterUserId, 128) &&
+             data.requesterUserId == requesterUserId &&
+             isNonEmptyString(data.requesterName, 120) &&
+             isOptionalNullableString('requesterEmail', 200) &&
+             data.status is string &&
+             data.status in ['pending', 'accepted', 'declined'] &&
+             data.createdAt is timestamp &&
+             isOptionalNullableTimestamp('respondedAt');
+    }
+
+    // ===============================================================
+    // Collection Rules (Strict Owner-Only Scoping)
+    // ===============================================================
+
+    match /users/{userId}/households/{householdId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidHousehold(request.resource.data, userId, householdId);
+      allow update: if isOwner(userId) &&
+                       isValidHousehold(request.resource.data, userId, householdId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                       createdByNotDowngraded();
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/pets/{petId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidPet(request.resource.data, userId, petId);
+      allow update: if isOwner(userId) &&
+                       isValidPet(request.resource.data, userId, petId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                       createdByNotDowngraded();
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/events/{eventId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidEvent(request.resource.data, userId, eventId);
+      allow update: if isOwner(userId) &&
+                       isValidEvent(request.resource.data, userId, eventId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                       createdByNotDowngraded();
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/reminders/{reminderId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) &&
+                       isValidReminder(request.resource.data, userId, reminderId);
+      allow update: if isOwner(userId) &&
+                       isValidReminder(request.resource.data, userId, reminderId) &&
+                       areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                       createdByNotDowngraded();
+      allow delete: if isOwner(userId);
+    }
+
+    // ===============================================================
+    // Household Invite Codes & Join Requests (Max 4 Members per Home)
+    // ===============================================================
+
+    match /householdInvites/{inviteCode} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+                       isValidHouseholdInvite(request.resource.data, inviteCode) &&
+                       request.resource.data.ownerUserId == request.auth.uid;
+      allow update: if isAuthenticated() &&
+                       resource.data.ownerUserId == request.auth.uid &&
+                       isValidHouseholdInvite(request.resource.data, inviteCode) &&
+                       areImmutableFieldsUnchanged(['inviteCode', 'householdId', 'ownerUserId', 'createdAt']);
+      allow delete: if isAuthenticated() &&
+                       resource.data.ownerUserId == request.auth.uid;
+
+      match /requests/{requesterUserId} {
+        allow read: if isAuthenticated() &&
+                       (request.auth.uid == requesterUserId ||
+                        isInviteOwner(inviteCode));
+        allow create: if isAuthenticated() &&
+                         request.auth.uid == requesterUserId &&
+                         isValidJoinRequest(request.resource.data, inviteCode, requesterUserId) &&
+                         request.resource.data.status == 'pending' &&
+                         (!('respondedAt' in request.resource.data) ||
+                          request.resource.data.respondedAt == null) &&
+                         inviteExists(inviteCode) &&
+                         getInvite(inviteCode).data.householdId == request.resource.data.householdId &&
+                         !(requesterUserId in getInvite(inviteCode).data.memberIds) &&
+                         getInvite(inviteCode).data.memberIds.size() < 4;
+        allow update: if isInviteOwner(inviteCode) &&
+                         isValidJoinRequest(request.resource.data, inviteCode, requesterUserId) &&
+                         areImmutableFieldsUnchanged([
+                           'id',
+                           'householdId',
+                           'inviteCode',
+                           'requesterUserId',
+                           'requesterName',
+                           'requesterEmail',
+                           'createdAt'
+                         ]) &&
+                         resource.data.status == 'pending' &&
+                         request.resource.data.status in ['accepted', 'declined'] &&
+                         (request.resource.data.status == 'declined' ||
+                          getInvite(inviteCode).data.memberIds.size() < 4 ||
+                          (requesterUserId in getInvite(inviteCode).data.memberIds &&
+                           getInvite(inviteCode).data.memberIds.size() <= 4));
+        allow delete: if isAuthenticated() &&
+                         (request.auth.uid == requesterUserId ||
+                          isInviteOwner(inviteCode));
+      }
+    }
+
+    // ===============================================================
+    // Default Deny
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

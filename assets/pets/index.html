@@ -1,0 +1,1403 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>3D Pet Mascot</title>
+    <style>
+      :root {
+        --bg: linear-gradient(145deg, #fbf6ef 0%, #f3ece1 55%, #e9efe9 100%);
+        --panel: rgba(255, 255, 255, 0.72);
+        --ink: #2a2623;
+        --sage: #5a7d6c;
+        --peach: #f4a582;
+        --butter: #f3e2a0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        font-family:
+          system-ui,
+          -apple-system,
+          Segoe UI,
+          Roboto,
+          sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+      }
+      .ui {
+        position: fixed;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        align-items: center;
+        pointer-events: none;
+      }
+      .bar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+        padding: 10px 12px;
+        border-radius: 18px;
+        background: var(--panel);
+        backdrop-filter: blur(10px);
+        box-shadow: 0 8px 24px rgba(42, 38, 35, 0.08);
+        pointer-events: auto;
+      }
+      button {
+        border: 1.5px solid rgba(90, 125, 108, 0.25);
+        background: rgba(255, 255, 255, 0.85);
+        color: var(--ink);
+        padding: 7px 13px;
+        border-radius: 999px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+        transition:
+          transform 0.15s ease,
+          background 0.15s ease;
+      }
+      button:hover {
+        transform: translateY(-1px);
+        background: #fff;
+      }
+      button.active {
+        background: var(--sage);
+        color: #fff;
+        border-color: var(--sage);
+      }
+      button.pet-btn.active {
+        background: var(--peach);
+        color: var(--ink);
+        border-color: var(--peach);
+      }
+      button.export-btn {
+        background: var(--butter);
+        border-color: #dec872;
+      }
+    </style>
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div class="ui">
+      <div class="bar" id="clipBar"></div>
+      <div class="bar">
+        <button class="pet-btn active" data-pet="dog">Dog</button>
+        <button class="pet-btn" data-pet="cat">Cat</button>
+        <button class="export-btn" id="exportBtn">Export GLB</button>
+      </div>
+    </div>
+
+    <script type="module">
+      import * as THREE from "three";
+      import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+      import { GLTFExporter } from "three/addons/exporters/GLTFExporter.js";
+
+      // ==================== 1. Palette & Materials ====================
+      const PALETTE = {
+        dogFur: 0xe3a56f,
+        catFur: 0x8c8c8c,
+        catStripe: 0x6f6f6f,
+        cream: 0xf5e2c8,
+        innerEar: 0xf4a582,
+        dark: 0x2a2623,
+        white: 0xffffff,
+        sage: 0x5a7d6c,
+        peach: 0xf4a582,
+        butter: 0xf3e2a0,
+        water: 0x9ec5c8,
+      };
+      const mat = (color) =>
+        new THREE.MeshStandardMaterial({
+          color,
+          roughness: 0.85,
+          metalness: 0,
+        });
+
+      // ==================== 2. Scene, Camera, Lights ====================
+      const stage = document.getElementById("stage");
+      const scene = new THREE.Scene();
+
+      const camera = new THREE.PerspectiveCamera(
+        36,
+        innerWidth / innerHeight,
+        0.1,
+        30,
+      );
+      camera.position.set(1.85, 1.35, 2.55);
+
+      const renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+      });
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.setClearColor(0x000000, 0);
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      stage.appendChild(renderer.domElement);
+
+      const controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.set(0, 0.52, 0.06);
+      controls.enableDamping = true;
+      controls.minDistance = 1.4;
+      controls.maxDistance = 5.0;
+      controls.maxPolarAngle = Math.PI * 0.49;
+
+      const POV_CAM_POS = new THREE.Vector3(0, 0.82, 2.55);
+      const POV_TARGET = new THREE.Vector3(0, 0.62, 0.65);
+
+      // Camera transition state
+      let cameraGoalPosition = camera.position.clone();
+      let cameraGoalTarget = controls.target.clone();
+
+      let hugReturnPosition = null;
+      let hugReturnTarget = null;
+      let cameraTransitionActive = false;
+
+      const hemi = new THREE.HemisphereLight(0xfffdf8, 0xd9d0c5, 1.15);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(0xfff1dd, 1.35);
+      keyLight.position.set(2.4, 4.2, 2.6);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.camera.near = 0.5;
+      keyLight.shadow.camera.far = 12;
+      keyLight.shadow.camera.left = keyLight.shadow.camera.bottom = -1.6;
+      keyLight.shadow.camera.right = keyLight.shadow.camera.top = 1.6;
+      keyLight.shadow.radius = 4;
+      scene.add(keyLight);
+
+      // Subtle contact shadow catcher (keeps canvas transparent)
+      const shadowPlane = new THREE.Mesh(
+        new THREE.CircleGeometry(1.5, 36),
+        new THREE.ShadowMaterial({ opacity: 0.14 }),
+      );
+      shadowPlane.rotation.x = -Math.PI / 2;
+      shadowPlane.receiveShadow = true;
+      scene.add(shadowPlane);
+
+      // ==================== 3. Procedural Geometry Helpers ====================
+      function addMesh(
+        parent,
+        geo,
+        material,
+        pos = [0, 0, 0],
+        rot = [0, 0, 0],
+        scl = [1, 1, 1],
+      ) {
+        const m = new THREE.Mesh(geo, material);
+        m.position.set(...pos);
+        m.rotation.set(...rot);
+        m.scale.set(...scl);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        parent.add(m);
+        return m;
+      }
+
+      function makeGroup(name, parent, pos = [0, 0, 0]) {
+        const g = new THREE.Group();
+        g.name = name;
+        g.position.set(...pos);
+        parent.add(g);
+        return g;
+      }
+
+      function latheDrop(radius, height, segs = 12) {
+        const pts = [];
+        for (let i = 0; i <= 8; i++) {
+          const t = i / 8;
+          const r = Math.sin(t * Math.PI) * radius * (1 - 0.32 * t);
+          pts.push(new THREE.Vector2(Math.max(0.002, r), t * height));
+        }
+        return new THREE.LatheGeometry(pts, segs);
+      }
+
+      // ==================== 4. Pet Rig Builder (Dog & Cat) ====================
+      const BODY_Y = 0.46;
+      const HEAD_POS = [0, 0.34, 0.28];
+      const EAR_L_POS = [-0.23, 0.22, -0.02];
+      const EAR_R_POS = [0.23, 0.22, -0.02];
+      const TAIL_POS = [0, 0.12, -0.38];
+      const JAW_POS = [0, -0.13, 0.21];
+
+      function buildPet(type) {
+        const isCat = type === "cat";
+        const furMat = mat(isCat ? PALETTE.catFur : PALETTE.dogFur);
+        const stripeMat = mat(PALETTE.catStripe);
+        const creamMat = mat(PALETTE.cream);
+        const innerMat = mat(PALETTE.innerEar);
+        const darkMat = mat(PALETTE.dark);
+        const whiteMat = mat(PALETTE.white);
+        const collarMat = mat(isCat ? PALETTE.peach : PALETTE.sage);
+        const charmMat = mat(isCat ? PALETTE.sage : PALETTE.butter);
+
+        // Exact required joint hierarchy
+        const root = new THREE.Group();
+        root.name = "root";
+
+        const body = makeGroup("body", root, [0, BODY_Y, 0]);
+        const head = makeGroup("head", body, HEAD_POS);
+        const earL = makeGroup("earL", head, EAR_L_POS);
+        const earR = makeGroup("earR", head, EAR_R_POS);
+        const jaw = makeGroup("jaw", head, JAW_POS);
+        const tail = makeGroup("tail", body, TAIL_POS);
+        const legFL = makeGroup("legFL", body, [-0.16, -0.14, 0.2]);
+        const legFR = makeGroup("legFR", body, [0.16, -0.14, 0.2]);
+        const legBL = makeGroup("legBL", body, [-0.16, -0.14, -0.2]);
+        const legBR = makeGroup("legBR", body, [0.16, -0.14, -0.2]);
+
+        // Torso & belly
+        addMesh(
+          body,
+          new THREE.CapsuleGeometry(0.26, 0.3, 8, 14),
+          furMat,
+          [0, 0, 0],
+          [Math.PI / 2, 0, 0],
+        );
+        addMesh(
+          body,
+          new THREE.SphereGeometry(0.22, 14, 12),
+          creamMat,
+          [0, -0.08, 0.04],
+          [0, 0, 0],
+          [0.85, 0.85, 1.25],
+        );
+        // Soft collar + charm
+        addMesh(
+          body,
+          new THREE.TorusGeometry(0.2, 0.032, 8, 18),
+          collarMat,
+          [0, 0.15, 0.21],
+          [Math.PI * 0.38, 0, 0],
+        );
+        addMesh(
+          body,
+          new THREE.SphereGeometry(0.042, 10, 10),
+          charmMat,
+          [0, 0.03, 0.36],
+        );
+
+        if (isCat) {
+          // Subtle tabby back stripes
+          [-0.12, 0.0, 0.12].forEach((z) => {
+            addMesh(
+              body,
+              new THREE.CapsuleGeometry(0.025, 0.22, 4, 8),
+              stripeMat,
+              [0, 0.23, z],
+              [0, 0, Math.PI / 2],
+            );
+          });
+        }
+
+        // Legs (short rounded toy paws)
+        [legFL, legFR, legBL, legBR].forEach((leg) => {
+          addMesh(
+            leg,
+            new THREE.CapsuleGeometry(0.082, 0.155, 6, 10),
+            furMat,
+            [0, -0.16, 0],
+          );
+          addMesh(
+            leg,
+            new THREE.SphereGeometry(0.075, 10, 8),
+            creamMat,
+            [0, -0.27, 0.025],
+            [0, 0, 0],
+            [1, 0.65, 1.1],
+          );
+        });
+
+        // Big rounded head (~45% of total height)
+        const headScale = isCat ? [1.06, 0.94, 0.96] : [0.98, 0.96, 1.04];
+        addMesh(
+          head,
+          new THREE.SphereGeometry(0.32, 16, 14),
+          furMat,
+          [0, 0.02, 0],
+          [0, 0, 0],
+          headScale,
+        );
+
+        // Muzzle & nose (friendly, no teeth)
+        if (isCat) {
+          addMesh(
+            head,
+            new THREE.SphereGeometry(0.11, 12, 10),
+            creamMat,
+            [-0.06, -0.07, 0.26],
+            [0, 0, 0],
+            [1.0, 0.8, 0.75],
+          );
+          addMesh(
+            head,
+            new THREE.SphereGeometry(0.11, 12, 10),
+            creamMat,
+            [0.06, -0.07, 0.26],
+            [0, 0, 0],
+            [1.0, 0.8, 0.75],
+          );
+          addMesh(
+            head,
+            new THREE.SphereGeometry(0.036, 10, 8),
+            darkMat,
+            [0, -0.02, 0.33],
+            [0, 0, 0],
+            [1.2, 0.8, 0.8],
+          );
+          // Forehead tabby marks + soft whiskers
+          [-0.06, 0, 0.06].forEach((x) => {
+            addMesh(
+              head,
+              new THREE.CapsuleGeometry(0.015, 0.08, 4, 6),
+              stripeMat,
+              [x, 0.24, 0.2],
+              [0.6, 0, 0],
+            );
+          });
+          [-1, 1].forEach((s) => {
+            addMesh(
+              head,
+              new THREE.CapsuleGeometry(0.006, 0.13, 4, 6),
+              creamMat,
+              [s * 0.22, -0.06, 0.25],
+              [0, 0, s * 1.45],
+            );
+            addMesh(
+              head,
+              new THREE.CapsuleGeometry(0.006, 0.12, 4, 6),
+              creamMat,
+              [s * 0.21, -0.1, 0.24],
+              [0, 0, s * 1.65],
+            );
+          });
+        } else {
+          addMesh(
+            head,
+            new THREE.SphereGeometry(0.145, 14, 12),
+            creamMat,
+            [0, -0.06, 0.26],
+            [0, 0, 0],
+            [1.12, 0.85, 0.92],
+          );
+          addMesh(
+            head,
+            new THREE.SphereGeometry(0.052, 10, 10),
+            darkMat,
+            [0, -0.005, 0.38],
+            [0, 0, 0],
+            [1.2, 0.85, 0.85],
+          );
+        }
+
+        // Eyes (named groups for smooth blink & sleep tracks)
+        [-1, 1].forEach((s) => {
+          const eye = makeGroup(s < 0 ? "eyeL" : "eyeR", head, [
+            s * 0.13,
+            0.05,
+            0.27,
+          ]);
+          addMesh(eye, new THREE.SphereGeometry(0.048, 12, 10), darkMat);
+          addMesh(
+            eye,
+            new THREE.SphereGeometry(0.016, 8, 8),
+            whiteMat,
+            [0.014, 0.018, 0.041],
+          );
+        });
+
+        // Jaw (rounded chin + subtle peach tongue)
+        addMesh(
+          jaw,
+          new THREE.SphereGeometry(0.082, 10, 8),
+          creamMat,
+          [0, -0.02, 0.07],
+          [0, 0, 0],
+          [1.1, 0.55, 1.0],
+        );
+        addMesh(
+          jaw,
+          new THREE.SphereGeometry(0.042, 8, 8),
+          innerMat,
+          [0, 0.012, 0.08],
+          [0, 0, 0],
+          [1.0, 0.35, 1.1],
+        );
+
+        // Ears (Dog: soft floppy drop ears; Cat: upright soft triangles)
+        [
+          [earL, -1],
+          [earR, 1],
+        ].forEach(([ear, s]) => {
+          if (isCat) {
+            addMesh(
+              ear,
+              latheDrop(0.11, 0.24, 10),
+              furMat,
+              [0, -0.02, 0],
+              [0.08, 0, -s * 0.24],
+            );
+            addMesh(
+              ear,
+              latheDrop(0.065, 0.16, 8),
+              innerMat,
+              [s * 0.01, 0.01, 0.045],
+              [0.08, 0, -s * 0.24],
+            );
+          } else {
+            addMesh(
+              ear,
+              new THREE.CapsuleGeometry(0.085, 0.19, 6, 10),
+              furMat,
+              [s * 0.07, -0.11, -0.01],
+              [0.1, 0, s * 0.32],
+              [0.85, 1, 0.65],
+            );
+            addMesh(
+              ear,
+              new THREE.CapsuleGeometry(0.052, 0.12, 6, 8),
+              innerMat,
+              [s * 0.055, -0.12, 0.025],
+              [0.1, 0, s * 0.32],
+              [0.85, 1, 0.45],
+            );
+          }
+        });
+
+        // Tail (Dog: plump wagging tail; Cat: slender curved tail)
+        if (isCat) {
+          addMesh(
+            tail,
+            new THREE.CapsuleGeometry(0.046, 0.3, 6, 10),
+            furMat,
+            [0, 0.16, -0.08],
+            [-0.55, 0, 0],
+          );
+          addMesh(
+            tail,
+            new THREE.CapsuleGeometry(0.042, 0.16, 6, 10),
+            furMat,
+            [0, 0.33, -0.16],
+            [-0.15, 0, 0],
+          );
+          addMesh(
+            tail,
+            new THREE.TorusGeometry(0.045, 0.01, 6, 12),
+            stripeMat,
+            [0, 0.18, -0.09],
+            [1.02, 0, 0],
+          );
+          addMesh(
+            tail,
+            new THREE.TorusGeometry(0.042, 0.01, 6, 12),
+            stripeMat,
+            [0, 0.29, -0.14],
+            [1.35, 0, 0],
+          );
+        } else {
+          addMesh(
+            tail,
+            latheDrop(0.09, 0.34, 10),
+            furMat,
+            [0, -0.02, 0],
+            [-0.95, 0, 0],
+          );
+          addMesh(
+            tail,
+            new THREE.SphereGeometry(0.055, 10, 8),
+            creamMat,
+            [0, 0.17, -0.24],
+          );
+        }
+
+        return root;
+      }
+
+      // ==================== 5. Props (Bowl, Scale, Sleep "z" Sprites) ====================
+      const propsGroup = new THREE.Group();
+      scene.add(propsGroup);
+
+      // Food / water bowl
+      const bowl = new THREE.Group();
+      bowl.position.set(0, 0, 0.78);
+      addMesh(
+        bowl,
+        new THREE.CylinderGeometry(0.18, 0.21, 0.1, 18),
+        mat(PALETTE.peach),
+        [0, 0.05, 0],
+      );
+      const bowlFill = addMesh(
+        bowl,
+        new THREE.CylinderGeometry(0.15, 0.15, 0.02, 16),
+        mat(PALETTE.butter),
+        [0, 0.095, 0],
+      );
+      bowl.visible = false;
+      propsGroup.add(bowl);
+
+      // Round pet scale
+      const scaleProp = new THREE.Group();
+      addMesh(
+        scaleProp,
+        new THREE.CylinderGeometry(0.48, 0.51, 0.09, 28),
+        mat(PALETTE.sage),
+        [0, 0.045, 0],
+      );
+      addMesh(
+        scaleProp,
+        new THREE.CylinderGeometry(0.42, 0.42, 0.02, 24),
+        mat(PALETTE.cream),
+        [0, 0.088, 0],
+      );
+      addMesh(
+        scaleProp,
+        new THREE.BoxGeometry(0.18, 0.02, 0.08),
+        mat(PALETTE.butter),
+        [0, 0.096, 0.34],
+      );
+      scaleProp.visible = false;
+      propsGroup.add(scaleProp);
+
+      // Rising "z" sprites for sleep
+      function makeZTexture() {
+        const c = document.createElement("canvas");
+        c.width = c.height = 64;
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#5A7D6C";
+        ctx.font = "bold 46px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("z", 32, 34);
+        return new THREE.CanvasTexture(c);
+      }
+      const zTex = makeZTexture();
+      const zSprites = [0, 1, 2].map((i) => {
+        const sp = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: zTex,
+            transparent: true,
+            opacity: 0,
+          }),
+        );
+        sp.userData.phase = i / 3;
+        sp.visible = false;
+        propsGroup.add(sp);
+        return sp;
+      });
+
+      // ==================== 6. Keyframe Track Builders (Ease-In-Out) ====================
+      const easeInOut = (u) => 0.5 - 0.5 * Math.cos(Math.PI * u);
+
+      function sampleVecTrack(name, keyframes, subSteps = 6) {
+        const times = [],
+          values = [];
+        for (let i = 0; i < keyframes.length - 1; i++) {
+          const [t0, v0] = keyframes[i],
+            [t1, v1] = keyframes[i + 1];
+          const n = i === keyframes.length - 2 ? subSteps : subSteps - 1;
+          for (let s = 0; s <= n; s++) {
+            const u = s / subSteps,
+              e = easeInOut(u);
+            times.push(t0 + (t1 - t0) * u);
+            values.push(
+              v0[0] + (v1[0] - v0[0]) * e,
+              v0[1] + (v1[1] - v0[1]) * e,
+              v0[2] + (v1[2] - v0[2]) * e,
+            );
+          }
+        }
+        return new THREE.VectorKeyframeTrack(name, times, values);
+      }
+
+      function sampleQuatTrack(name, keyframes, subSteps = 6) {
+        const times = [],
+          values = [];
+        const q0 = new THREE.Quaternion(),
+          q1 = new THREE.Quaternion(),
+          qt = new THREE.Quaternion();
+        const e0 = new THREE.Euler(),
+          e1 = new THREE.Euler();
+        for (let i = 0; i < keyframes.length - 1; i++) {
+          const [t0, r0] = keyframes[i],
+            [t1, r1] = keyframes[i + 1];
+          q0.setFromEuler(e0.set(r0[0], r0[1], r0[2]));
+          q1.setFromEuler(e1.set(r1[0], r1[1], r1[2]));
+          const n = i === keyframes.length - 2 ? subSteps : subSteps - 1;
+          for (let s = 0; s <= n; s++) {
+            const u = s / subSteps,
+              e = easeInOut(u);
+            qt.copy(q0).slerp(q1, e);
+            times.push(t0 + (t1 - t0) * u);
+            values.push(qt.x, qt.y, qt.z, qt.w);
+          }
+        }
+        return new THREE.QuaternionKeyframeTrack(name, times, values);
+      }
+
+      // ==================== 7. Build All 8 Animation Clips ====================
+      const CLIP_META = [
+        { name: "idle", loop: true, durationSec: 4.0 },
+        { name: "eat", loop: false, durationSec: 2.5 },
+        { name: "drink", loop: false, durationSec: 2.5 },
+        { name: "sleep", loop: true, durationSec: 5.0 },
+        { name: "happy", loop: false, durationSec: 1.5 },
+        { name: "walk", loop: true, durationSec: 1.0 },
+        { name: "weigh", loop: false, durationSec: 2.0 },
+        { name: "medicine", loop: false, durationSec: 2.0 },
+        { name: "hug", loop: false, durationSec: 2.6 },
+      ];
+
+      function buildClips() {
+        const Z = [0, 0, 0],
+          ONE = [1, 1, 1];
+
+        // 1. idle (4s loop): slow breathing, blink, tail sway
+        const blinkKeys = [
+          [0, ONE],
+          [2.75, ONE],
+          [2.88, [1, 0.08, 1]],
+          [3.02, ONE],
+          [4.0, ONE],
+        ];
+        const idle = new THREE.AnimationClip("idle", 4.0, [
+          sampleVecTrack("body.scale", [
+            [0, ONE],
+            [2.0, [0.99, 1.03, 0.99]],
+            [4.0, ONE],
+          ]),
+          sampleQuatTrack("tail.quaternion", [
+            [0, [0, -0.22, 0]],
+            [2.0, [0, 0.22, 0]],
+            [4.0, [0, -0.22, 0]],
+          ]),
+          sampleQuatTrack("head.quaternion", [
+            [0, [0, 0, 0]],
+            [2.0, [0.04, 0, 0.03]],
+            [4.0, [0, 0, 0]],
+          ]),
+          sampleVecTrack("eyeL.scale", blinkKeys, 3),
+          sampleVecTrack("eyeR.scale", blinkKeys, 3),
+        ]);
+
+        // 2. eat (2.5s once): head lowers to bowl, jaw x4, tail slow wag
+        const eatJaw = [
+          [0, Z],
+          [0.45, Z],
+        ];
+        for (let i = 0; i < 4; i++) {
+          const t = 0.45 + i * 0.4;
+          eatJaw.push([t + 0.18, [0.34, 0, 0]], [t + 0.4, Z]);
+        }
+        eatJaw.push([2.5, Z]);
+        const eat = new THREE.AnimationClip("eat", 2.5, [
+          sampleQuatTrack("body.quaternion", [
+            [0, Z],
+            [0.45, [0.16, 0, 0]],
+            [2.05, [0.16, 0, 0]],
+            [2.5, Z],
+          ]),
+          sampleQuatTrack("head.quaternion", [
+            [0, Z],
+            [0.45, [0.62, 0, 0]],
+            [2.05, [0.62, 0, 0]],
+            [2.5, Z],
+          ]),
+          sampleQuatTrack("jaw.quaternion", eatJaw, 4),
+          sampleQuatTrack("tail.quaternion", [
+            [0, Z],
+            [0.6, [0, 0.24, 0]],
+            [1.25, [0, -0.24, 0]],
+            [1.9, [0, 0.22, 0]],
+            [2.5, Z],
+          ]),
+        ]);
+
+        // 3. drink (2.5s once): head lowers, rhythmic jaw dips x6, ears slightly back
+        const drinkJaw = [
+          [0, Z],
+          [0.45, Z],
+        ];
+        for (let i = 0; i < 6; i++) {
+          const t = 0.45 + i * 0.26;
+          drinkJaw.push([t + 0.13, [0.22, 0, 0]], [t + 0.26, Z]);
+        }
+        drinkJaw.push([2.5, Z]);
+        const drink = new THREE.AnimationClip("drink", 2.5, [
+          sampleQuatTrack("body.quaternion", [
+            [0, Z],
+            [0.45, [0.18, 0, 0]],
+            [2.05, [0.18, 0, 0]],
+            [2.5, Z],
+          ]),
+          sampleQuatTrack("head.quaternion", [
+            [0, Z],
+            [0.45, [0.66, 0, 0]],
+            [2.05, [0.66, 0, 0]],
+            [2.5, Z],
+          ]),
+          sampleQuatTrack("jaw.quaternion", drinkJaw, 3),
+          sampleQuatTrack("earL.quaternion", [
+            [0, Z],
+            [0.45, [-0.26, 0, 0.08]],
+            [2.05, [-0.26, 0, 0.08]],
+            [2.5, Z],
+          ]),
+          sampleQuatTrack("earR.quaternion", [
+            [0, Z],
+            [0.45, [-0.26, 0, -0.08]],
+            [2.05, [-0.26, 0, -0.08]],
+            [2.5, Z],
+          ]),
+        ]);
+
+        // 4. sleep (5s loop): lie down, eyes closed, slow breathing
+        const sleep = new THREE.AnimationClip("sleep", 5.0, [
+          sampleVecTrack(
+            "body.position",
+            [
+              [0, [0, 0.29, 0]],
+              [5.0, [0, 0.29, 0]],
+            ],
+            2,
+          ),
+          sampleVecTrack("body.scale", [
+            [0, ONE],
+            [2.5, [0.99, 1.035, 0.99]],
+            [5.0, ONE],
+          ]),
+          sampleQuatTrack("head.quaternion", [
+            [0, [0.26, 0, 0.16]],
+            [2.5, [0.3, 0, 0.18]],
+            [5.0, [0.26, 0, 0.16]],
+          ]),
+          sampleVecTrack(
+            "eyeL.scale",
+            [
+              [0, [1, 0.1, 1]],
+              [5.0, [1, 0.1, 1]],
+            ],
+            2,
+          ),
+          sampleVecTrack(
+            "eyeR.scale",
+            [
+              [0, [1, 0.1, 1]],
+              [5.0, [1, 0.1, 1]],
+            ],
+            2,
+          ),
+          sampleQuatTrack(
+            "legFL.quaternion",
+            [
+              [0, [-1.15, 0, 0]],
+              [5.0, [-1.15, 0, 0]],
+            ],
+            2,
+          ),
+          sampleQuatTrack(
+            "legFR.quaternion",
+            [
+              [0, [-1.15, 0, 0]],
+              [5.0, [-1.15, 0, 0]],
+            ],
+            2,
+          ),
+          sampleQuatTrack(
+            "legBL.quaternion",
+            [
+              [0, [-1.1, 0, 0]],
+              [5.0, [-1.1, 0, 0]],
+            ],
+            2,
+          ),
+          sampleQuatTrack(
+            "legBR.quaternion",
+            [
+              [0, [-1.1, 0, 0]],
+              [5.0, [-1.1, 0, 0]],
+            ],
+            2,
+          ),
+          sampleQuatTrack("tail.quaternion", [
+            [0, [0.25, 0.45, 0]],
+            [2.5, [0.25, 0.52, 0]],
+            [5.0, [0.25, 0.45, 0]],
+          ]),
+        ]);
+
+        // 5. happy (1.5s once): small hop x2, fast tail wag, ears up
+        const wagKeys = [[0, Z]];
+        for (let i = 1; i <= 8; i++)
+          wagKeys.push([i * (1.5 / 8), [0, i % 2 ? 0.45 : -0.45, 0]]);
+        wagKeys[wagKeys.length - 1][1] = Z;
+        const happy = new THREE.AnimationClip("happy", 1.5, [
+          sampleVecTrack("root.position", [
+            [0, Z],
+            [0.15, Z],
+            [0.42, [0, 0.26, 0]],
+            [0.7, Z],
+            [0.85, Z],
+            [1.12, [0, 0.22, 0]],
+            [1.4, Z],
+            [1.5, Z],
+          ]),
+          sampleVecTrack("body.scale", [
+            [0, ONE],
+            [0.15, [1.05, 0.93, 1.05]],
+            [0.42, [0.96, 1.06, 0.96]],
+            [0.7, [1.04, 0.94, 1.04]],
+            [1.12, [0.97, 1.05, 0.97]],
+            [1.5, ONE],
+          ]),
+          sampleQuatTrack("tail.quaternion", wagKeys, 3),
+          sampleQuatTrack("earL.quaternion", [
+            [0, Z],
+            [0.2, [0.12, 0, -0.22]],
+            [1.3, [0.12, 0, -0.22]],
+            [1.5, Z],
+          ]),
+          sampleQuatTrack("earR.quaternion", [
+            [0, Z],
+            [0.2, [0.12, 0, 0.22]],
+            [1.3, [0.12, 0, 0.22]],
+            [1.5, Z],
+          ]),
+        ]);
+
+        // 6. walk (1s loop): 4-leg diagonal gait + head bob
+        const swingA = [
+          [0, [0.4, 0, 0]],
+          [0.5, [-0.4, 0, 0]],
+          [1.0, [0.4, 0, 0]],
+        ];
+        const swingB = [
+          [0, [-0.4, 0, 0]],
+          [0.5, [0.4, 0, 0]],
+          [1.0, [-0.4, 0, 0]],
+        ];
+        const walk = new THREE.AnimationClip("walk", 1.0, [
+          sampleQuatTrack("legFL.quaternion", swingA),
+          sampleQuatTrack("legBR.quaternion", swingA),
+          sampleQuatTrack("legFR.quaternion", swingB),
+          sampleQuatTrack("legBL.quaternion", swingB),
+          sampleVecTrack("body.position", [
+            [0, [0, BODY_Y, 0]],
+            [0.25, [0, BODY_Y + 0.035, 0]],
+            [0.5, [0, BODY_Y, 0]],
+            [0.75, [0, BODY_Y + 0.035, 0]],
+            [1.0, [0, BODY_Y, 0]],
+          ]),
+          sampleQuatTrack("head.quaternion", [
+            [0, [-0.04, 0, 0]],
+            [0.25, [0.06, 0, 0]],
+            [0.5, [-0.04, 0, 0]],
+            [0.75, [0.06, 0, 0]],
+            [1.0, [-0.04, 0, 0]],
+          ]),
+          sampleQuatTrack("tail.quaternion", [
+            [0, [0, -0.18, 0]],
+            [0.5, [0, 0.18, 0]],
+            [1.0, [0, -0.18, 0]],
+          ]),
+        ]);
+
+        // 7. weigh (2s once): sits on round scale, squash/stretch once, head tilt
+        const weigh = new THREE.AnimationClip("weigh", 2.0, [
+          sampleVecTrack(
+            "root.position",
+            [
+              [0, [0, 0.09, 0]],
+              [2.0, [0, 0.09, 0]],
+            ],
+            2,
+          ),
+          sampleVecTrack("body.position", [
+            [0, [0, BODY_Y, 0]],
+            [0.35, [0, 0.4, 0]],
+            [1.65, [0, 0.4, 0]],
+            [2.0, [0, BODY_Y, 0]],
+          ]),
+          sampleQuatTrack("body.quaternion", [
+            [0, Z],
+            [0.35, [-0.24, 0, 0]],
+            [1.65, [-0.24, 0, 0]],
+            [2.0, Z],
+          ]),
+          sampleVecTrack("body.scale", [
+            [0, ONE],
+            [0.45, [1.06, 0.9, 1.06]],
+            [0.85, [0.96, 1.06, 0.96]],
+            [1.2, ONE],
+            [2.0, ONE],
+          ]),
+          sampleQuatTrack("head.quaternion", [
+            [0, Z],
+            [0.6, [0.18, 0, 0.28]],
+            [1.45, [0.18, 0, 0.28]],
+            [2.0, Z],
+          ]),
+          sampleQuatTrack("legBL.quaternion", [
+            [0, Z],
+            [0.35, [-0.85, 0, 0]],
+            [1.65, [-0.85, 0, 0]],
+            [2.0, Z],
+          ]),
+          sampleQuatTrack("legBR.quaternion", [
+            [0, Z],
+            [0.35, [-0.85, 0, 0]],
+            [1.65, [-0.85, 0, 0]],
+            [2.0, Z],
+          ]),
+        ]);
+
+        // 8. medicine (2s once): head tilt, one gulp, then happy-lite hop
+        const medicine = new THREE.AnimationClip("medicine", 2.0, [
+          sampleQuatTrack("head.quaternion", [
+            [0, Z],
+            [0.4, [-0.14, 0, 0.26]],
+            [0.75, [-0.24, 0, 0.12]],
+            [1.05, [0.14, 0, 0]],
+            [1.3, Z],
+            [2.0, Z],
+          ]),
+          sampleQuatTrack("jaw.quaternion", [
+            [0, Z],
+            [0.55, Z],
+            [0.75, [0.32, 0, 0]],
+            [0.98, Z],
+            [2.0, Z],
+          ]),
+          sampleVecTrack("body.scale", [
+            [0, ONE],
+            [0.88, [0.96, 1.04, 0.96]],
+            [1.12, ONE],
+            [1.3, [1.04, 0.95, 1.04]],
+            [1.58, [0.97, 1.05, 0.97]],
+            [1.85, ONE],
+            [2.0, ONE],
+          ]),
+          sampleVecTrack("root.position", [
+            [0, Z],
+            [1.3, Z],
+            [1.58, [0, 0.17, 0]],
+            [1.85, Z],
+            [2.0, Z],
+          ]),
+          sampleQuatTrack("tail.quaternion", [
+            [0, Z],
+            [1.2, Z],
+            [1.42, [0, 0.35, 0]],
+            [1.65, [0, -0.35, 0]],
+            [1.85, [0, 0.22, 0]],
+            [2.0, Z],
+          ]),
+          sampleQuatTrack("earL.quaternion", [
+            [0, Z],
+            [1.25, Z],
+            [1.45, [0.1, 0, -0.18]],
+            [1.85, [0.1, 0, -0.18]],
+            [2.0, Z],
+          ]),
+          sampleQuatTrack("earR.quaternion", [
+            [0, Z],
+            [1.25, Z],
+            [1.45, [0.1, 0, 0.18]],
+            [1.85, [0.1, 0, 0.18]],
+            [2.0, Z],
+          ]),
+        ]);
+
+        // 9. hug (2.6s once): sprint toward viewer -> leap -> nuzzle
+        const hugWag = [[0, Z]];
+        for (let i = 1; i <= 12; i++) {
+          hugWag.push([i * (2.6 / 12), [0, i % 2 ? 0.48 : -0.48, 0]]);
+        }
+        hugWag[hugWag.length - 1][1] = Z;
+
+        const hug = new THREE.AnimationClip("hug", 2.6, [
+          // Sprint forward, crouch, and leap
+          sampleVecTrack(
+            "root.position",
+            [
+              [0.0, [0, 0.0, -0.75]],
+              [0.25, [0, 0.1, -0.4]],
+              [0.5, [0, 0.0, 0.0]],
+              [0.75, [0, 0.12, 0.42]],
+              [1.0, [0, 0.0, 0.85]],
+              [1.25, [0, 0.14, 1.25]],
+              [1.45, [0, 0.02, 1.42]],
+              [1.8, [0, 0.34, 1.88]],
+              [2.15, [0, 0.28, 1.82]],
+              [2.6, [0, 0.0, 0.0]],
+            ],
+            5,
+          ),
+
+          // Body pitch
+          sampleQuatTrack(
+            "body.quaternion",
+            [
+              [0.0, [0.1, 0, 0]],
+              [1.25, [0.14, 0, 0]],
+              [1.45, [0.18, 0, 0]],
+              [1.8, [-0.36, 0, 0]],
+              [2.15, [-0.3, 0, 0.06]],
+              [2.6, Z],
+            ],
+            5,
+          ),
+
+          // Squash and stretch
+          sampleVecTrack(
+            "body.scale",
+            [
+              [0.0, ONE],
+              [1.45, [1.07, 0.9, 1.07]],
+              [1.8, [0.95, 1.08, 0.95]],
+              [2.15, [1.03, 0.97, 1.03]],
+              [2.6, ONE],
+            ],
+            4,
+          ),
+
+          // Front paws
+          sampleQuatTrack(
+            "legFL.quaternion",
+            [
+              [0.0, [0.55, 0, 0]],
+              [0.35, [-0.55, 0, 0]],
+              [0.7, [0.55, 0, 0]],
+              [1.05, [-0.55, 0, 0]],
+              [1.45, [0.35, 0, 0]],
+              [1.8, [-1.3, 0, -0.38]],
+              [2.15, [-1.2, 0, -0.32]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          sampleQuatTrack(
+            "legFR.quaternion",
+            [
+              [0.0, [-0.55, 0, 0]],
+              [0.35, [0.55, 0, 0]],
+              [0.7, [-0.55, 0, 0]],
+              [1.05, [0.55, 0, 0]],
+              [1.45, [0.35, 0, 0]],
+              [1.8, [-1.3, 0, 0.38]],
+              [2.15, [-1.2, 0, 0.32]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          // Back paws
+          sampleQuatTrack(
+            "legBL.quaternion",
+            [
+              [0.0, [-0.5, 0, 0]],
+              [0.35, [0.5, 0, 0]],
+              [0.7, [-0.5, 0, 0]],
+              [1.05, [0.5, 0, 0]],
+              [1.45, [-0.3, 0, 0]],
+              [1.8, [0.65, 0, 0]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          sampleQuatTrack(
+            "legBR.quaternion",
+            [
+              [0.0, [0.5, 0, 0]],
+              [0.35, [-0.5, 0, 0]],
+              [0.7, [0.5, 0, 0]],
+              [1.05, [-0.5, 0, 0]],
+              [1.45, [-0.3, 0, 0]],
+              [1.8, [0.65, 0, 0]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          // Head looks toward viewer
+          sampleQuatTrack(
+            "head.quaternion",
+            [
+              [0.0, [-0.12, 0, 0.0]],
+              [1.45, [-0.18, 0, 0.0]],
+              [1.8, [0.14, 0, 0.14]],
+              [2.15, [0.1, 0, -0.1]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          // Happy open-mouth expression
+          sampleQuatTrack(
+            "jaw.quaternion",
+            [
+              [0.0, Z],
+              [1.45, [0.1, 0, 0]],
+              [1.8, [0.24, 0, 0]],
+              [2.15, [0.16, 0, 0]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          // Happy eye squint
+          sampleVecTrack(
+            "eyeL.scale",
+            [
+              [0, ONE],
+              [1.65, ONE],
+              [1.85, [1, 0.38, 1]],
+              [2.2, [1, 0.38, 1]],
+              [2.5, ONE],
+              [2.6, ONE],
+            ],
+            3,
+          ),
+
+          sampleVecTrack(
+            "eyeR.scale",
+            [
+              [0, ONE],
+              [1.65, ONE],
+              [1.85, [1, 0.38, 1]],
+              [2.2, [1, 0.38, 1]],
+              [2.5, ONE],
+              [2.6, ONE],
+            ],
+            3,
+          ),
+
+          // Perked ears
+          sampleQuatTrack(
+            "earL.quaternion",
+            [
+              [0, Z],
+              [0.4, [0.14, 0, -0.22]],
+              [2.2, [0.14, 0, -0.22]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          sampleQuatTrack(
+            "earR.quaternion",
+            [
+              [0, Z],
+              [0.4, [0.14, 0, 0.22]],
+              [2.2, [0.14, 0, 0.22]],
+              [2.6, Z],
+            ],
+            4,
+          ),
+
+          // Fast tail wag
+          sampleQuatTrack("tail.quaternion", hugWag, 3),
+        ]);
+
+        return [idle, eat, drink, sleep, happy, walk, weigh, medicine, hug];
+      }
+
+      // ==================== 8. Playback & Pet Switching ====================
+      const clips = buildClips();
+      const clipMap = Object.fromEntries(clips.map((c) => [c.name, c]));
+      const metaMap = Object.fromEntries(CLIP_META.map((m) => [m.name, m]));
+
+      let currentPetType = "dog";
+      let currentClipName = "idle";
+      let petRoot = null,
+        mixer = null,
+        activeAction = null;
+
+      function updateProps(clipName) {
+        bowl.visible = clipName === "eat" || clipName === "drink";
+        bowlFill.material.color.setHex(
+          clipName === "drink" ? PALETTE.water : PALETTE.butter,
+        );
+        scaleProp.visible = clipName === "weigh";
+        zSprites.forEach((sp) => {
+          sp.visible = clipName === "sleep";
+        });
+      }
+
+      function playClip(name, fade = 0.22) {
+        const previousClipName = currentClipName;
+
+        // Entering hug: remember the current camera position
+        if (name === "hug" && previousClipName !== "hug") {
+          hugReturnPosition = camera.position.clone();
+          hugReturnTarget = controls.target.clone();
+
+          cameraGoalPosition.copy(POV_CAM_POS);
+          cameraGoalTarget.copy(POV_TARGET);
+          cameraTransitionActive = true;
+        }
+
+        // Leaving hug: restore the previous camera position
+        if (previousClipName === "hug" && name !== "hug") {
+          if (hugReturnPosition && hugReturnTarget) {
+            cameraGoalPosition.copy(hugReturnPosition);
+            cameraGoalTarget.copy(hugReturnTarget);
+            cameraTransitionActive = true;
+          }
+        }
+
+        currentClipName = name;
+
+        const clip = clipMap[name];
+        const next = mixer.clipAction(clip);
+        next.reset();
+        if (metaMap[name].loop) {
+          next.setLoop(THREE.LoopRepeat, Infinity);
+          next.clampWhenFinished = false;
+        } else {
+          next.setLoop(THREE.LoopOnce, 1);
+          next.clampWhenFinished = true;
+        }
+        if (activeAction && activeAction !== next) {
+          activeAction.crossFadeTo(next, fade, false);
+        }
+        next.play();
+        activeAction = next;
+        updateProps(name);
+        document.querySelectorAll("#clipBar button").forEach((b) => {
+          b.classList.toggle("active", b.dataset.clip === name);
+        });
+      }
+
+      function loadPet(type) {
+        currentPetType = type;
+        if (petRoot) scene.remove(petRoot);
+        petRoot = buildPet(type);
+        scene.add(petRoot);
+        mixer = new THREE.AnimationMixer(petRoot);
+        activeAction = null;
+        mixer.addEventListener("finished", (e) => {
+          if (!metaMap[e.action.getClip().name].loop) playClip("idle", 0.3);
+        });
+        playClip(currentClipName, 0.05);
+      }
+
+      // ==================== 9. UI & GLB Export ====================
+      const clipBar = document.getElementById("clipBar");
+      CLIP_META.forEach(({ name }) => {
+        const btn = document.createElement("button");
+        btn.textContent = name;
+        btn.dataset.clip = name;
+        btn.addEventListener("click", () => playClip(name));
+        clipBar.appendChild(btn);
+      });
+
+      document.querySelectorAll(".pet-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          document
+            .querySelectorAll(".pet-btn")
+            .forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          loadPet(btn.dataset.pet);
+        });
+      });
+
+      document.getElementById("exportBtn").addEventListener("click", () => {
+        // Reset to rest pose before exporting so GLB binds cleanly
+        mixer.stopAllAction();
+        petRoot.position.set(0, 0, 0);
+        const exporter = new GLTFExporter();
+        exporter.parse(
+          petRoot,
+          (glb) => {
+            const blob = new Blob([glb], { type: "model/gltf-binary" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `pet-${currentPetType}.glb`;
+            a.click();
+            URL.revokeObjectURL(a.href);
+            playClip(currentClipName, 0.05);
+          },
+          (err) => console.error("GLB export error:", err),
+          { binary: true, animations: clips },
+        );
+      });
+
+      // ==================== 10. Render Loop ====================
+      loadPet("dog");
+      const clock = new THREE.Clock();
+
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const t = clock.elapsedTime;
+        if (mixer) mixer.update(dt);
+
+        if (currentClipName === "sleep") {
+          zSprites.forEach((sp) => {
+            const p = (t * 0.32 + sp.userData.phase) % 1;
+            sp.position.set(
+              0.18 + Math.sin(p * 6.28) * 0.05,
+              0.72 + p * 0.42,
+              0.34,
+            );
+            const s = 0.1 + p * 0.11;
+            sp.scale.set(s, s, 1);
+            sp.material.opacity = Math.sin(p * Math.PI) * 0.75;
+          });
+        }
+
+        if (cameraTransitionActive) {
+          const alpha = 1 - Math.exp(-6 * dt);
+
+          camera.position.lerp(cameraGoalPosition, alpha);
+          controls.target.lerp(cameraGoalTarget, alpha);
+
+          if (
+            camera.position.distanceTo(cameraGoalPosition) < 0.001 &&
+            controls.target.distanceTo(cameraGoalTarget) < 0.001
+          ) {
+            camera.position.copy(cameraGoalPosition);
+            controls.target.copy(cameraGoalTarget);
+            cameraTransitionActive = false;
+          }
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+      animate();
+
+      addEventListener("resize", () => {
+        camera.aspect = innerWidth / innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+      });
+    </script>
+  </body>
+</html>

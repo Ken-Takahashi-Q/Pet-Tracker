@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../data/local/app_database.dart';
 import '../data/local/tables.dart';
 
@@ -156,4 +158,125 @@ WeightChangeAnalysis? analyzeWeightHistory(List<Event> events) {
     daysBetween30Day: bestDaysBetween,
     hasRapidChangeAlert: hasAlert,
   );
+}
+
+/// Clean rounded Y-axis bounds and tick values for the weight chart.
+class WeightAxisScale {
+  const WeightAxisScale({
+    required this.min,
+    required this.max,
+    required this.step,
+    required this.ticks,
+  });
+
+  final double min;
+  final double max;
+  final double step;
+  final List<double> ticks;
+}
+
+double _roundTick(double v) => (v * 10000).round() / 10000.0;
+
+/// Computes clean rounded Y-axis ticks (e.g. `2`, `2.5`, `3`) for [values].
+WeightAxisScale computeNiceWeightAxis(List<double> values) {
+  if (values.isEmpty) {
+    return const WeightAxisScale(
+      min: 0.0,
+      max: 1.0,
+      step: 0.5,
+      ticks: [0.0, 0.5, 1.0],
+    );
+  }
+
+  final rawMin = values.reduce(math.min);
+  final rawMax = values.reduce(math.max);
+  final rawSpan = rawMax - rawMin;
+
+  const candidateSteps = <double>[
+    0.1,
+    0.2,
+    0.25,
+    0.5,
+    1.0,
+    2.0,
+    2.5,
+    5.0,
+    10.0,
+    20.0,
+    50.0,
+  ];
+
+  late double step;
+  late double minVal;
+  late double maxVal;
+
+  if (rawSpan < 0.001) {
+    step = rawMax < 1.0
+        ? 0.1
+        : (rawMax < 5.0 ? 0.5 : (rawMax < 20.0 ? 1.0 : 5.0));
+    final baseFloor = _roundTick(((rawMin / step) + 1e-9).floor() * step);
+    final baseCeil = _roundTick(((rawMax / step) - 1e-9).ceil() * step);
+    minVal = math.max(0.0, _roundTick(baseFloor - step));
+    maxVal = _roundTick(baseCeil + step);
+    if ((maxVal - minVal) < step * 2 - 1e-6) {
+      maxVal = _roundTick(minVal + step * 2);
+    }
+  } else {
+    step = candidateSteps.last;
+    for (final candidate in candidateSteps) {
+      final lowIdx = ((rawMin / candidate) + 1e-9).floor();
+      final highIdx = ((rawMax / candidate) - 1e-9).ceil();
+      if (highIdx - lowIdx <= 3) {
+        step = candidate;
+        break;
+      }
+    }
+
+    minVal = math.max(
+      0.0,
+      _roundTick(((rawMin / step) + 1e-9).floor() * step),
+    );
+    maxVal = _roundTick(((rawMax / step) - 1e-9).ceil() * step);
+
+    // Ensure at least 2 intervals (3 grid lines).
+    if ((maxVal - minVal) < step * 2 - 1e-6) {
+      maxVal = _roundTick(maxVal + step);
+      if ((maxVal - minVal) < step * 2 - 1e-6 && minVal >= step - 1e-6) {
+        minVal = math.max(0.0, _roundTick(minVal - step));
+      } else if ((maxVal - minVal) < step * 2 - 1e-6) {
+        maxVal = _roundTick(minVal + step * 2);
+      }
+    }
+  }
+
+  final ticks = <double>[];
+  var current = minVal;
+  for (var i = 0; i < 12 && current <= maxVal + 1e-6; i++) {
+    ticks.add(_roundTick(current));
+    current = _roundTick(current + step);
+  }
+  if (ticks.length < 2) {
+    ticks
+      ..clear()
+      ..addAll([minVal, maxVal]);
+  }
+
+  return WeightAxisScale(
+    min: ticks.first,
+    max: ticks.last,
+    step: step,
+    ticks: ticks,
+  );
+}
+
+/// Formats a Y-axis tick cleanly without trailing zeros (`2`, `2.5`, `0.25`).
+String formatAxisTick(double v) {
+  final rounded = _roundTick(v);
+  if ((rounded - rounded.roundToDouble()).abs() < 1e-6) {
+    return rounded.round().toString();
+  }
+  if (((rounded * 10) - (rounded * 10).roundToDouble()).abs() < 1e-6) {
+    return rounded.toStringAsFixed(1);
+  }
+  return rounded.toStringAsFixed(2);
 }

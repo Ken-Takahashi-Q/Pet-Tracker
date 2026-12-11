@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/auth/auth_provider.dart';
 import 'app_database.dart';
 
 /// Singleton Drift database instance, closed when the ProviderContainer disposes.
@@ -10,10 +11,67 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
   return db;
 });
 
-/// Ensures a local household exists on first launch and returns its UUID.
+/// Persists the user's selected active household ID across launches.
+final selectedHouseholdIdProvider =
+    StateNotifierProvider<SelectedHouseholdNotifier, String?>((ref) {
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  return SelectedHouseholdNotifier(userId);
+});
+
+class SelectedHouseholdNotifier extends StateNotifier<String?> {
+  SelectedHouseholdNotifier(this._userId, {String? initialId})
+      : super(initialId) {
+    if (initialId == null) {
+      _load();
+    } else {
+      _userChanged = true;
+    }
+  }
+
+  final String? _userId;
+  bool _userChanged = false;
+
+  String get _prefsKey => 'selected_household_${_userId ?? 'guest'}';
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getString(_prefsKey);
+    if (stored != null && stored.isNotEmpty) {
+      state = stored;
+    }
+  }
+
+  Future<void> selectHousehold(String? householdId) async {
+    _userChanged = true;
+    state = householdId;
+    final prefs = await SharedPreferences.getInstance();
+    if (householdId == null || householdId.isEmpty) {
+      await prefs.remove(_prefsKey);
+    } else {
+      await prefs.setString(_prefsKey, householdId);
+    }
+  }
+}
+
+/// Ensures an active household exists for the active user (honoring
+/// [selectedHouseholdIdProvider] when valid) and returns its UUID.
 final localHouseholdIdProvider = FutureProvider<String>((ref) async {
   final db = ref.watch(appDatabaseProvider);
-  return db.ensureLocalHousehold();
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  final selectedId = ref.watch(selectedHouseholdIdProvider);
+  if (selectedId != null && selectedId.isNotEmpty) {
+    final active = await db.getHousehold(selectedId);
+    if (active != null) return active.id;
+  }
+  return db.ensureLocalHousehold(ownerUserId: userId);
+});
+
+/// Live stream of the currently active household record.
+final activeHouseholdStreamProvider = StreamProvider<Household?>((ref) async* {
+  final householdId = await ref.watch(localHouseholdIdProvider.future);
+  final db = ref.watch(appDatabaseProvider);
+  yield* db.watchHousehold(householdId);
 });
 
 /// Persists user-defined pet ordering across launches.

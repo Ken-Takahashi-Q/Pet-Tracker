@@ -3,6 +3,18 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/local/app_database.dart';
 import '../theme/app_theme.dart';
 import 'glass_surface.dart';
+import 'pet_avatar_art.dart';
+
+/// Groups active [pets] by normalized lowercase species key while preserving
+/// first-seen species order.
+Map<String, List<String>> groupPetIdsBySpecies(List<Pet> pets) {
+  final groups = <String, List<String>>{};
+  for (final pet in pets) {
+    final key = pet.species.trim().toLowerCase();
+    groups.putIfAbsent(key, () => <String>[]).add(pet.id);
+  }
+  return groups;
+}
 
 /// Horizontal pet filter chips ('All pets' + one chip per active pet).
 /// Uses the unified Liquid Glass pill style in light and dark modes.
@@ -39,10 +51,9 @@ class PetFilterBar extends StatelessWidget {
           }
 
           final pet = pets[index - 1];
-          final petColor = AppColors.petColorAt(index - 1);
           return _PetChip(
             label: pet.name,
-            dotColor: petColor,
+            pet: pet,
             selected: selectedPetId == pet.id,
             onTap: () => onSelected(pet.id),
           );
@@ -57,13 +68,13 @@ class _PetChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
-    this.dotColor,
+    this.pet,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
-  final Color? dotColor;
+  final Pet? pet;
 
   @override
   Widget build(BuildContext context) {
@@ -73,10 +84,12 @@ class _PetChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (dotColor != null) ...[
-            CircleAvatar(
-              backgroundColor: dotColor,
-              radius: 5,
+          if (pet != null) ...[
+            PetAvatarArt(
+              species: pet!.species,
+              photoRef: pet!.photoRef,
+              size: 20,
+              borderRadius: 10,
             ),
             const SizedBox(width: 6),
           ],

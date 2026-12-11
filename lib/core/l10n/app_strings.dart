@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/local/tables.dart';
+import '../../domain/household_sharing.dart';
 import '../../domain/meal.dart';
 import '../theme/theme_provider.dart';
 
@@ -91,8 +92,6 @@ class AppStrings {
   String get addYourFirstPet =>
       isThai ? 'เพิ่มสัตว์เลี้ยงตัวแรก' : 'Add your first pet';
   String get readyForToday => isThai ? 'พร้อมสำหรับวันนี้' : 'Ready for today';
-  String loggedToday(int count) =>
-      isThai ? 'บันทึกแล้ว $count' : '$count logged today';
   String foodPortionFor(String petName) =>
       isThai ? 'ปริมาณอาหารของ $petName' : 'Food portion, saved for $petName';
   String get noMealYet => isThai ? 'ยังไม่ได้ให้อาหาร' : 'No meal yet';
@@ -101,7 +100,6 @@ class AppStrings {
   String fedSlotButton(MealSlot slot) => isThai
       ? 'ให้${mealSlotLabel(slot)}แล้ว'
       : 'Fed ${mealSlotLabel(slot).toLowerCase()}';
-  String get mealsLabel => isThai ? 'มื้ออาหาร' : 'Meals';
   String get walk => isThai ? 'เดินเล่น' : 'Walk';
   String get water => isThai ? 'ดื่มน้ำ' : 'Drink water';
   String get treats => isThai ? 'ขนม' : 'Treats';
@@ -253,17 +251,17 @@ class AppStrings {
       ? 'เพิ่มสัตว์เลี้ยงตัวแรกเพื่อเริ่มบันทึกเรื่องราว'
       : 'Add your first pet to start keeping their story';
   String get allUpToDate => isThai ? 'อัปเดตครบแล้ว' : 'All up to date';
-  String get meetYourPet => isThai ? 'ยินดีต้อนรับ' : 'Welcome';
+  String get meetYourPet => isThai ? 'เพิ่มสัตว์เลี้ยง' : 'Add pet';
   String get nameLabel => isThai ? 'ชื่อ' : 'Name';
   String get speciesLabel => isThai ? 'ชนิดสัตว์' : 'Species';
   String get birthdayLabel => isThai ? 'วันเกิด' : 'Birthday';
-  String get selectBirthdayHint => isThai ? 'เลือกวันเกิด' : 'Select birthday';
   String get adoptionDateLabel => isThai ? 'วันที่รับเลี้ยง' : 'Adoption date';
-  String get selectAdoptionDateHint =>
-      isThai ? 'เลือกวันที่รับเลี้ยง' : 'Select adoption date';
   String get breedLabel => isThai ? 'สายพันธุ์' : 'Breed';
-  String get breedHint =>
-      isThai ? 'ค้นหาหรือพิมพ์สายพันธุ์...' : 'Search or type breed...';
+  String get breedNotListed =>
+      isThai ? 'ไม่พบสายพันธุ์ของสัตว์เลี้ยง?' : 'Can’t find your pet’s breed?';
+  String get breedOther => isThai ? 'อื่น ๆ' : 'Other';
+  String get mixedBreed => isThai ? 'พันธุ์ผสม' : 'Mixed breed';
+  String get optionalLabel => isThai ? 'ไม่บังคับ' : 'Optional';
   String get enterPetNameWarning =>
       isThai ? 'กรุณากรอกชื่อสัตว์เลี้ยง' : 'Please enter your pet’s name';
   String get enterSpeciesWarning =>
@@ -293,11 +291,8 @@ class AppStrings {
   };
 
   // Add Event / More Types / Reminders
-  String get whatHappened => isThai ? 'มีอะไรเกิดขึ้น?' : 'What happened?';
+  String get whatHappened => isThai ? 'เพิ่มกิจกรรม' : 'Add activity';
   String get more => isThai ? 'เพิ่มเติม' : 'More';
-  String get addEventSheetFoot => isThai
-      ? 'อาหาร เดินเล่น และน้ำดื่ม บันทึกได้ในคลิกเดียวที่หน้าวันนี้'
-      : 'Meals, walks and water are one tap on Today. Details are optional.';
   String get addSomething => isThai ? 'เพิ่มรายการ' : 'Add something';
   String get searchMoreHint => isThai
       ? 'ค้นหา เช่น ตัดเล็บ หรือ ประกัน'
@@ -430,12 +425,10 @@ class AppStrings {
   String get removeEventPhoto => isThai ? 'ลบรูป' : 'Remove';
   String get photoFromGallery => isThai ? 'เลือกจากคลังภาพ' : 'Gallery';
   String get photoFromCamera => isThai ? 'ถ่ายรูป' : 'Camera';
-  String get freePhotoLimitHint => isThai
-      ? 'อัปโหลดได้ 1 รูป · ย่อขนาดอัตโนมัติ (Pro อัปโหลดได้หลายรูป)'
-      : '1 photo max · auto-resized (Pro: multiple)';
+  String get freePhotoLimitHint => isThai ? 'อัปโหลดได้ 1 รูป' : '1 photo';
   String get imageTooLargeWarning => isThai
-      ? 'รูปภาพใหญ่เกินไป (สูงสุด 2 MB หลังย่อขนาด) กรุณาเลือกรูปอื่น'
-      : 'Image is too large (max 2 MB after resize). Please choose another photo.';
+      ? 'รูปภาพใหญ่เกินไป กรุณาเลือกรูปอื่น'
+      : 'Image is too large. Please choose another photo.';
 
   // Timeline views
   String get timelineImportant => isThai ? 'สำคัญ' : 'Important';
@@ -510,4 +503,254 @@ class AppStrings {
   String get weightTrendSteady =>
       isThai ? 'คงที่จากครั้งก่อน' : 'Steady since last check';
   String get weightLogAction => isThai ? 'บันทึก' : 'Log';
+
+  // Pet photo cropper
+  String get cropPhotoTitle => isThai ? 'ครอบตัดรูปภาพ' : 'Crop photo';
+  String get cropPhotoHint => isThai
+      ? 'ลากหรือซูมเพื่อจัดตำแหน่งสัตว์เลี้ยง'
+      : 'Drag or zoom to frame your pet';
+  String get cropPhotoApply => isThai ? 'ใช้รูปนี้' : 'Use photo';
+  String get cropPhotoReset => isThai ? 'รีเซ็ต' : 'Reset';
+  String get cropPhotoZoom => isThai ? 'ซูม' : 'Zoom';
+  String get recropPhoto => isThai ? 'ครอบตัดใหม่' : 'Re-crop';
+
+  // Event forms & details (THB + Category/Subcategory)
+  String get eventSubcategoryLabel => isThai ? 'หมวดหมู่ย่อย' : 'Subcategory';
+  String get eventTitleLabel => isThai ? 'ชื่อกิจกรรม' : 'Title';
+  String get eventNoteLabel =>
+      isThai ? 'บันทึกเพิ่มเติม (ไม่บังคับ)' : 'Note (optional)';
+  String get eventDoseNoteLabel =>
+      isThai ? 'ขนาดยาและบันทึก (ไม่บังคับ)' : 'Dose & notes (optional)';
+  String get eventNoteHint => isThai ? 'เพิ่มรายละเอียด...' : 'Add details...';
+  String get amountThbLabel => isThai ? 'จำนวนเงิน (บาท)' : 'Amount (THB)';
+  String get costOptionalThbLabel =>
+      isThai ? 'ค่าใช้จ่าย (ไม่บังคับ, บาท)' : 'Cost (optional, THB)';
+  String get createFollowUpReminder =>
+      isThai ? 'สร้างการแจ้งเตือนครั้งถัดไป' : 'Create follow-up reminder';
+  String followUpMonthsLabel(int months) => switch (months) {
+    1 => isThai ? '1 เดือน' : '1 mo',
+    6 => isThai ? '6 เดือน' : '6 mos',
+    _ => isThai ? '1 ปี' : '1 yr',
+  };
+  String get saveEventButton => isThai ? 'บันทึกกิจกรรม' : 'Save event';
+  String get saveChangesButton => isThai ? 'บันทึกการแก้ไข' : 'Save changes';
+  String get eventDetailDate => isThai ? 'วันที่' : 'Date';
+  String get eventDetailWeight => isThai ? 'น้ำหนัก' : 'Weight';
+  String get eventDetailAmount => isThai ? 'จำนวนเงิน' : 'Amount';
+  String get eventDetailSubcategory => isThai ? 'หมวดหมู่ย่อย' : 'Subcategory';
+  String get eventDetailNote => isThai ? 'บันทึก' : 'Note';
+  String noMatchingTypesFor(String query) => isThai
+      ? 'ไม่พบหมวดหมู่ที่ตรงกับ "$query"'
+      : 'No matching types for "$query"';
+
+  // Weight dots & multi-pet activity / costs
+  String get weightDotsLabel => isThai ? 'จุด' : 'Dots';
+  String speciesGroupLabel(String species, int count) {
+    final norm = species.trim().toLowerCase();
+    if (isThai) {
+      return '${speciesName(norm)} ($count)';
+    }
+    final en = switch (norm) {
+      'dog' => 'Dogs',
+      'cat' => 'Cats',
+      'rabbit' => 'Rabbits',
+      'bird' => 'Birds',
+      _ => speciesName(species),
+    };
+    return '$en ($count)';
+  }
+
+  String get splitCostEqually => isThai ? 'หารเท่ากัน' : 'Split equally';
+  String get fullAmountEach => isThai ? 'เต็มจำนวนต่อตัว' : 'Full amount each';
+  String perPetCostPreview(String amount, int count) =>
+      isThai ? '$amount ต่อตัว ($count ตัว)' : '$amount per pet ($count pets)';
+
+  // Dynamic event / profile translations
+  String get skipped => isThai ? 'ข้ามแล้ว' : 'Skipped';
+  String get lifetime => isThai ? 'ทั้งหมด' : 'Lifetime';
+  String get latestWeight => isThai ? 'น้ำหนักล่าสุด' : 'Latest weight';
+  String get upcomingTasks => isThai ? 'งานที่กำลังจะถึง' : 'Upcoming tasks';
+  String get keyFacts => isThai ? 'ข้อมูลสำคัญ' : 'Key facts';
+  String get notSet => isThai ? 'ยังไม่ระบุ' : 'Not set';
+  String get nextReminders => isThai ? 'การแจ้งเตือนถัดไป' : 'NEXT REMINDERS';
+  String get vaccinesVisitsCare =>
+      isThai ? 'วัคซีน พบหมอ และการดูแล' : 'VACCINES, VISITS & CARE';
+  String get microchipLabel => isThai ? 'ไมโครชิป' : 'Microchip';
+  String get notesLabel => isThai ? 'บันทึก' : 'Notes';
+  String get petNotFound => isThai ? 'ไม่พบสัตว์เลี้ยง' : 'Pet not found';
+  String get goBack => isThai ? 'ย้อนกลับ' : 'Go back';
+  String get logVetVisit => isThai ? 'บันทึกพบสัตวแพทย์' : 'Log vet visit';
+  String get recordsEmptyMessage => isThai
+      ? 'เก็บทะเบียนสัตว์เลี้ยง ไมโครชิป และเอกสารคลินิกที่นี่'
+      : 'Store licenses, microchip renewals, and clinic notes here';
+  String get addRecord => isThai ? 'เพิ่มเอกสาร' : 'Add record';
+  String noHealthRecordsFor(String name) => isThai
+      ? 'ยังไม่มีประวัติสุขภาพของ $name'
+      : 'No health records for $name yet';
+  String noExpensesFor(String name) => isThai
+      ? 'ยังไม่มีค่าใช้จ่ายของ $name'
+      : 'No expenses logged for $name yet';
+  String sizeClassLabel(String? size) => switch (size?.trim().toLowerCase()) {
+    'small' => isThai ? 'เล็ก' : 'small',
+    'large' => isThai ? 'ใหญ่' : 'large',
+    null || '' || 'medium' => isThai ? 'กลาง' : 'medium',
+    _ => size!,
+  };
+  String ageDaysOld(int days) => isThai ? 'อายุ $days วัน' : '$days days old';
+  String ageMonthsOld(int months) =>
+      isThai ? 'อายุ $months เดือน' : '$months mos old';
+  String ageYearsOld(int years) =>
+      isThai ? 'อายุ $years ปี' : '$years ${years == 1 ? 'yr' : 'yrs'} old';
+
+  // Household name editing, 6-letter invites & 4-member sharing
+  String get editHomeName => isThai ? 'แก้ไขชื่อบ้าน' : 'Edit home name';
+  String get homeNameLabel => isThai ? 'ชื่อบ้าน' : 'Home name';
+  String get homeNameHint => isThai ? 'เช่น บ้านสุขใจ' : 'e.g. Cozy Paws Home';
+  String get enterHomeNameWarning =>
+      isThai ? 'กรุณากรอกชื่อบ้าน' : 'Please enter a home name';
+  String get homeNameSaved =>
+      isThai ? 'บันทึกชื่อบ้านแล้ว' : 'Home name updated';
+  String get homeInviteCode =>
+      isThai ? 'รหัสเชิญ 6 ตัวอักษร' : '6-letter invite code';
+  String get homeInviteCodeHint => isThai
+      ? 'แชร์รหัสนี้ให้สมาชิกใหม่ส่งคำขอเข้าร่วม (สูงสุด 4 คน)'
+      : 'Share this code so members can request to join (up to 4 members)';
+  String get copyCode => isThai ? 'คัดลอกรหัส' : 'Copy code';
+  String get codeCopied => isThai ? 'คัดลอกรหัสแล้ว' : 'Invite code copied';
+  String get regenerateCode => isThai ? 'สร้างรหัสใหม่' : 'New code';
+  String membersCount(int current, int max) =>
+      isThai ? 'สมาชิก ($current/$max)' : 'Members ($current/$max)';
+  String get homeFullBadge => isThai ? 'ครบ 4/4 คนแล้ว' : 'Home full (4/4)';
+  String get ownerRole => isThai ? 'เจ้าของบ้าน' : 'Owner';
+  String get memberRole => isThai ? 'สมาชิก' : 'Member';
+  String get removeMember => isThai ? 'นำออก' : 'Remove';
+  String get joinAHome =>
+      isThai ? 'ส่งคำขอเข้าร่วมบ้าน' : 'Send invitation by 6-letter code';
+  String get enterInviteCodeHint => isThai
+      ? 'กรอกรหัส 6 ตัวอักษร (เช่น ABCDEF)'
+      : 'Enter 6-letter code (e.g. ABCDEF)';
+  String get sendInvitationRequest =>
+      isThai ? 'ส่งคำขอเข้าร่วม' : 'Send request';
+  String get inviteRequestSent => isThai
+      ? 'ส่งคำขอเข้าร่วมบ้านแล้ว รอเจ้าของบ้านตอบรับ'
+      : 'Request sent! Waiting for the home owner to respond.';
+  String get sentRequests => isThai ? 'คำขอที่ส่งไป' : 'Sent requests';
+  String get pendingRequests =>
+      isThai ? 'คำขอเข้าร่วมที่รออนุมัติ' : 'Pending join requests';
+  String get noPendingRequests =>
+      isThai ? 'ยังไม่มีคำขอเข้าร่วมในขณะนี้' : 'No pending requests right now';
+  String get accept => isThai ? 'ยอมรับ' : 'Accept';
+  String get decline => isThai ? 'ปฏิเสธ' : 'Decline';
+  String get statusPending => isThai ? 'รอการตอบรับ' : 'Pending';
+  String get statusAccepted => isThai ? 'ตอบรับแล้ว' : 'Accepted';
+  String get statusDeclined => isThai ? 'ปฏิเสธแล้ว' : 'Declined';
+  String get manageHomeAndMembers => isThai
+      ? 'จัดการชื่อบ้าน คำเชิญ และสมาชิก'
+      : 'Manage home name, invites & members';
+
+  String householdInviteErrorMessage(HouseholdInviteError error) =>
+      switch (error) {
+        HouseholdInviteError.invalidCode =>
+          isThai
+              ? 'กรุณากรอกรหัสตัวอักษรภาษาอังกฤษ 6 ตัว'
+              : 'Please enter a valid 6-letter code (A–Z)',
+        HouseholdInviteError.codeNotFound =>
+          isThai
+              ? 'ไม่พบบ้านที่ใช้รหัสนี้'
+              : 'No home found with that 6-letter code',
+        HouseholdInviteError.alreadyMember =>
+          isThai
+              ? 'คุณเป็นสมาชิกของบ้านนี้อยู่แล้ว'
+              : 'You are already a member of this home',
+        HouseholdInviteError.alreadyRequested =>
+          isThai
+              ? 'คุณได้ส่งคำขอเข้าร่วมบ้านนี้ไปแล้ว'
+              : 'You already have a pending request for this home',
+        HouseholdInviteError.homeFull =>
+          isThai
+              ? 'บ้านนี้มีสมาชิกครบ 4 คนแล้ว'
+              : 'This home already has the maximum of 4 members',
+        HouseholdInviteError.userHomeLimitReached =>
+          isThai
+              ? 'คุณสามารถอยู่ได้สูงสุด 2 บ้าน'
+              : 'You can be in at most 2 homes',
+        HouseholdInviteError.notOwner =>
+          isThai
+              ? 'เฉพาะเจ้าของบ้านเท่านั้นที่จัดการคำขอได้'
+              : 'Only the home owner can perform this action',
+      };
+
+  String get selectDate => isThai ? 'เลือกวันที่' : 'Select date';
+
+  // In-app & OS home request notifications
+  String get homeNotificationsTitle =>
+      isThai ? 'การแจ้งเตือนบ้าน' : 'Home notifications';
+  String get markAllRead => isThai ? 'อ่านทั้งหมดแล้ว' : 'Mark all read';
+  String get noHomeNotifications =>
+      isThai ? 'ยังไม่มีการแจ้งเตือนบ้านในขณะนี้' : 'No home notifications yet';
+  String get notifJoinRequestTitle =>
+      isThai ? 'คำขอเข้าร่วมบ้านใหม่' : 'New home join request';
+  String notifJoinRequestBody(String requesterName, String homeName) => isThai
+      ? '$requesterName ขอเข้าร่วมบ้าน $homeName'
+      : '$requesterName requested to join $homeName';
+  String get notifJoinAcceptedTitle =>
+      isThai ? 'คำขอเข้าร่วมบ้านได้รับการยอมรับ' : 'Home request accepted';
+  String notifJoinAcceptedBody(String homeName) =>
+      isThai ? 'คุณได้เข้าร่วมบ้าน $homeName แล้ว' : 'You joined $homeName';
+
+  // Multi-home switching (max 2), leave & delete home
+  String get leaveHome => isThai ? 'ออกจากบ้าน' : 'Leave home';
+  String get leaveHomeConfirmTitle =>
+      isThai ? 'ออกจากบ้านนี้?' : 'Leave this home?';
+  String leaveHomeConfirmBody(String homeName) => isThai
+      ? 'คุณจะออกจากบ้าน $homeName และต้องส่งคำขอใหม่หากต้องการกลับเข้าร่วม'
+      : 'You will leave $homeName and need a new invite if you want to rejoin.';
+  String get deleteHome => isThai ? 'ลบบ้าน' : 'Delete home';
+  String get deleteHomeConfirmTitle =>
+      isThai ? 'ลบบ้านนี้?' : 'Delete this home?';
+  String deleteHomeConfirmBody(String homeName) => isThai
+      ? 'บ้าน $homeName และข้อมูลสัตว์เลี้ยงทั้งหมดในบ้านนี้จะถูกลบถาวร'
+      : 'This removes $homeName and all pets and records inside it permanently.';
+  String get switchHomeHint =>
+      isThai ? 'แตะเพื่อสลับบ้าน' : 'Tap a home to switch';
+  String get homesLimitNote =>
+      isThai ? 'อยู่ได้สูงสุด 2 บ้าน' : 'Up to 2 homes per account';
+
+  // Confirm member removal, email-verified delete home, settings notifications & subscription
+  String get removeMemberConfirmTitle =>
+      isThai ? 'นำสมาชิกออกจากบ้าน?' : 'Remove member?';
+  String removeMemberConfirmBody(String memberName) => isThai
+      ? 'คุณต้องการนำ $memberName ออกจากบ้านนี้ใช่หรือไม่?'
+      : 'Remove $memberName from this home?';
+  String typeEmailToConfirmDelete() => isThai
+      ? 'พิมพ์อีเมลเพื่อยืนยันการลบบ้าน'
+      : 'Type your email to confirm deletion';
+  String get allowNotifications => isThai ? 'อนุญาต' : 'Allow';
+  String get disallowNotifications => isThai ? 'ไม่อนุญาต' : 'Do not allow';
+  String get notificationsDisabledNote =>
+      isThai ? 'ปิดการแจ้งเตือนแล้ว' : 'Notifications disabled';
+  String get subscriptionModalSubtitle => isThai
+      ? 'ปลดล็อกฟีเจอร์เพิ่มเติมสำหรับการดูแลสัตว์เลี้ยงและครอบครัว'
+      : 'Unlock extra capacity for pet memories and shared homes.';
+  String get proFeatureMultiPhotoTitle =>
+      isThai ? 'เพิ่มรูปภาพได้มากกว่า 1 รูป' : 'More than 1 photo per activity';
+  String get proFeatureMultiPhotoDesc => isThai
+      ? 'แนบรูปภาพได้หลายรูปในแต่ละกิจกรรมและบันทึกความทรงจำ'
+      : 'Attach multiple photos to every timeline event and milestone.';
+  String get proFeatureMultiHomeTitle =>
+      isThai ? 'เข้าร่วมได้มากกว่า 2 บ้าน' : 'Be in 2+ homes';
+  String get proFeatureMultiHomeDesc => isThai
+      ? 'สลับดูแลสัตว์เลี้ยงระหว่างบ้านได้ไม่จำกัดเกิน 2 บ้าน'
+      : 'Join and switch between more than 2 shared homes seamlessly.';
+  String get subscriptionComingSoon => isThai
+      ? 'แผนสมาชิกพรีเมียมจะเปิดให้บริการเร็วๆ นี้'
+      : 'Pro plans are coming soon.';
+  String get proBadge => 'PRO';
+  String get proHomeSharingBannerTitle =>
+      isThai ? 'ปลดล็อกการแชร์บ้านด้วย Pro' : 'Unlock home sharing with Pro';
+  String get proHomeSharingBannerDesc => isThai
+      ? 'สมัครสมาชิกเพื่อส่งคำขอเข้าร่วมบ้านและจัดการคำขอที่รออนุมัติ'
+      : 'Subscribe to send home invitations and manage pending join requests.';
+  String get viewSubscriptionFeatures =>
+      isThai ? 'ดูฟีเจอร์พรีเมียม' : 'View Pro features';
 }

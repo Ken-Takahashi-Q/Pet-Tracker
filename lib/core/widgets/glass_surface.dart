@@ -2,7 +2,8 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Real-time Gaussian frosted glass surface used across cards, chips, headers,
+/// Real-time Gaussian frosted glass surface (one live BackdropFilter per card,
+/// so blur follows scrolling/paging instead of a shared cached backdrop) used across cards, chips, headers,
 /// and sheets with lightweight translucent tinting and subtle border framing.
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
@@ -31,18 +32,21 @@ class GlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final effectiveBorderColor = borderColor ??
+    final effectiveBorderColor =
+        borderColor ??
         (isDark
             ? Colors.white.withValues(alpha: 0.16)
             : Colors.white.withValues(alpha: 0.68));
     final borderWidth = borderColor != null ? 1.5 : 1.0;
 
-    final frostedFill = color ??
+    final frostedFill =
+        color ??
         (isDark
             ? const Color(0xFF1F1D1A)
-                .withValues(alpha: (fillAlpha * 1.1).clamp(0.32, 0.62))
-            : Colors.white
-                .withValues(alpha: (fillAlpha * 0.72).clamp(0.24, 0.56)));
+                  .withValues(alpha: (fillAlpha * 1.1).clamp(0.32, 0.62))
+            : Colors.white.withValues(
+                alpha: (fillAlpha * 0.72).clamp(0.24, 0.56),
+              ));
 
     final innerSurface = Container(
       decoration: BoxDecoration(
@@ -58,22 +62,22 @@ class GlassSurface extends StatelessWidget {
       ),
     );
 
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(borderRadius),
-        boxShadow: [
-          BoxShadow(
-            color:
-                const Color(0xFF463C32).withValues(alpha: isDark ? 0.28 : 0.08),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
+    final radius = BorderRadius.circular(borderRadius);
+
+    return CustomPaint(
+      // Shadow is painted OUTSIDE the card only. A normal BoxShadow also paints
+      // under the translucent fill, and the backdrop blur then smears it into
+      // the card, turning the glass grey with dark edges.
+      painter: _OuterShadowPainter(
+        radius: radius,
+        color: const Color(0xFF463C32).withValues(alpha: isDark ? 0.28 : 0.08),
+        blur: 18,
+        offset: const Offset(0, 6),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: radius,
         child: enableBlur
-            ? BackdropFilter.grouped(
+            ? BackdropFilter(
                 filter: ImageFilter.blur(
                   sigmaX: blurSigma,
                   sigmaY: blurSigma,
@@ -85,4 +89,50 @@ class GlassSurface extends StatelessWidget {
       ),
     );
   }
+}
+
+class _OuterShadowPainter extends CustomPainter {
+  const _OuterShadowPainter({
+    required this.radius,
+    required this.color,
+    required this.blur,
+    required this.offset,
+  });
+
+  final BorderRadius radius;
+  final Color color;
+  final double blur;
+  final Offset offset;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = radius.toRRect(Offset.zero & size);
+    final outside = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(
+        Rect.fromLTWH(
+          -blur * 4,
+          -blur * 4,
+          size.width + blur * 8,
+          size.height + blur * 8,
+        ),
+      )
+      ..addRRect(rrect);
+    canvas.save();
+    canvas.clipPath(outside);
+    canvas.drawRRect(
+      rrect.shift(offset),
+      Paint()
+        ..color = color
+        ..maskFilter = MaskFilter.blur(BlurStyle.normal, blur / 2),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_OuterShadowPainter old) =>
+      old.radius != radius ||
+      old.color != color ||
+      old.blur != blur ||
+      old.offset != offset;
 }

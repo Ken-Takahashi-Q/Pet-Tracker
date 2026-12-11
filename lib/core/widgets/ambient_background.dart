@@ -5,10 +5,7 @@ import '../theme/app_theme.dart';
 /// Warm 160-degree gradient backdrop with soft sage and peach ambient blobs
 /// in both light and dark modes so Liquid Glass surfaces always have depth.
 class AmbientBackground extends StatelessWidget {
-  const AmbientBackground({
-    super.key,
-    required this.child,
-  });
+  const AmbientBackground({super.key, required this.child});
 
   final Widget child;
 
@@ -53,12 +50,14 @@ class AmbientBackground extends StatelessWidget {
                       height: 220,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: AppColors.blobSage
-                            .withValues(alpha: isDark ? 0.16 : 0.45),
+                        color: AppColors.blobSage.withValues(
+                          alpha: isDark ? 0.16 : 0.45,
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.blobSage
-                                .withValues(alpha: isDark ? 0.16 : 0.45),
+                            color: AppColors.blobSage.withValues(
+                              alpha: isDark ? 0.16 : 0.45,
+                            ),
                             blurRadius: 60,
                             spreadRadius: 20,
                           ),
@@ -76,12 +75,14 @@ class AmbientBackground extends StatelessWidget {
                       height: 260,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: AppColors.blobPeach
-                            .withValues(alpha: isDark ? 0.14 : 0.30),
+                        color: AppColors.blobPeach.withValues(
+                          alpha: isDark ? 0.14 : 0.30,
+                        ),
                         boxShadow: [
                           BoxShadow(
-                            color: AppColors.blobPeach
-                                .withValues(alpha: isDark ? 0.14 : 0.30),
+                            color: AppColors.blobPeach.withValues(
+                              alpha: isDark ? 0.14 : 0.30,
+                            ),
                             blurRadius: 72,
                             spreadRadius: 24,
                           ),
@@ -94,9 +95,7 @@ class AmbientBackground extends StatelessWidget {
             ),
           ),
         ),
-        Positioned.fill(
-          child: BackdropGroup(child: child),
-        ),
+        Positioned.fill(child: child),
       ],
     );
   }

@@ -15,6 +15,9 @@ import '../../core/widgets/weight_insights_card.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
+import '../../domain/breeds.dart';
+import '../../domain/currency.dart';
+import '../../domain/event_display.dart';
 import '../../domain/weight_insights.dart';
 import '../events/add_event_form_sheet.dart';
 import 'edit_pet_sheet.dart';
@@ -23,10 +26,7 @@ enum _ProfileTab { overview, health, records, costs }
 
 /// Screen 9: Pet Profile with Overview, Health, Records, and Costs tabs.
 class PetProfileScreen extends ConsumerStatefulWidget {
-  const PetProfileScreen({
-    super.key,
-    required this.petId,
-  });
+  const PetProfileScreen({super.key, required this.petId});
 
   final String petId;
 
@@ -56,12 +56,13 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
     final petAsync = ref.watch(petByIdStreamProvider(widget.petId));
     final events =
         ref.watch(timelineStreamProvider(widget.petId)).valueOrNull ??
-            const <Event>[];
+        const <Event>[];
     final allReminders =
         ref.watch(upcomingRemindersStreamProvider).valueOrNull ??
-            const <Reminder>[];
-    final petReminders =
-        allReminders.where((r) => r.petId == widget.petId).toList();
+        const <Reminder>[];
+    final petReminders = allReminders
+        .where((r) => r.petId == widget.petId)
+        .toList();
 
     return Scaffold(
       body: AmbientBackground(
@@ -73,8 +74,8 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
               if (pet == null) {
                 return EmptyState(
                   icon: Icons.pets_outlined,
-                  message: 'Pet not found',
-                  actionLabel: 'Go back',
+                  message: s.petNotFound,
+                  actionLabel: s.goBack,
                   onAction: () {
                     if (context.canPop()) context.pop();
                   },
@@ -155,7 +156,7 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          _heroSubtitle(pet),
+                          _heroSubtitle(pet, s),
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: subtextColor,
                             fontWeight: FontWeight.w700,
@@ -169,8 +170,7 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
                     options: _ProfileTab.values,
                     selected: _tab,
                     labelBuilder: (t) => switch (t) {
-                      _ProfileTab.overview =>
-                        s.isThai ? 'ภาพรวม' : 'Overview',
+                      _ProfileTab.overview => s.isThai ? 'ภาพรวม' : 'Overview',
                       _ProfileTab.health => s.isThai ? 'สุขภาพ' : 'Health',
                       _ProfileTab.records => s.isThai ? 'เอกสาร' : 'Records',
                       _ProfileTab.costs => s.navCosts,
@@ -180,24 +180,21 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
                   const SizedBox(height: 16),
                   switch (_tab) {
                     _ProfileTab.overview => _OverviewTab(
-                        pet: pet,
-                        events: events,
-                        reminders: petReminders,
-                        weightUnit: weightUnit,
-                      ),
+                      pet: pet,
+                      events: events,
+                      reminders: petReminders,
+                      weightUnit: weightUnit,
+                    ),
                     _ProfileTab.health => _HealthTab(
-                        pet: pet,
-                        events: events,
-                        weightUnit: weightUnit,
-                      ),
+                      pet: pet,
+                      events: events,
+                      weightUnit: weightUnit,
+                    ),
                     _ProfileTab.records => _RecordsTab(
-                        pet: pet,
-                        events: events,
-                      ),
-                    _ProfileTab.costs => _CostsTab(
-                        pet: pet,
-                        events: events,
-                      ),
+                      pet: pet,
+                      events: events,
+                    ),
+                    _ProfileTab.costs => _CostsTab(pet: pet, events: events),
                   },
                 ],
               );
@@ -208,27 +205,27 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
     );
   }
 
-  String _heroSubtitle(Pet pet) {
-    final sp = pet.species.isEmpty
-        ? 'Pet'
-        : '${pet.species[0].toUpperCase()}${pet.species.substring(1)}';
+  String _heroSubtitle(Pet pet, AppStrings s) {
+    final sp = pet.species.trim().isEmpty
+        ? (s.isThai ? 'สัตว์เลี้ยง' : 'Pet')
+        : s.speciesName(pet.species);
     final parts = <String>[sp];
     if (pet.breed != null && pet.breed!.isNotEmpty) {
-      parts.add(pet.breed!);
+      parts.add(breedDisplayName(pet.breed!, isThai: s.isThai));
     }
     if (pet.birthDate != null) {
-      parts.add(_ageLabel(pet.birthDate!));
+      parts.add(_ageLabel(pet.birthDate!, s));
     }
     return parts.join(' • ');
   }
 
-  String _ageLabel(DateTime birthDate) {
+  String _ageLabel(DateTime birthDate, AppStrings s) {
     final days = DateTime.now().difference(birthDate).inDays;
-    if (days < 30) return '${days.clamp(0, 30)} days old';
+    if (days < 30) return s.ageDaysOld(days.clamp(0, 30));
     final months = days ~/ 30;
-    if (months < 12) return '$months mos old';
+    if (months < 12) return s.ageMonthsOld(months);
     final years = months ~/ 12;
-    return '$years ${years == 1 ? 'yr' : 'yrs'} old';
+    return s.ageYearsOld(years);
   }
 }
 
@@ -248,10 +245,12 @@ class _OverviewTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
-    final latestWeight =
-        events.where((e) => e.type == EventType.weight && e.value != null).firstOrNull;
+    final latestWeight = events
+        .where((e) => e.type == EventType.weight && e.value != null)
+        .firstOrNull;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -266,7 +265,7 @@ class _OverviewTab extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Latest weight',
+                      s.latestWeight,
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: subtextColor,
                         fontWeight: FontWeight.w700,
@@ -290,7 +289,7 @@ class _OverviewTab extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Upcoming tasks',
+                      s.upcomingTasks,
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: subtextColor,
                         fontWeight: FontWeight.w700,
@@ -318,24 +317,29 @@ class _OverviewTab extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Key facts',
+                s.keyFacts,
                 style: AppTheme.headingStyle(fontSize: 18, color: onSurface),
               ),
               const SizedBox(height: 10),
-              _FactRow('Breed', pet.breed ?? 'Not set'),
-              _FactRow('Birthday', _formatDate(pet.birthDate)),
-              _FactRow('Adoption', _formatDate(pet.adoptionDate)),
-              _FactRow('Size', pet.sizeClass ?? 'medium'),
-              _FactRow('Microchip', pet.microchip ?? 'Not set'),
+              _FactRow(
+                s.breedLabel,
+                pet.breed != null && pet.breed!.isNotEmpty
+                    ? breedDisplayName(pet.breed!, isThai: s.isThai)
+                    : s.notSet,
+              ),
+              _FactRow(s.birthdayLabel, _formatDate(pet.birthDate, s)),
+              _FactRow(s.adoptionDateLabel, _formatDate(pet.adoptionDate, s)),
+              _FactRow(s.sizeLabelTitle, s.sizeClassLabel(pet.sizeClass)),
+              _FactRow(s.microchipLabel, pet.microchip ?? s.notSet),
               if (pet.notes != null && pet.notes!.isNotEmpty)
-                _FactRow('Notes', pet.notes!),
+                _FactRow(s.notesLabel, pet.notes!),
             ],
           ),
         ),
         if (reminders.isNotEmpty) ...[
           const SizedBox(height: 14),
           Text(
-            'NEXT REMINDERS',
+            s.nextReminders,
             style: theme.textTheme.labelMedium?.copyWith(
               color: subtextColor,
               fontWeight: FontWeight.w800,
@@ -348,8 +352,10 @@ class _OverviewTab extends ConsumerWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: GlassSurface(
                 borderRadius: 20,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 child: Row(
                   children: [
                     PressableScale(
@@ -363,7 +369,10 @@ class _OverviewTab extends ConsumerWidget {
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           color: Colors.white,
-                          border: Border.all(color: AppColors.peach, width: 2.5),
+                          border: Border.all(
+                            color: AppColors.peach,
+                            width: 2.5,
+                          ),
                         ),
                         child: const Icon(
                           Icons.check,
@@ -375,7 +384,7 @@ class _OverviewTab extends ConsumerWidget {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        r.title,
+                        localizedReminderTitle(r, s),
                         style: theme.textTheme.bodyMedium?.copyWith(
                           fontWeight: FontWeight.w800,
                           color: onSurface,
@@ -393,29 +402,12 @@ class _OverviewTab extends ConsumerWidget {
               ),
             ),
         ],
-        if (events.isNotEmpty) ...[
-          const SizedBox(height: 14),
-          Text(
-            'RECENT TIMELINE',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: subtextColor,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-            ),
-          ),
-          const SizedBox(height: 8),
-          for (final e in events.take(3))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _MiniEventCard(event: e, weightUnit: weightUnit),
-            ),
-        ],
       ],
     );
   }
 }
 
-class _HealthTab extends StatelessWidget {
+class _HealthTab extends ConsumerWidget {
   const _HealthTab({
     required this.pet,
     required this.events,
@@ -427,20 +419,23 @@ class _HealthTab extends StatelessWidget {
   final String weightUnit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
     final subtextColor = theme.colorScheme.onSurfaceVariant;
 
     final weights = events
         .where((e) => e.type == EventType.weight && e.value != null)
         .toList();
     final healthEvents = events
-        .where((e) =>
-            e.type == EventType.vaccine ||
-            e.type == EventType.vetVisit ||
-            e.type == EventType.medication ||
-            e.type == EventType.symptom ||
-            e.type == EventType.grooming)
+        .where(
+          (e) =>
+              e.type == EventType.vaccine ||
+              e.type == EventType.vetVisit ||
+              e.type == EventType.medication ||
+              e.type == EventType.symptom ||
+              e.type == EventType.grooming,
+        )
         .toList();
 
     return Column(
@@ -466,8 +461,8 @@ class _HealthTab extends StatelessWidget {
         if (healthEvents.isEmpty && weights.isEmpty)
           EmptyState(
             icon: Icons.favorite_outline,
-            message: 'No health records for ${pet.name} yet',
-            actionLabel: 'Log vet visit',
+            message: s.noHealthRecordsFor(pet.name),
+            actionLabel: s.logVetVisit,
             onAction: () => showAddEventFormSheet(
               context,
               type: EventType.vetVisit,
@@ -476,7 +471,7 @@ class _HealthTab extends StatelessWidget {
           )
         else ...[
           Text(
-            'VACCINES, VISITS & CARE',
+            s.vaccinesVisitsCare,
             style: theme.textTheme.labelMedium?.copyWith(
               color: subtextColor,
               fontWeight: FontWeight.w800,
@@ -495,29 +490,26 @@ class _HealthTab extends StatelessWidget {
   }
 }
 
-class _RecordsTab extends StatelessWidget {
-  const _RecordsTab({
-    required this.pet,
-    required this.events,
-  });
+class _RecordsTab extends ConsumerWidget {
+  const _RecordsTab({required this.pet, required this.events});
 
   final Pet pet;
   final List<Event> events;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
     final records = events
         .where(
-          (e) =>
-              e.type == EventType.document || e.type == EventType.renewal,
+          (e) => e.type == EventType.document || e.type == EventType.renewal,
         )
         .toList();
 
     if (records.isEmpty) {
       return EmptyState(
         icon: Icons.folder_open_outlined,
-        message: 'Store licenses, microchip renewals, and clinic notes here',
-        actionLabel: 'Add record',
+        message: s.recordsEmptyMessage,
+        actionLabel: s.addRecord,
         onAction: () => showAddEventFormSheet(
           context,
           type: EventType.document,
@@ -538,18 +530,16 @@ class _RecordsTab extends StatelessWidget {
   }
 }
 
-class _CostsTab extends StatelessWidget {
-  const _CostsTab({
-    required this.pet,
-    required this.events,
-  });
+class _CostsTab extends ConsumerWidget {
+  const _CostsTab({required this.pet, required this.events});
 
   final Pet pet;
   final List<Event> events;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final expenses = events
@@ -562,8 +552,7 @@ class _CostsTab extends StatelessWidget {
               e.occurredAt.year == now.year && e.occurredAt.month == now.month,
         )
         .fold<int>(0, (sum, e) => sum + e.amountMinor!);
-    final totalMinor =
-        expenses.fold<int>(0, (sum, e) => sum + e.amountMinor!);
+    final totalMinor = expenses.fold<int>(0, (sum, e) => sum + e.amountMinor!);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -578,15 +567,18 @@ class _CostsTab extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'This month',
+                    s.thisMonth,
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: subtextColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   Text(
-                    '\$${(monthMinor / 100.0).toStringAsFixed(2)}',
-                    style: AppTheme.headingStyle(fontSize: 26, color: onSurface),
+                    formatThb(monthMinor),
+                    style: AppTheme.headingStyle(
+                      fontSize: 26,
+                      color: onSurface,
+                    ),
                   ),
                 ],
               ),
@@ -594,14 +586,14 @@ class _CostsTab extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    'Lifetime',
+                    s.lifetime,
                     style: theme.textTheme.labelMedium?.copyWith(
                       color: subtextColor,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   Text(
-                    '\$${(totalMinor / 100.0).toStringAsFixed(2)}',
+                    formatThb(totalMinor),
                     style: AppTheme.headingStyle(
                       fontSize: 20,
                       color: subtextColor,
@@ -616,8 +608,8 @@ class _CostsTab extends StatelessWidget {
         if (expenses.isEmpty)
           EmptyState(
             icon: Icons.receipt_long_outlined,
-            message: 'No expenses logged for ${pet.name} yet',
-            actionLabel: 'Log expense',
+            message: s.noExpensesFor(pet.name),
+            actionLabel: s.logExpense,
             onAction: () => showAddEventFormSheet(
               context,
               type: EventType.expense,
@@ -674,18 +666,16 @@ class _FactRow extends StatelessWidget {
   }
 }
 
-class _MiniEventCard extends StatelessWidget {
-  const _MiniEventCard({
-    required this.event,
-    this.weightUnit = 'kg',
-  });
+class _MiniEventCard extends ConsumerWidget {
+  const _MiniEventCard({required this.event, this.weightUnit = 'kg'});
 
   final Event event;
   final String weightUnit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
     return GlassSurface(
       borderRadius: 18,
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -696,14 +686,14 @@ class _MiniEventCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  event.title,
+                  localizedEventTitle(event, s, weightUnit: weightUnit),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                     color: theme.colorScheme.onSurface,
                   ),
                 ),
                 Text(
-                  '${event.type.label} • ${_shortDate(event.occurredAt)}',
+                  '${s.eventTypeLabel(event.type)} • ${_shortDate(event.occurredAt)}',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -713,7 +703,7 @@ class _MiniEventCard extends StatelessWidget {
           ),
           if (event.amountMinor != null && event.amountMinor! > 0)
             Text(
-              '\$${(event.amountMinor! / 100.0).toStringAsFixed(2)}',
+              formatThb(event.amountMinor!),
               style: theme.textTheme.titleSmall?.copyWith(
                 fontWeight: FontWeight.w800,
                 color: theme.colorScheme.onSurface,
@@ -733,8 +723,8 @@ class _MiniEventCard extends StatelessWidget {
   }
 }
 
-String _formatDate(DateTime? date) {
-  if (date == null) return 'Not set';
+String _formatDate(DateTime? date, AppStrings s) {
+  if (date == null) return s.notSet;
   return '${_shortDate(date)} ${date.year}';
 }
 

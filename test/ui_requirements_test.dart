@@ -11,11 +11,14 @@ import 'package:pet_tracker/core/theme/app_theme.dart';
 import 'package:pet_tracker/core/theme/theme_provider.dart';
 import 'package:pet_tracker/core/widgets/google_logo.dart';
 import 'package:pet_tracker/core/widgets/liquid_glass_nav_bar.dart';
+import 'package:pet_tracker/core/widgets/pet_avatar_art.dart';
+import 'package:pet_tracker/core/widgets/pet_filter_bar.dart';
 import 'package:pet_tracker/core/widgets/weight_insights_card.dart';
 import 'package:pet_tracker/data/local/app_database.dart';
 import 'package:pet_tracker/data/local/database_providers.dart';
 import 'package:pet_tracker/data/local/tables.dart';
 import 'package:pet_tracker/features/auth/auth_screen.dart';
+import 'package:pet_tracker/features/costs/costs_screen.dart';
 import 'package:pet_tracker/features/events/add_event_form_sheet.dart';
 import 'package:pet_tracker/features/events/add_event_sheet.dart';
 import 'package:pet_tracker/features/pets/create_pet_screen.dart';
@@ -220,13 +223,19 @@ void main() {
     );
     await tester.tap(breedField);
     await tester.pumpAndSettle();
-    expect(find.text('Golden Retriever'), findsOneWidget);
-    expect(find.text('Poodle'), findsOneWidget);
+    // Default dropdown opens without popping up keyboard and is sorted A-Z.
+    expect(tester.widget<TextField>(breedField).readOnly, isTrue);
+    expect(find.text('Akita'), findsOneWidget);
+
+    // Tapping search enables keyboard input and filtering.
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(breedField).readOnly, isFalse);
 
     await tester.enterText(breedField, 'Gold');
     await tester.pumpAndSettle();
     expect(find.text('Golden Retriever'), findsOneWidget);
-    expect(find.text('Poodle'), findsNothing);
+    expect(find.text('Akita'), findsNothing);
 
     await tester.ensureVisible(find.text('Golden Retriever'));
     await tester.pumpAndSettle();
@@ -1315,6 +1324,102 @@ void main() {
     expect(find.byType(WeightInsightsCard), findsOneWidget);
     expect(find.text('Healthy range: 3.5–5.5 kg'), findsOneWidget);
     expect(find.text('4.2 kg'), findsWidgets);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('PetFilterBar, TimelineScreen, and CostsScreen pass pet photoRef to PetAvatarArt',
+      (tester) async {
+    const customPhoto = '/tmp/mochi_avatar.jpg';
+    await tester.runAsync(() async {
+      final hId = await db.ensureLocalHousehold();
+      final petId = await db.addPet(
+        householdId: hId,
+        name: 'Mochi',
+        species: 'dog',
+        photoRef: customPhoto,
+      );
+      await db.addEvent(
+        householdId: hId,
+        petId: petId,
+        type: EventType.vetVisit,
+        title: 'Annual Exam',
+        amountMinor: 5000,
+        currency: 'USD',
+      );
+      await db.addEvent(
+        householdId: hId,
+        petId: petId,
+        type: EventType.expense,
+        title: 'Kibble Bag',
+        amountMinor: 2500,
+        currency: 'USD',
+      );
+    });
+
+    final pets = await tester.runAsync(() async {
+      final hId = await db.ensureLocalHousehold();
+      return db.watchPets(hId).first;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: PetFilterBar(
+            pets: pets!,
+            selectedPetId: null,
+            onSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final filterAvatar = tester.widget<PetAvatarArt>(find.byType(PetAvatarArt));
+    expect(filterAvatar.photoRef, customPhoto);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: TimelineScreen(selectedPetId: null, onAddEvent: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+
+    final timelineAvatars = tester
+        .widgetList<PetAvatarArt>(find.byType(PetAvatarArt))
+        .toList();
+    expect(timelineAvatars, isNotEmpty);
+    expect(timelineAvatars.every((a) => a.photoRef == customPhoto), isTrue);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: CostsScreen(selectedPetId: null, onAddExpense: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pumpAndSettle();
+
+    final costAvatars = tester
+        .widgetList<PetAvatarArt>(find.byType(PetAvatarArt))
+        .toList();
+    expect(costAvatars, isNotEmpty);
+    expect(costAvatars.every((a) => a.photoRef == customPhoto), isTrue);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -34,10 +35,35 @@ class AppDatabase extends _$AppDatabase {
   /// Active signed-in user ID stamped onto newly created local records.
   String? currentUserId;
 
-  /// A local household is created silently on first launch.
-  Future<String> ensureLocalHousehold() async {
-    final existing = await (select(households)
-          ..where((h) => h.deletedAt.isNull())
+  final StreamController<void> _localChangesController =
+      StreamController<void>.broadcast();
+
+  /// Emits whenever a local mutation occurs that should be pushed to remote sync.
+  Stream<void> get localChanges => _localChangesController.stream;
+
+  void _notifyLocalChange() {
+    if (!_localChangesController.isClosed) {
+      _localChangesController.add(null);
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    await _localChangesController.close();
+    return super.close();
+  }
+
+  /// Ensures an active local household exists for [ownerUserId] (or [currentUserId]).
+  Future<String> ensureLocalHousehold({String? ownerUserId}) async {
+    final effectiveOwner = ownerUserId ?? currentUserId;
+    final query = select(households)..where((h) => h.deletedAt.isNull());
+    if (effectiveOwner != null && effectiveOwner.isNotEmpty) {
+      query.where((h) => h.createdBy.equals(effectiveOwner));
+    } else {
+      query.where((h) => h.createdBy.isNull());
+    }
+    final existing = await (query
+          ..orderBy([(h) => OrderingTerm.asc(h.createdAt)])
           ..limit(1))
         .getSingleOrNull();
     if (existing != null) return existing.id;
@@ -48,11 +74,12 @@ class AppDatabase extends _$AppDatabase {
       HouseholdsCompanion.insert(
         id: id,
         name: 'My household',
-        createdBy: Value(currentUserId),
+        createdBy: Value(effectiveOwner),
         createdAt: now,
         updatedAt: now,
       ),
     );
+    _notifyLocalChange();
     return id;
   }
 
@@ -62,8 +89,8 @@ class AppDatabase extends _$AppDatabase {
     String userId, {
     String? previousUserId,
     bool claimLocalEmailRecords = false,
-  }) {
-    return transaction(() async {
+  }) async {
+    await transaction(() async {
       final now = DateTime.now();
 
       Expression<bool> matches(GeneratedColumn<String> col) {
@@ -113,6 +140,7 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
     });
+    _notifyLocalChange();
   }
 
   Future<String> addPet({
@@ -145,6 +173,7 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: now,
       ),
     );
+    _notifyLocalChange();
     return id;
   }
 
@@ -218,6 +247,7 @@ class AppDatabase extends _$AppDatabase {
     }
 
     await batch((b) => b.insertAll(reminders, starters));
+    _notifyLocalChange();
   }
 
   Future<String> addEvent({
@@ -256,6 +286,7 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: now,
       ),
     );
+    _notifyLocalChange();
     return id;
   }
 
@@ -282,7 +313,7 @@ class AppDatabase extends _$AppDatabase {
           ..where(
             (p) => p.householdId.equals(householdId) & p.deletedAt.isNull(),
           )
-          ..orderBy([(p) => OrderingTerm.asc(p.name)]))
+          ..orderBy([(p) => OrderingTerm.asc(p.createdAt)]))
         .watch();
   }
 
@@ -307,8 +338,8 @@ class AppDatabase extends _$AppDatabase {
     String? notes,
     String? photoRef,
     bool updatePhoto = false,
-  }) {
-    return (update(pets)..where((p) => p.id.equals(id))).write(
+  }) async {
+    await (update(pets)..where((p) => p.id.equals(id))).write(
       PetsCompanion(
         name: Value(name),
         species: Value(species),
@@ -322,11 +353,12 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: Value(DateTime.now()),
       ),
     );
+    _notifyLocalChange();
   }
 
   /// Soft-deletes a pet and pauses its active reminders atomically.
-  Future<void> softDeletePet(String petId) {
-    return transaction(() async {
+  Future<void> softDeletePet(String petId) async {
+    await transaction(() async {
       final now = DateTime.now();
       await (update(pets)..where((p) => p.id.equals(petId))).write(
         PetsCompanion(
@@ -345,6 +377,7 @@ class AppDatabase extends _$AppDatabase {
         ),
       );
     });
+    _notifyLocalChange();
   }
 
   /// Updates an existing timeline event.
@@ -360,8 +393,8 @@ class AppDatabase extends _$AppDatabase {
     String? currency,
     String? mediaRef,
     bool updateMedia = false,
-  }) {
-    return (update(events)..where((e) => e.id.equals(id))).write(
+  }) async {
+    await (update(events)..where((e) => e.id.equals(id))).write(
       EventsCompanion(
         petId: Value(petId),
         title: Value(title),
@@ -375,6 +408,7 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: Value(DateTime.now()),
       ),
     );
+    _notifyLocalChange();
   }
 
   /// Non-deleted events logged from the start of today onward, newest first.
@@ -421,8 +455,8 @@ class AppDatabase extends _$AppDatabase {
 
   /// Completes a reminder atomically: logs an event stamped now and advances
   /// [nextDue] (or marks one-off reminders as done). Returns the created event ID.
-  Future<String> completeReminder(Reminder reminder) {
-    return transaction(() async {
+  Future<String> completeReminder(Reminder reminder) async {
+    final eventId = await transaction(() async {
       final now = DateTime.now();
       final eventId = await addEvent(
         householdId: reminder.householdId,
@@ -460,24 +494,28 @@ class AppDatabase extends _$AppDatabase {
 
       return eventId;
     });
+    _notifyLocalChange();
+    return eventId;
   }
 
   /// Soft delete so deletions can sync later.
-  Future<void> softDeleteEvent(String eventId) {
+  Future<void> softDeleteEvent(String eventId) async {
     final now = DateTime.now();
-    return (update(events)..where((e) => e.id.equals(eventId)))
+    await (update(events)..where((e) => e.id.equals(eventId)))
         .write(EventsCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+    _notifyLocalChange();
   }
 
   /// Restores a soft-deleted event (used by Undo snackbars).
-  Future<void> restoreEvent(String eventId) {
+  Future<void> restoreEvent(String eventId) async {
     final now = DateTime.now();
-    return (update(events)..where((e) => e.id.equals(eventId))).write(
+    await (update(events)..where((e) => e.id.equals(eventId))).write(
       EventsCompanion(
         deletedAt: const Value(null),
         updatedAt: Value(now),
       ),
     );
+    _notifyLocalChange();
   }
 
   /// Inserts an active reminder and returns its UUID.
@@ -513,17 +551,19 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: now,
       ),
     );
+    _notifyLocalChange();
     return id;
   }
 
   /// Snoozes a reminder to [newDue].
-  Future<void> snoozeReminder(String reminderId, DateTime newDue) {
-    return (update(reminders)..where((r) => r.id.equals(reminderId))).write(
+  Future<void> snoozeReminder(String reminderId, DateTime newDue) async {
+    await (update(reminders)..where((r) => r.id.equals(reminderId))).write(
       RemindersCompanion(
         nextDue: Value(newDue),
         updatedAt: Value(DateTime.now()),
       ),
     );
+    _notifyLocalChange();
   }
 
   /// Updates an existing reminder's pet, title, type, schedule, and repeat cadence.
@@ -536,8 +576,8 @@ class AppDatabase extends _$AppDatabase {
     required DateTime nextDue,
     int? repeatEvery,
     String? repeatUnit,
-  }) {
-    return (update(reminders)..where((r) => r.id.equals(id))).write(
+  }) async {
+    await (update(reminders)..where((r) => r.id.equals(id))).write(
       RemindersCompanion(
         petId: Value(petId),
         title: Value(title),
@@ -550,12 +590,13 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: Value(DateTime.now()),
       ),
     );
+    _notifyLocalChange();
   }
 
   /// Skips the current occurrence: logs a skipped event for an honest record
   /// and advances [nextDue] (or marks one-off reminders as done).
-  Future<String> skipReminder(Reminder reminder) {
-    return transaction(() async {
+  Future<String> skipReminder(Reminder reminder) async {
+    final eventId = await transaction(() async {
       final now = DateTime.now();
       final eventId = await addEvent(
         householdId: reminder.householdId,
@@ -594,27 +635,31 @@ class AppDatabase extends _$AppDatabase {
 
       return eventId;
     });
+    _notifyLocalChange();
+    return eventId;
   }
 
   /// Soft-deletes a reminder.
-  Future<void> softDeleteReminder(String reminderId) {
+  Future<void> softDeleteReminder(String reminderId) async {
     final now = DateTime.now();
-    return (update(reminders)..where((r) => r.id.equals(reminderId))).write(
+    await (update(reminders)..where((r) => r.id.equals(reminderId))).write(
       RemindersCompanion(
         deletedAt: Value(now),
         updatedAt: Value(now),
       ),
     );
+    _notifyLocalChange();
   }
 
   /// Remembered per pet: small, medium or large.
-  Future<void> setFoodPortion(String petId, String portion) {
-    return (update(pets)..where((p) => p.id.equals(petId))).write(
+  Future<void> setFoodPortion(String petId, String portion) async {
+    await (update(pets)..where((p) => p.id.equals(petId))).write(
       PetsCompanion(
         foodPortion: Value(portion),
         updatedAt: Value(DateTime.now()),
       ),
     );
+    _notifyLocalChange();
   }
 
   /// One tap from Today: uses the pet's remembered portion and the time of day.
@@ -724,4 +769,198 @@ class AppDatabase extends _$AppDatabase {
 
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
+
+  /// Returns all local records (including soft-deleted rows) owned by [userId]
+  /// or belonging to households created by [userId].
+  Future<UserSyncSnapshot> getAllRecordsForUser(String userId) async {
+    final householdRows = await (select(households)
+          ..where((h) => h.createdBy.equals(userId)))
+        .get();
+    final householdIds = {for (final h in householdRows) h.id};
+
+    final petRows = await (select(pets)
+          ..where(
+            (p) => householdIds.isEmpty
+                ? p.createdBy.equals(userId)
+                : (p.createdBy.equals(userId) | p.householdId.isIn(householdIds)),
+          ))
+        .get();
+
+    final eventRows = await (select(events)
+          ..where(
+            (e) => householdIds.isEmpty
+                ? e.createdBy.equals(userId)
+                : (e.createdBy.equals(userId) | e.householdId.isIn(householdIds)),
+          ))
+        .get();
+
+    final reminderRows = await (select(reminders)
+          ..where(
+            (r) => householdIds.isEmpty
+                ? r.createdBy.equals(userId)
+                : (r.createdBy.equals(userId) | r.householdId.isIn(householdIds)),
+          ))
+        .get();
+
+    return UserSyncSnapshot(
+      households: householdRows,
+      pets: petRows,
+      events: eventRows,
+      reminders: reminderRows,
+    );
+  }
+
+  /// Upserts [remote] household using last-write-wins by `updatedAt` without
+  /// triggering local sync change notifications.
+  Future<void> upsertHouseholdFromRemote(Household remote) async {
+    final existing = await (select(households)
+          ..where((h) => h.id.equals(remote.id))
+          ..limit(1))
+        .getSingleOrNull();
+    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+      return;
+    }
+    await into(households).insertOnConflictUpdate(remote);
+  }
+
+  /// Watches the active household row by [householdId].
+  Stream<Household?> watchHousehold(String householdId) {
+    return (select(households)
+          ..where((h) => h.id.equals(householdId) & h.deletedAt.isNull())
+          ..limit(1))
+        .watchSingleOrNull();
+  }
+
+  /// Fetches the active household row by [householdId].
+  Future<Household?> getHousehold(String householdId) {
+    return (select(households)
+          ..where((h) => h.id.equals(householdId) & h.deletedAt.isNull())
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  /// Updates the household display name locally and triggers remote sync.
+  Future<void> renameHousehold(String householdId, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    await (update(households)..where((h) => h.id.equals(householdId))).write(
+      HouseholdsCompanion(
+        name: Value(trimmed),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+    _notifyLocalChange();
+  }
+
+  /// Ensures a local active [households] row exists for a switched/joined home.
+  Future<void> ensureHouseholdRow({
+    required String id,
+    required String name,
+    String? createdBy,
+  }) async {
+    final existing = await (select(households)
+          ..where((h) => h.id.equals(id))
+          ..limit(1))
+        .getSingleOrNull();
+    if (existing != null && existing.deletedAt == null) return;
+    final now = DateTime.now();
+    await into(households).insertOnConflictUpdate(
+      HouseholdsCompanion.insert(
+        id: id,
+        name: name.trim().isEmpty ? 'My household' : name.trim(),
+        createdBy: Value(createdBy),
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        deletedAt: const Value(null),
+      ),
+    );
+    _notifyLocalChange();
+  }
+
+  /// Soft-deletes [householdId] and all active pets, events, and reminders
+  /// inside it, then triggers remote sync.
+  Future<void> softDeleteHousehold(String householdId) async {
+    final now = DateTime.now();
+    await transaction(() async {
+      await (update(households)..where((h) => h.id.equals(householdId)))
+          .write(
+        HouseholdsCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+        ),
+      );
+      await (update(pets)
+            ..where(
+              (p) => p.householdId.equals(householdId) & p.deletedAt.isNull(),
+            ))
+          .write(PetsCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+      await (update(events)
+            ..where(
+              (e) => e.householdId.equals(householdId) & e.deletedAt.isNull(),
+            ))
+          .write(EventsCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+      await (update(reminders)
+            ..where(
+              (r) => r.householdId.equals(householdId) & r.deletedAt.isNull(),
+            ))
+          .write(
+        RemindersCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+    });
+    _notifyLocalChange();
+  }
+
+  /// Upserts [remote] pet using last-write-wins by `updatedAt` without
+  /// triggering local sync change notifications.
+  Future<void> upsertPetFromRemote(Pet remote) async {
+    final existing = await (select(pets)
+          ..where((p) => p.id.equals(remote.id))
+          ..limit(1))
+        .getSingleOrNull();
+    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+      return;
+    }
+    await into(pets).insertOnConflictUpdate(remote);
+  }
+
+  /// Upserts [remote] event using last-write-wins by `updatedAt` without
+  /// triggering local sync change notifications.
+  Future<void> upsertEventFromRemote(Event remote) async {
+    final existing = await (select(events)
+          ..where((e) => e.id.equals(remote.id))
+          ..limit(1))
+        .getSingleOrNull();
+    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+      return;
+    }
+    await into(events).insertOnConflictUpdate(remote);
+  }
+
+  /// Upserts [remote] reminder using last-write-wins by `updatedAt` without
+  /// triggering local sync change notifications.
+  Future<void> upsertReminderFromRemote(Reminder remote) async {
+    final existing = await (select(reminders)
+          ..where((r) => r.id.equals(remote.id))
+          ..limit(1))
+        .getSingleOrNull();
+    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+      return;
+    }
+    await into(reminders).insertOnConflictUpdate(remote);
+  }
+}
+
+/// Snapshot of a user's local/remote records used for sync.
+class UserSyncSnapshot {
+  const UserSyncSnapshot({
+    required this.households,
+    required this.pets,
+    required this.events,
+    required this.reminders,
+  });
+
+  final List<Household> households;
+  final List<Pet> pets;
+  final List<Event> events;
+  final List<Reminder> reminders;
 }

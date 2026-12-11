@@ -249,4 +249,25 @@ void main() {
       expect(gradual?.hasRapidChangeAlert, isFalse);
     });
   });
+
+  test('sortedBreedsForSpecies sorts A-Z and ก-ฮ with Mixed and Other last', () {
+    final enDogs = sortedBreedsForSpecies('dog', isThai: false);
+    expect(enDogs.first, 'Akita');
+    expect(enDogs[enDogs.length - 2], 'Mixed / Crossbreed');
+    expect(enDogs.last, 'Other / Not listed');
+
+    final thDogs = sortedBreedsForSpecies('dog', isThai: true);
+    final firstThaiDisplay = breedDisplayName(thDogs.first, isThai: true);
+    final golIndex = thDogs.indexOf('Golden Retriever');
+    final huskIndex = thDogs.indexOf('Siberian Husky');
+    expect(firstThaiDisplay, 'โกลเด้น รีทรีฟเวอร์');
+    expect(golIndex, lessThan(huskIndex));
+    expect(thDogs[thDogs.length - 2], 'Mixed / Crossbreed');
+    expect(thDogs.last, 'Other / Not listed');
+
+    final enCats = sortedBreedsForSpecies('cat', isThai: false);
+    expect(enCats.first, 'Abyssinian');
+    expect(enCats[enCats.length - 2], 'Mixed');
+    expect(enCats.last, 'Other / Not listed');
+  });
 }

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_provider.dart';
+import '../data/remote/firestore_sync_service.dart';
 import 'router.dart';
 
 /// Root Material 3 application widget for the local-first pet care journal.
@@ -11,6 +12,7 @@ class PetTrackerApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(firestoreSyncProvider);
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final language = ref.watch(languageProvider);

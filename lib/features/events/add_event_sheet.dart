@@ -19,7 +19,7 @@ class AddEventSelection {
   final bool openMore;
 }
 
-/// Matches `AddEvent.dc.html`: Liquid Glass bottom sheet with 4x2 slightly
+/// Matches `AddEvent.dc.html`: Liquid Glass bottom sheet with 3x2 slightly
 /// tilted pastel tiles ("What happened?").
 Future<AddEventSelection?> showAddEventSheet(BuildContext context) {
   return showModalBottomSheet<AddEventSelection>(
@@ -70,28 +70,16 @@ class _AddEventSheet extends ConsumerWidget {
       type: EventType.medication,
     ),
     _TileSpec(
-      icon: Icons.monitor_weight_rounded,
-      color: AppColors.tileWeight,
-      tiltRadians: 0.07,
-      type: EventType.weight,
-    ),
-    _TileSpec(
       icon: Icons.payments_rounded,
       color: AppColors.tileExpense,
-      tiltRadians: -0.05,
+      tiltRadians: 0.05,
       type: EventType.expense,
     ),
     _TileSpec(
       icon: Icons.auto_awesome_rounded,
       color: AppColors.tileMilestone,
-      tiltRadians: 0.07,
+      tiltRadians: -0.05,
       type: EventType.milestone,
-    ),
-    _TileSpec(
-      icon: Icons.photo_camera_rounded,
-      color: AppColors.tilePhoto,
-      tiltRadians: -0.07,
-      type: EventType.photo,
     ),
     _TileSpec(
       icon: Icons.more_horiz_rounded,
@@ -155,10 +143,10 @@ class _AddEventSheet extends ConsumerWidget {
                 GridView.count(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: 4,
+                  crossAxisCount: 3,
                   mainAxisSpacing: 14,
                   crossAxisSpacing: 8,
-                  childAspectRatio: 0.82,
+                  childAspectRatio: 1.0,
                   children: [
                     for (final tile in _tiles)
                       InkWell(

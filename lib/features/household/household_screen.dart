@@ -1,0 +1,1114 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/auth/auth_provider.dart';
+import '../../core/l10n/app_strings.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/theme/theme_provider.dart';
+import '../../core/widgets/ambient_background.dart';
+import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/inline_field_error.dart';
+import '../../core/widgets/subscription_modal.dart';
+import '../../data/local/database_providers.dart';
+import '../../data/remote/household_invite_service.dart';
+import '../../domain/household_sharing.dart';
+
+/// Manage home name, 6-letter invite code, up to 4 members, and join requests.
+class HouseholdScreen extends ConsumerStatefulWidget {
+  const HouseholdScreen({super.key});
+
+  @override
+  ConsumerState<HouseholdScreen> createState() => _HouseholdScreenState();
+}
+
+class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _codeController = TextEditingController();
+
+  bool _editingName = false;
+  bool _savingName = false;
+  String? _nameError;
+  String? _nameFeedback;
+
+  bool _sendingRequest = false;
+  String? _joinError;
+  String? _joinFeedback;
+  String? _requestActionError;
+  bool _copiedFeedback = false;
+
+  Future<void> _confirmRemoveMember(
+    HouseholdMember member,
+    AppStrings s,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.removeMemberConfirmTitle),
+        content: Text(s.removeMemberConfirmBody(member.displayName)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.overdue,
+              foregroundColor: Colors.white,
+            ),
+            child: Text(s.removeMember),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref
+        .read(householdShareControllerProvider.notifier)
+        .removeMember(member.userId);
+    HapticFeedback.mediumImpact();
+  }
+
+  Future<void> _confirmLeaveOrDelete({
+    required AppStrings s,
+    required String homeName,
+    required bool isOwner,
+  }) async {
+    final display = _displayHomeName(homeName, s);
+    final expectedEmail = ref.read(authProvider).user?.email.trim() ?? '';
+    final confirmed =
+        await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) {
+            if (!isOwner) {
+              return AlertDialog(
+                title: Text(s.leaveHomeConfirmTitle),
+                content: Text(s.leaveHomeConfirmBody(display)),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(false),
+                    child: Text(s.cancel),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.overdue,
+                      foregroundColor: Colors.white,
+                    ),
+                    child: Text(s.leaveHome),
+                  ),
+                ],
+              );
+            }
+            return _DeleteHomeConfirmDialog(
+              s: s,
+              homeDisplayName: display,
+              expectedEmail: expectedEmail,
+            );
+          },
+        ) ??
+        false;
+
+    if (!confirmed || !mounted) return;
+    final notifier = ref.read(householdShareControllerProvider.notifier);
+    if (isOwner) {
+      await notifier.deleteActiveHome();
+    } else {
+      await notifier.leaveActiveHome();
+    }
+    HapticFeedback.mediumImpact();
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _codeController.dispose();
+    super.dispose();
+  }
+
+  String _displayHomeName(String rawName, AppStrings s) {
+    final trimmed = rawName.trim();
+    if (trimmed.isEmpty || trimmed == 'My household') return s.myHousehold;
+    return trimmed;
+  }
+
+  void _startEditingName(String currentName, AppStrings s) {
+    setState(() {
+      _editingName = true;
+      _nameController.text = _displayHomeName(currentName, s);
+      _nameError = null;
+      _nameFeedback = null;
+    });
+  }
+
+  Future<void> _saveName(AppStrings s) async {
+    final trimmed = _nameController.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _nameError = s.enterHomeNameWarning);
+      return;
+    }
+    setState(() {
+      _savingName = true;
+      _nameError = null;
+    });
+    try {
+      await ref
+          .read(householdShareControllerProvider.notifier)
+          .renameHome(trimmed);
+      HapticFeedback.mediumImpact();
+      if (mounted) {
+        setState(() {
+          _editingName = false;
+          _nameFeedback = s.homeNameSaved;
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _savingName = false);
+    }
+  }
+
+  Future<void> _copyCode(String code) async {
+    await Clipboard.setData(ClipboardData(text: code));
+    HapticFeedback.lightImpact();
+    if (mounted) {
+      setState(() => _copiedFeedback = true);
+    }
+  }
+
+  Future<void> _sendRequest(AppStrings s) async {
+    final raw = _codeController.text;
+    if (!isValidInviteCode(raw)) {
+      setState(() {
+        _joinError = s.householdInviteErrorMessage(
+          HouseholdInviteError.invalidCode,
+        );
+        _joinFeedback = null;
+      });
+      return;
+    }
+    setState(() {
+      _sendingRequest = true;
+      _joinError = null;
+      _joinFeedback = null;
+    });
+    try {
+      final result = await ref
+          .read(householdShareControllerProvider.notifier)
+          .sendJoinRequest(raw);
+      if (!mounted) return;
+      if (!result.ok) {
+        setState(() {
+          _joinError = s.householdInviteErrorMessage(
+            result.error ?? HouseholdInviteError.codeNotFound,
+          );
+        });
+      } else {
+        HapticFeedback.mediumImpact();
+        _codeController.clear();
+        setState(() => _joinFeedback = s.inviteRequestSent);
+      }
+    } finally {
+      if (mounted) setState(() => _sendingRequest = false);
+    }
+  }
+
+  Future<void> _respond({
+    required String requestId,
+    required bool accept,
+    required AppStrings s,
+  }) async {
+    setState(() => _requestActionError = null);
+    final result = await ref
+        .read(householdShareControllerProvider.notifier)
+        .respondToRequest(requestId: requestId, accept: accept);
+    if (!mounted) return;
+    if (!result.ok && result.error != null) {
+      setState(() {
+        _requestActionError = s.householdInviteErrorMessage(result.error!);
+      });
+    } else {
+      HapticFeedback.mediumImpact();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    final isDark = theme.brightness == Brightness.dark;
+
+    final household = ref.watch(activeHouseholdStreamProvider).valueOrNull;
+    final shareState = ref.watch(householdShareControllerProvider);
+    final authUser = ref.watch(authProvider).user;
+    final isSubscribed = ref.watch(isSubscribedProvider);
+    final showProBanner =
+        !isSubscribed && shareState.userHomes.length >= maxHomesPerUser;
+
+    final record = shareState.activeRecord;
+    final homeName = household?.name ?? record?.householdName ?? s.myHousehold;
+    final isOwner =
+        record != null && authUser != null && record.ownerUserId == authUser.id;
+    final members = record?.members ?? const <HouseholdMember>[];
+    final pendingRequests =
+        record?.pendingRequests ?? const <HouseholdJoinRequest>[];
+
+    return Scaffold(
+      body: AmbientBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  PressableScale(
+                    onTap: () {
+                      if (context.canPop()) context.pop();
+                    },
+                    child: GlassSurface(
+                      borderRadius: 22,
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: Icon(Icons.chevron_left, color: onSurface),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    s.households,
+                    style: AppTheme.headingStyle(
+                      fontSize: 22,
+                      color: onSurface,
+                    ),
+                  ),
+                  const SizedBox(width: 44),
+                ],
+              ),
+              const SizedBox(height: 16),
+
+              // 1. Home Name Card
+              GlassSurface(
+                borderRadius: 24,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.home_outlined, color: onSurface, size: 20),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            s.homeNameLabel,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: subtextColor,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (isOwner && !_editingName)
+                          TextButton.icon(
+                            onPressed: () => _startEditingName(homeName, s),
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: Text(s.edit),
+                          ),
+                      ],
+                    ),
+                    if (_editingName) ...[
+                      const SizedBox(height: 8),
+                      GlassSurface(
+                        borderRadius: 16,
+                        enableBlur: false,
+                        borderColor: _nameError != null
+                            ? AppColors.overdue
+                            : null,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: TextField(
+                          controller: _nameController,
+                          autofocus: true,
+                          maxLength: 60,
+                          textCapitalization: TextCapitalization.words,
+                          onChanged: (_) => setState(() => _nameError = null),
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            counterText: '',
+                            hintText: s.homeNameHint,
+                          ),
+                        ),
+                      ),
+                      InlineFieldError(message: _nameError),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _savingName
+                                  ? null
+                                  : () => setState(() {
+                                      _editingName = false;
+                                      _nameError = null;
+                                    }),
+                              child: Text(s.cancel),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: FilledButton(
+                              onPressed: _savingName
+                                  ? null
+                                  : () => _saveName(s),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: AppColors.peach,
+                                foregroundColor: AppColors.ink,
+                              ),
+                              child: Text(s.save),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ] else ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        _displayHomeName(homeName, s),
+                        style: AppTheme.headingStyle(
+                          fontSize: 22,
+                          color: onSurface,
+                        ),
+                      ),
+                      if (_nameFeedback != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          _nameFeedback!,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: AppColors.secondary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+
+              // 2. 6-Letter Invite Code Card
+              if (record != null) ...[
+                GlassSurface(
+                  borderRadius: 24,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.homeInviteCode,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: subtextColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        s.homeInviteCodeHint,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: subtextColor,
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : Colors.white.withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: Colors.white.withValues(
+                              alpha: isDark ? 0.16 : 0.78,
+                            ),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: SelectableText(
+                                record.inviteCode.split('').join(' '),
+                                style: AppTheme.headingStyle(
+                                  fontSize: 24,
+                                  color: onSurface,
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: _copiedFeedback
+                                  ? s.codeCopied
+                                  : s.copyCode,
+                              onPressed: () => _copyCode(record.inviteCode),
+                              icon: Icon(
+                                _copiedFeedback
+                                    ? Icons.check_rounded
+                                    : Icons.copy_rounded,
+                                size: 20,
+                                color: _copiedFeedback
+                                    ? AppColors.secondary
+                                    : onSurface,
+                              ),
+                            ),
+                            if (isOwner)
+                              IconButton(
+                                tooltip: s.regenerateCode,
+                                onPressed: () {
+                                  setState(() => _copiedFeedback = false);
+                                  ref
+                                      .read(
+                                        householdShareControllerProvider
+                                            .notifier,
+                                      )
+                                      .regenerateCode();
+                                },
+                                icon: Icon(
+                                  Icons.refresh_rounded,
+                                  size: 20,
+                                  color: onSurface,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // 3. Members Card (max 4)
+                GlassSurface(
+                  borderRadius: 24,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            s.membersCount(members.length, maxHouseholdMembers),
+                            style: AppTheme.headingStyle(
+                              fontSize: 18,
+                              color: onSurface,
+                            ),
+                          ),
+                          if (record.isFull)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: AppColors.peach.withValues(alpha: 0.32),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                s.homeFullBadge,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: onSurface,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      for (final member in members)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              CircleAvatar(
+                                radius: 18,
+                                backgroundColor: member.isOwner
+                                    ? AppColors.peach
+                                    : AppColors.secondary.withValues(
+                                        alpha: 0.25,
+                                      ),
+                                child: Text(
+                                  (member.displayName.isNotEmpty
+                                          ? member.displayName[0]
+                                          : 'M')
+                                      .toUpperCase(),
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      member.displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            color: onSurface,
+                                          ),
+                                    ),
+                                    if (member.email != null &&
+                                        member.email!.isNotEmpty)
+                                      Text(
+                                        member.email!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: subtextColor),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: member.isOwner
+                                      ? AppColors.butter
+                                      : onSurface.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Text(
+                                  member.isOwner ? s.ownerRole : s.memberRole,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: member.isOwner
+                                        ? AppColors.ink
+                                        : onSurface,
+                                  ),
+                                ),
+                              ),
+                              if (isOwner && !member.isOwner)
+                                IconButton(
+                                  tooltip: s.removeMember,
+                                  onPressed: () =>
+                                      _confirmRemoveMember(member, s),
+                                  icon: Icon(
+                                    Icons.person_remove_outlined,
+                                    size: 18,
+                                    color: subtextColor,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+              if (showProBanner) ...[
+                _PaidHomeSharingBanner(
+                  s: s,
+                  onSurface: onSurface,
+                  subtextColor: subtextColor,
+                  onTap: () => showSubscriptionModal(context),
+                ),
+              ] else ...[
+                // 4. Owner Pending Join Requests Card
+                if (isOwner) ...[
+                  GlassSurface(
+                    borderRadius: 24,
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.pendingRequests,
+                          style: AppTheme.headingStyle(
+                            fontSize: 18,
+                            color: onSurface,
+                          ),
+                        ),
+                        InlineFieldError(message: _requestActionError),
+                        const SizedBox(height: 8),
+                        if (pendingRequests.isEmpty)
+                          Text(
+                            s.noPendingRequests,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: subtextColor,
+                            ),
+                          )
+                        else
+                          for (final req in pendingRequests)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
+                              child: GlassSurface(
+                                borderRadius: 18,
+                                enableBlur: false,
+                                padding: const EdgeInsets.all(12),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      req.requesterName,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            color: onSurface,
+                                          ),
+                                    ),
+                                    if (req.requesterEmail != null &&
+                                        req.requesterEmail!.isNotEmpty)
+                                      Text(
+                                        req.requesterEmail!,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(color: subtextColor),
+                                      ),
+                                    const SizedBox(height: 10),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child: OutlinedButton(
+                                            onPressed: () => _respond(
+                                              requestId: req.id,
+                                              accept: false,
+                                              s: s,
+                                            ),
+                                            child: Text(s.decline),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: FilledButton(
+                                            onPressed: () => _respond(
+                                              requestId: req.id,
+                                              accept: true,
+                                              s: s,
+                                            ),
+                                            style: FilledButton.styleFrom(
+                                              backgroundColor: AppColors.peach,
+                                              foregroundColor: AppColors.ink,
+                                            ),
+                                            child: Text(s.accept),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                // 5. Send Invitation by 6-letter code Card
+                GlassSurface(
+                  borderRadius: 24,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.joinAHome,
+                        style: AppTheme.headingStyle(
+                          fontSize: 18,
+                          color: onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      GlassSurface(
+                        borderRadius: 16,
+                        enableBlur: false,
+                        borderColor: _joinError != null
+                            ? AppColors.overdue
+                            : null,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: TextField(
+                          controller: _codeController,
+                          textCapitalization: TextCapitalization.characters,
+                          inputFormatters: [
+                            FilteringTextInputFormatter.allow(
+                              RegExp(r'[a-zA-Z]'),
+                            ),
+                            LengthLimitingTextInputFormatter(6),
+                            const _UpperCaseTextFormatter(),
+                          ],
+                          onChanged: (_) => setState(() {
+                            _joinError = null;
+                            _joinFeedback = null;
+                          }),
+                          style: AppTheme.headingStyle(
+                            fontSize: 20,
+                            color: onSurface,
+                          ),
+                          decoration: InputDecoration(
+                            border: InputBorder.none,
+                            hintText: s.enterInviteCodeHint,
+                            hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                              color: subtextColor,
+                            ),
+                          ),
+                        ),
+                      ),
+                      InlineFieldError(message: _joinError),
+                      if (_joinFeedback != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          _joinFeedback!,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: AppColors.secondary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 46,
+                        child: FilledButton(
+                          onPressed: _sendingRequest
+                              ? null
+                              : () => _sendRequest(s),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.peach,
+                            foregroundColor: AppColors.ink,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                          ),
+                          child: Text(
+                            s.sendInvitationRequest,
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                      if (shareState.sentRequests.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Text(
+                          s.sentRequests,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: subtextColor,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final req in shareState.sentRequests)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: GlassSurface(
+                              borderRadius: 16,
+                              enableBlur: false,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _displayHomeName(
+                                            req.householdName,
+                                            s,
+                                          ),
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                                color: onSurface,
+                                              ),
+                                        ),
+                                        Text(
+                                          req.inviteCode,
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(color: subtextColor),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  _StatusBadge(status: req.status, s: s),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+              ],
+              if (record != null) ...[
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: OutlinedButton.icon(
+                    onPressed: () => _confirmLeaveOrDelete(
+                      s: s,
+                      homeName: homeName,
+                      isOwner: isOwner,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.overdue,
+                      side: BorderSide(
+                        color: AppColors.overdue.withValues(alpha: 0.55),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    icon: Icon(
+                      isOwner
+                          ? Icons.delete_outline_rounded
+                          : Icons.logout_rounded,
+                      size: 18,
+                    ),
+                    label: Text(
+                      isOwner ? s.deleteHome : s.leaveHome,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpperCaseTextFormatter extends TextInputFormatter {
+  const _UpperCaseTextFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    return newValue.copyWith(text: newValue.text.toUpperCase());
+  }
+}
+
+class _StatusBadge extends StatelessWidget {
+  const _StatusBadge({required this.status, required this.s});
+
+  final JoinRequestStatus status;
+  final AppStrings s;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (status) {
+      JoinRequestStatus.pending => (s.statusPending, AppColors.butter),
+      JoinRequestStatus.accepted => (
+        s.statusAccepted,
+        AppColors.secondary.withValues(alpha: 0.28),
+      ),
+      JoinRequestStatus.declined => (
+        s.statusDeclined,
+        AppColors.overdue.withValues(alpha: 0.22),
+      ),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w800,
+          color: Theme.of(context).colorScheme.onSurface,
+        ),
+      ),
+    );
+  }
+}
+
+class _DeleteHomeConfirmDialog extends StatefulWidget {
+  const _DeleteHomeConfirmDialog({
+    required this.s,
+    required this.homeDisplayName,
+    required this.expectedEmail,
+  });
+
+  final AppStrings s;
+  final String homeDisplayName;
+  final String expectedEmail;
+
+  @override
+  State<_DeleteHomeConfirmDialog> createState() =>
+      _DeleteHomeConfirmDialogState();
+}
+
+class _DeleteHomeConfirmDialogState extends State<_DeleteHomeConfirmDialog> {
+  final TextEditingController _emailController = TextEditingController();
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    final expected = widget.expectedEmail;
+    final matchesEmail =
+        expected.isEmpty ||
+        _emailController.text.trim().toLowerCase() == expected.toLowerCase();
+
+    return AlertDialog(
+      scrollable: true,
+      title: Text(s.deleteHomeConfirmTitle),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(s.deleteHomeConfirmBody(widget.homeDisplayName)),
+          if (expected.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              s.typeEmailToConfirmDelete(),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              autocorrect: false,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: expected,
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: matchesEmail
+              ? () => Navigator.of(context).pop(true)
+              : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.overdue,
+            foregroundColor: Colors.white,
+          ),
+          child: Text(s.deleteHome),
+        ),
+      ],
+    );
+  }
+}
+
+class _PaidHomeSharingBanner extends StatelessWidget {
+  const _PaidHomeSharingBanner({
+    required this.s,
+    required this.onSurface,
+    required this.subtextColor,
+    required this.onTap,
+  });
+
+  final AppStrings s;
+  final Color onSurface;
+  final Color subtextColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GlassSurface(
+      borderRadius: 24,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: AppColors.butter,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.workspace_premium_outlined,
+                  size: 20,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  s.proHomeSharingBannerTitle,
+                  style: AppTheme.headingStyle(fontSize: 18, color: onSurface),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: AppColors.butter,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  s.proBadge,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.ink,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            s.proHomeSharingBannerDesc,
+            style: theme.textTheme.bodySmall?.copyWith(color: subtextColor),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton(
+              onPressed: onTap,
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.peach,
+                foregroundColor: AppColors.ink,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                ),
+              ),
+              child: Text(
+                s.viewSubscriptionFeatures,
+                style: const TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

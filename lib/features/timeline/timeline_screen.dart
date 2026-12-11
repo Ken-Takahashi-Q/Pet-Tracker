@@ -16,6 +16,9 @@ import '../../core/widgets/weight_insights_card.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
+import '../../domain/currency.dart';
+import '../../domain/event_display.dart';
+import '../../domain/presets.dart';
 import '../../domain/weight_insights.dart';
 import '../events/add_event_form_sheet.dart';
 
@@ -42,10 +45,12 @@ class TimelineScreen extends ConsumerStatefulWidget {
     super.key,
     required this.selectedPetId,
     required this.onAddEvent,
+    this.onSelectPet,
   });
 
   final String? selectedPetId;
   final VoidCallback onAddEvent;
+  final ValueChanged<String?>? onSelectPet;
 
   @override
   ConsumerState<TimelineScreen> createState() => _TimelineScreenState();
@@ -102,6 +107,10 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     final selectedPet = widget.selectedPetId != null
         ? petById[widget.selectedPetId]
         : (pets.length == 1 ? pets.first : null);
+    final effectiveWeightPet = selectedPet ?? pets.firstOrNull;
+    final weightEvents = effectiveWeightPet != null
+        ? events.where((e) => e.petId == effectiveWeightPet.id).toList()
+        : events;
 
     final headerTitle = s.storyTitle(selectedPet?.name);
     final headerSubtitle = _buildSubtitle(s, selectedPet, events.length);
@@ -152,7 +161,12 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               _CategoryChip(
                 label: s.timelineWeight,
                 selected: _mode == _TimelineMode.weight,
-                onTap: () => setState(() => _mode = _TimelineMode.weight),
+                onTap: () {
+                  setState(() => _mode = _TimelineMode.weight);
+                  if (widget.selectedPetId == null && pets.isNotEmpty) {
+                    widget.onSelectPet?.call(pets.first.id);
+                  }
+                },
               ),
               for (final (mode, category) in const [
                 (_TimelineMode.health, EventCategory.health),
@@ -181,8 +195,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
           )
         else if (_mode == _TimelineMode.weight)
           _WeightTrendSection(
-            events: events,
-            selectedPet: selectedPet,
+            events: weightEvents,
+            selectedPet: effectiveWeightPet,
             petById: petById,
             weightUnit: weightUnit,
             onAddWeight: widget.onAddEvent,
@@ -740,7 +754,7 @@ class _CategoryChip extends StatelessWidget {
   }
 }
 
-class _MilestoneHeroCard extends StatelessWidget {
+class _MilestoneHeroCard extends ConsumerWidget {
   const _MilestoneHeroCard({
     required this.event,
     required this.pet,
@@ -752,11 +766,14 @@ class _MilestoneHeroCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(stringsProvider);
+    final weightUnit = ref.watch(weightUnitProvider);
     final fallback = FittedBox(
       fit: BoxFit.cover,
       child: PetAvatarArt(
         species: pet?.species ?? 'dog',
+        photoRef: pet?.photoRef,
         size: 240,
         borderRadius: 0,
       ),
@@ -805,7 +822,7 @@ class _MilestoneHeroCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Text(
-                      'Milestone',
+                      s.eventTypeLabel(EventType.milestone),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                             fontWeight: FontWeight.w800,
                             color: AppColors.ink,
@@ -830,7 +847,11 @@ class _MilestoneHeroCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        event.title,
+                        localizedEventTitle(
+                          event,
+                          s,
+                          weightUnit: weightUnit,
+                        ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.headingStyle(
@@ -858,7 +879,7 @@ class _MilestoneHeroCard extends StatelessWidget {
   }
 }
 
-class _TimelineEventRow extends StatelessWidget {
+class _TimelineEventRow extends ConsumerWidget {
   const _TimelineEventRow({
     required this.event,
     required this.pet,
@@ -872,17 +893,36 @@ class _TimelineEventRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
+    final displayTitle = localizedEventTitle(
+      event,
+      s,
+      weightUnit: weightUnit,
+    );
+    final localizedNote = localizedEventNote(event.note, s);
     final trailingText = _trailingValue(event, weightUnit);
+    final subtype = event.subtype?.trim();
+    final hasPresetSubtype =
+        subtype != null &&
+        subtype.isNotEmpty &&
+        presets.any((p) => p.subtype == subtype);
+    final subtypeLabel = hasPresetSubtype
+        ? presetLabelForSubtype(subtype, isThai: s.isThai)
+        : null;
     final subtitleParts = <String>[
       _shortDate(event.occurredAt),
+      if (subtypeLabel != null &&
+          subtypeLabel.toLowerCase() != displayTitle.toLowerCase())
+        subtypeLabel,
       if (pet != null) pet!.name,
-      if (event.note != null && event.note!.isNotEmpty) event.note!,
+      if (localizedNote != null && localizedNote.isNotEmpty) localizedNote,
     ];
 
     final avatarFallback = PetAvatarArt(
       species: pet?.species ?? 'dog',
+      photoRef: pet?.photoRef,
       size: 48,
       borderRadius: 16,
     );
@@ -912,7 +952,7 @@ class _TimelineEventRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    event.title,
+                    displayTitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
@@ -949,10 +989,7 @@ class _TimelineEventRow extends StatelessWidget {
 
   String? _trailingValue(Event e, String unit) {
     if (e.amountMinor != null && e.amountMinor! > 0) {
-      final dollars = e.amountMinor! / 100.0;
-      return dollars == dollars.roundToDouble()
-          ? '\$${dollars.round()}'
-          : '\$${dollars.toStringAsFixed(2)}';
+      return formatThb(e.amountMinor!);
     }
     if (e.value != null && e.type == EventType.weight) {
       return formatWeightValue(e.value!, unit);
@@ -961,7 +998,7 @@ class _TimelineEventRow extends StatelessWidget {
   }
 }
 
-class _EventDetailSheet extends StatelessWidget {
+class _EventDetailSheet extends ConsumerWidget {
   const _EventDetailSheet({
     required this.event,
     required this.pet,
@@ -973,11 +1010,13 @@ class _EventDetailSheet extends StatelessWidget {
   final String weightUnit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
+    final subtype = event.subtype?.trim();
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
@@ -1023,6 +1062,7 @@ class _EventDetailSheet extends StatelessWidget {
                   children: [
                     PetAvatarArt(
                       species: pet?.species ?? 'dog',
+                      photoRef: pet?.photoRef,
                       size: 52,
                       borderRadius: 18,
                     ),
@@ -1032,14 +1072,18 @@ class _EventDetailSheet extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            event.title,
+                            localizedEventTitle(
+                              event,
+                              s,
+                              weightUnit: weightUnit,
+                            ),
                             style: AppTheme.headingStyle(
                               fontSize: 22,
                               color: onSurface,
                             ),
                           ),
                           Text(
-                            '${event.type.label}${pet != null ? ' • ${pet!.name}' : ''}',
+                            '${s.eventTypeLabel(event.type)}${pet != null ? ' • ${pet!.name}' : ''}',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: subtextColor,
                               fontWeight: FontWeight.w700,
@@ -1079,21 +1123,28 @@ class _EventDetailSheet extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _DetailLine('Date', _shortDate(event.occurredAt)),
+                      _DetailLine(
+                        s.eventDetailDate,
+                        _shortDate(event.occurredAt),
+                      ),
                       if (event.value != null)
                         _DetailLine(
-                          'Weight',
+                          s.eventDetailWeight,
                           formatWeightValue(event.value!, weightUnit),
                         ),
                       if (event.amountMinor != null)
                         _DetailLine(
-                          'Amount',
-                          '\$${(event.amountMinor! / 100.0).toStringAsFixed(2)} ${event.currency ?? 'USD'}',
+                          s.eventDetailAmount,
+                          formatThb(event.amountMinor!, showCode: true),
                         ),
-                      if (event.subtype != null && event.subtype!.isNotEmpty)
-                        _DetailLine('Detail', event.subtype!),
-                      if (event.note != null && event.note!.isNotEmpty)
-                        _DetailLine('Note', event.note!),
+                      if (subtype != null && subtype.isNotEmpty)
+                        _DetailLine(
+                          s.eventDetailSubcategory,
+                          presetLabelForSubtype(subtype, isThai: s.isThai),
+                        ),
+                      if (localizedEventNote(event.note, s) case final note?
+                          when note.isNotEmpty)
+                        _DetailLine(s.eventDetailNote, note),
                     ],
                   ),
                 ),
@@ -1108,9 +1159,9 @@ class _EventDetailSheet extends StatelessWidget {
                           Icons.delete_outline,
                           color: AppColors.overdue,
                         ),
-                        label: const Text(
-                          'Delete',
-                          style: TextStyle(color: AppColors.overdue),
+                        label: Text(
+                          s.delete,
+                          style: const TextStyle(color: AppColors.overdue),
                         ),
                       ),
                     ),
@@ -1121,7 +1172,7 @@ class _EventDetailSheet extends StatelessWidget {
                             .pop(_EventDetailAction.edit),
                         icon: Icon(Icons.edit_outlined, color: onSurface),
                         label: Text(
-                          'Edit',
+                          s.edit,
                           style: TextStyle(color: onSurface),
                         ),
                       ),
@@ -1131,7 +1182,7 @@ class _EventDetailSheet extends StatelessWidget {
                       child: FilledButton(
                         onPressed: () => Navigator.of(context)
                             .pop(_EventDetailAction.close),
-                        child: const Text('Close'),
+                        child: Text(s.close),
                       ),
                     ),
                   ],

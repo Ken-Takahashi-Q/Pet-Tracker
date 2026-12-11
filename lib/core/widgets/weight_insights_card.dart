@@ -13,7 +13,7 @@ import 'empty_state.dart';
 import 'glass_surface.dart';
 
 /// Shared interactive weight chart card with date range chips (`3M`, `1Y`, `All`),
-/// a species & size healthy-range band, tap-to-open chart points, and a 10%/30d alert.
+/// optional data-dot toggle, clean Y-axis ticks, tap-to-open chart points, and a 10%/30d alert.
 class WeightInsightsCard extends ConsumerStatefulWidget {
   const WeightInsightsCard({
     super.key,
@@ -38,6 +38,7 @@ class WeightInsightsCard extends ConsumerStatefulWidget {
 
 class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
   WeightRangeFilter _range = WeightRangeFilter.allTime;
+  bool _showDots = true;
 
   @override
   Widget build(BuildContext context) {
@@ -100,23 +101,7 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
         .map((e) => (e, convertKgToUnit(e.value!, widget.weightUnit)))
         .toList();
 
-    final healthyRange = widget.pet != null
-        ? healthyWeightRangeFor(
-            species: widget.pet!.species,
-            sizeClass: widget.pet!.sizeClass,
-          )
-        : null;
-    final healthyMinDisplay = healthyRange != null
-        ? convertKgToUnit(healthyRange.minKg, widget.weightUnit)
-        : null;
-    final healthyMaxDisplay = healthyRange != null
-        ? convertKgToUnit(healthyRange.maxKg, widget.weightUnit)
-        : null;
-
     final deltaKg = analysis.deltaFromPreviousKg;
-    final deltaDisplay = deltaKg != null
-        ? convertKgToUnit(deltaKg, widget.weightUnit)
-        : null;
     final trendText = _buildTrendSentence(s, deltaKg);
 
     return GlassSurface(
@@ -160,43 +145,6 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                   ],
                 ),
               ),
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (deltaDisplay != null)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: (deltaDisplay >= 0
-                                ? AppColors.secondary
-                                : AppColors.peach)
-                            .withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Text(
-                        '${deltaDisplay >= 0 ? '+' : ''}${deltaDisplay.toStringAsFixed(1)} ${widget.weightUnit}',
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          color: onSurface,
-                        ),
-                      ),
-                    ),
-                  if (widget.onLogWeight != null) ...[
-                    if (deltaDisplay != null) const SizedBox(width: 8),
-                    FilledButton.tonal(
-                      onPressed: widget.onLogWeight,
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                      ),
-                      child: Text(s.weightLogAction),
-                    ),
-                  ],
-                ],
-              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -213,8 +161,16 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                   isDark: isDark,
                   onTap: () => setState(() => _range = filter),
                 ),
-                if (filter != WeightRangeFilter.allTime) const SizedBox(width: 8),
+                if (filter != WeightRangeFilter.allTime)
+                  const SizedBox(width: 8),
               ],
+              const Spacer(),
+              _DotsToggleChip(
+                label: s.weightDotsLabel,
+                selected: _showDots,
+                isDark: isDark,
+                onTap: () => setState(() => _showDots = !_showDots),
+              ),
             ],
           ),
           if (analysis.hasRapidChangeAlert &&
@@ -279,8 +235,6 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                       final geometry = _computeChartGeometry(
                         size: chartSize,
                         points: filteredPoints,
-                        healthyMin: healthyMinDisplay,
-                        healthyMax: healthyMaxDisplay,
                       );
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
@@ -290,8 +244,13 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                                 final tap = details.localPosition;
                                 int? bestIdx;
                                 double bestDist = 24.0;
-                                for (var i = 0; i < geometry.coords.length; i++) {
-                                  final dist = (geometry.coords[i] - tap).distance;
+                                for (
+                                  var i = 0;
+                                  i < geometry.coords.length;
+                                  i++
+                                ) {
+                                  final dist =
+                                      (geometry.coords[i] - tap).distance;
                                   if (dist <= bestDist) {
                                     bestDist = dist;
                                     bestIdx = i;
@@ -299,7 +258,9 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                                 }
                                 if (bestIdx != null) {
                                   HapticFeedback.selectionClick();
-                                  widget.onTapPoint!(filteredPoints[bestIdx].$1);
+                                  widget.onTapPoint!(
+                                    filteredPoints[bestIdx].$1,
+                                  );
                                 }
                               },
                         child: CustomPaint(
@@ -307,10 +268,8 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                           painter: _WeightChartPainter(
                             points: filteredPoints,
                             geometry: geometry,
-                            healthyMin: healthyMinDisplay,
-                            healthyMax: healthyMaxDisplay,
+                            showDots: _showDots,
                             lineColor: AppColors.peach,
-                            bandColor: AppColors.secondary,
                             labelColor: subtextColor,
                             gridColor: onSurface.withValues(alpha: 0.12),
                           ),
@@ -319,14 +278,6 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                     },
                   ),
           ),
-          if (healthyRange != null) ...[
-            const SizedBox(height: 10),
-            _HealthyRangeLegend(
-              healthyRange: healthyRange,
-              latestKg: analysis.latestKg,
-              weightUnit: widget.weightUnit,
-            ),
-          ],
         ],
       ),
     );
@@ -337,7 +288,9 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
     final absDelta = deltaKg.abs();
     if (absDelta < 0.05) return s.weightTrendSteady;
     final formatted = formatWeightValue(absDelta, widget.weightUnit);
-    return deltaKg > 0 ? s.weightTrendUp(formatted) : s.weightTrendDown(formatted);
+    return deltaKg > 0
+        ? s.weightTrendUp(formatted)
+        : s.weightTrendDown(formatted);
   }
 }
 
@@ -366,8 +319,8 @@ class _RangeFilterChip extends StatelessWidget {
           color: selected
               ? AppColors.peach
               : (isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.white.withValues(alpha: 0.50)),
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.white.withValues(alpha: 0.50)),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected
@@ -387,93 +340,56 @@ class _RangeFilterChip extends StatelessWidget {
   }
 }
 
-class _HealthyRangeLegend extends ConsumerWidget {
-  const _HealthyRangeLegend({
-    required this.healthyRange,
-    required this.latestKg,
-    required this.weightUnit,
+class _DotsToggleChip extends StatelessWidget {
+  const _DotsToggleChip({
+    required this.label,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
   });
 
-  final HealthyWeightRange healthyRange;
-  final double latestKg;
-  final String weightUnit;
+  final String label;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final s = ref.watch(stringsProvider);
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final onSurface = theme.colorScheme.onSurface;
-    final subtextColor = theme.colorScheme.onSurfaceVariant;
-
-    final minDisplay = convertKgToUnit(healthyRange.minKg, weightUnit);
-    final maxDisplay = convertKgToUnit(healthyRange.maxKg, weightUnit);
-    final decimals = maxDisplay < 1.0 ? 2 : 1;
-    final rangeText =
-        '${minDisplay.toStringAsFixed(decimals)}–${maxDisplay.toStringAsFixed(decimals)} $weightUnit';
-
-    final String statusLabel;
-    final Color statusColor;
-    if (latestKg < healthyRange.minKg) {
-      statusLabel = s.weightBelowRange;
-      statusColor = AppColors.peach;
-    } else if (latestKg > healthyRange.maxKg) {
-      statusLabel = s.weightAboveRange;
-      statusColor = AppColors.overdue;
-    } else {
-      statusLabel = s.weightInRange;
-      statusColor = AppColors.secondary;
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+    final fg = selected ? AppColors.ink : theme.colorScheme.onSurfaceVariant;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.butter.withValues(alpha: 0.85)
+              : (isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.white.withValues(alpha: 0.45)),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected
+                ? AppColors.butter
+                : Colors.white.withValues(alpha: isDark ? 0.18 : 0.75),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 12,
-              height: 12,
-              decoration: BoxDecoration(
-                color: AppColors.secondary.withValues(alpha: 0.25),
-                borderRadius: BorderRadius.circular(4),
-                border: Border.all(
-                  color: AppColors.secondary.withValues(alpha: 0.6),
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                s.weightHealthyRangeLabel(rangeText),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: onSurface,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.16),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: Text(
-                statusLabel,
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: statusColor,
-                  fontWeight: FontWeight.w800,
-                ),
+            Icon(Icons.scatter_plot_rounded, size: 14, color: fg),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: fg,
               ),
             ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(
-          s.weightVetGuideNote,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: subtextColor,
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -484,8 +400,7 @@ class _ChartGeometry {
     required this.topPad,
     required this.chartWidth,
     required this.chartHeight,
-    required this.yMin,
-    required this.yRange,
+    required this.axis,
     required this.coords,
   });
 
@@ -493,9 +408,11 @@ class _ChartGeometry {
   final double topPad;
   final double chartWidth;
   final double chartHeight;
-  final double yMin;
-  final double yRange;
+  final WeightAxisScale axis;
   final List<Offset> coords;
+
+  double get yMin => axis.min;
+  double get yRange => math.max(0.1, axis.max - axis.min);
 
   double yForValue(double value) {
     final normalized = ((value - yMin) / yRange).clamp(0.0, 1.0);
@@ -506,8 +423,6 @@ class _ChartGeometry {
 _ChartGeometry _computeChartGeometry({
   required Size size,
   required List<(Event, double)> points,
-  double? healthyMin,
-  double? healthyMax,
 }) {
   const leftPad = 38.0;
   const rightPad = 12.0;
@@ -517,26 +432,15 @@ _ChartGeometry _computeChartGeometry({
   final chartWidth = math.max(1.0, size.width - leftPad - rightPad);
   final chartHeight = math.max(1.0, size.height - topPad - bottomPad);
 
-  final allValues = <double>[
-    for (final p in points) p.$2,
-    ?healthyMin,
-    ?healthyMax,
-  ];
-  final rawMin = allValues.reduce(math.min);
-  final rawMax = allValues.reduce(math.max);
-  final span = math.max(0.5, rawMax - rawMin);
-  final yMin = math.max(0.0, rawMin - span * 0.15);
-  final yMax = rawMax + span * 0.15;
-  final yRange = math.max(0.2, yMax - yMin);
+  final axis = computeNiceWeightAxis([for (final p in points) p.$2]);
+  final yMin = axis.min;
+  final yRange = math.max(0.1, axis.max - axis.min);
 
   final coords = <Offset>[];
   if (points.length == 1) {
     final normalized = ((points.first.$2 - yMin) / yRange).clamp(0.0, 1.0);
     coords.add(
-      Offset(
-        leftPad + chartWidth / 2,
-        topPad + chartHeight * (1 - normalized),
-      ),
+      Offset(leftPad + chartWidth / 2, topPad + chartHeight * (1 - normalized)),
     );
   } else {
     final firstMs = points.first.$1.occurredAt.millisecondsSinceEpoch;
@@ -559,8 +463,7 @@ _ChartGeometry _computeChartGeometry({
     topPad: topPad,
     chartWidth: chartWidth,
     chartHeight: chartHeight,
-    yMin: yMin,
-    yRange: yRange,
+    axis: axis,
     coords: coords,
   );
 }
@@ -569,20 +472,16 @@ class _WeightChartPainter extends CustomPainter {
   const _WeightChartPainter({
     required this.points,
     required this.geometry,
-    required this.healthyMin,
-    required this.healthyMax,
+    required this.showDots,
     required this.lineColor,
-    required this.bandColor,
     required this.labelColor,
     required this.gridColor,
   });
 
   final List<(Event, double)> points;
   final _ChartGeometry geometry;
-  final double? healthyMin;
-  final double? healthyMax;
+  final bool showDots;
   final Color lineColor;
-  final Color bandColor;
   final Color labelColor;
   final Color gridColor;
 
@@ -595,53 +494,21 @@ class _WeightChartPainter extends CustomPainter {
     final chartWidth = geometry.chartWidth;
     final chartHeight = geometry.chartHeight;
 
-    // Healthy range band behind grid and data line
-    if (healthyMin != null && healthyMax != null) {
-      final yTop = geometry.yForValue(healthyMax!);
-      final yBottom = geometry.yForValue(healthyMin!);
-      final bandRect = Rect.fromLTRB(
-        leftPad,
-        math.min(yTop, yBottom),
-        leftPad + chartWidth,
-        math.max(yTop, yBottom),
-      );
-      canvas.drawRect(
-        bandRect,
-        Paint()..color = bandColor.withValues(alpha: 0.14),
-      );
-      final edgePaint = Paint()
-        ..color = bandColor.withValues(alpha: 0.38)
-        ..strokeWidth = 1;
-      canvas.drawLine(
-        Offset(leftPad, bandRect.top),
-        Offset(leftPad + chartWidth, bandRect.top),
-        edgePaint,
-      );
-      canvas.drawLine(
-        Offset(leftPad, bandRect.bottom),
-        Offset(leftPad + chartWidth, bandRect.bottom),
-        edgePaint,
-      );
-    }
-
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
 
-    for (var i = 0; i <= 2; i++) {
-      final t = i / 2;
-      final y = topPad + chartHeight * (1 - t);
+    for (final tick in geometry.axis.ticks) {
+      final y = geometry.yForValue(tick);
       canvas.drawLine(
         Offset(leftPad, y),
         Offset(leftPad + chartWidth, y),
         gridPaint,
       );
 
-      final v = geometry.yMin + geometry.yRange * t;
-      final decimals = geometry.yRange < 2.0 ? 2 : 1;
       final tp = TextPainter(
         text: TextSpan(
-          text: v.toStringAsFixed(decimals),
+          text: formatAxisTick(tick),
           style: TextStyle(
             fontSize: 10,
             color: labelColor,
@@ -687,15 +554,17 @@ class _WeightChartPainter extends CustomPainter {
       canvas.drawPath(linePath, strokePaint);
     }
 
-    final dotFill = Paint()..color = lineColor;
-    final dotStroke = Paint()
-      ..color = Colors.white
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
+    if (showDots || coords.length == 1) {
+      final dotFill = Paint()..color = lineColor;
+      final dotStroke = Paint()
+        ..color = Colors.white
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
 
-    for (final c in coords) {
-      canvas.drawCircle(c, 5, dotFill);
-      canvas.drawCircle(c, 5, dotStroke);
+      for (final c in coords) {
+        canvas.drawCircle(c, 5, dotFill);
+        canvas.drawCircle(c, 5, dotStroke);
+      }
     }
 
     final dateIndices = coords.length == 1 ? [0] : [0, coords.length - 1];
@@ -712,8 +581,10 @@ class _WeightChartPainter extends CustomPainter {
         ),
         textDirection: ui.TextDirection.ltr,
       )..layout();
-      final x = (coords[idx].dx - tp.width / 2)
-          .clamp(leftPad, leftPad + chartWidth - tp.width);
+      final x = (coords[idx].dx - tp.width / 2).clamp(
+        leftPad,
+        leftPad + chartWidth - tp.width,
+      );
       tp.paint(canvas, Offset(x, topPad + chartHeight + 6));
     }
   }
@@ -721,10 +592,8 @@ class _WeightChartPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _WeightChartPainter oldDelegate) {
     return oldDelegate.points != points ||
-        oldDelegate.healthyMin != healthyMin ||
-        oldDelegate.healthyMax != healthyMax ||
+        oldDelegate.showDots != showDots ||
         oldDelegate.lineColor != lineColor ||
-        oldDelegate.bandColor != bandColor ||
         oldDelegate.labelColor != labelColor ||
         oldDelegate.gridColor != gridColor;
   }

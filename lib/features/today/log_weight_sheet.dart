@@ -93,14 +93,13 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
       _weightError = null;
     });
     try {
-      final raw = double.parse(_controller.text.trim().replaceAll(',', '.'));
       final db = ref.read(appDatabaseProvider);
       final eventId = await db.addEvent(
         householdId: widget.pet.householdId,
         petId: widget.pet.id,
         type: EventType.weight,
         subtype: 'weigh_in',
-        title: 'Weight: ${raw.toStringAsFixed(1)} $_unit',
+        title: EventType.weight.label,
         value: double.parse(kg.toStringAsFixed(2)),
         occurredAt: widget.occurredAt ?? DateTime.now(),
       );

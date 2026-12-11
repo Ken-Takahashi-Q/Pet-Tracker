@@ -9,8 +9,10 @@ import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
+import '../../domain/event_display.dart';
 import '../../domain/reminder_schedule.dart';
 import 'add_reminder_sheet.dart';
 
@@ -238,6 +240,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: _CalendarReminderRow(
                       reminder: r,
+                      pet: pets.where((p) => p.id == r.petId).firstOrNull,
                       petName: petNameById[r.petId] ?? 'Pet',
                       onTap: () => _openReminderDetail(
                         r,
@@ -280,6 +283,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: _CalendarReminderRow(
                       reminder: r,
+                      pet: pets.where((p) => p.id == r.petId).firstOrNull,
                       petName: petNameById[r.petId] ?? 'Pet',
                       showDate: true,
                       onTap: () => _openReminderDetail(
@@ -458,26 +462,29 @@ class _MonthGrid extends StatelessWidget {
   }
 }
 
-class _CalendarReminderRow extends StatelessWidget {
+class _CalendarReminderRow extends ConsumerWidget {
   const _CalendarReminderRow({
     required this.reminder,
     required this.petName,
     required this.onComplete,
     required this.onDelete,
+    this.pet,
     this.onTap,
     this.showDate = false,
   });
 
   final Reminder reminder;
   final String petName;
+  final Pet? pet;
   final VoidCallback onComplete;
   final VoidCallback onDelete;
   final VoidCallback? onTap;
   final bool showDate;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final repeatLabel = reminder.repeatEvery != null && reminder.repeatUnit != null
@@ -516,17 +523,33 @@ class _CalendarReminderRow extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    reminder.title,
+                    localizedReminderTitle(reminder, s),
                     style: theme.textTheme.bodyMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                       color: onSurface,
                     ),
                   ),
-                  Text(
-                    '$dateText$petName • $repeatLabel',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: subtextColor,
-                    ),
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      PetAvatarArt(
+                        species: pet?.species ?? 'dog',
+                        photoRef: pet?.photoRef,
+                        size: 18,
+                        borderRadius: 9,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          '$dateText$petName • $repeatLabel',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: subtextColor,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),

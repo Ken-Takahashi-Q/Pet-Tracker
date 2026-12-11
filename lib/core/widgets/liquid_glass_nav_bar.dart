@@ -40,7 +40,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
     (Icons.check_rounded, Icons.check_circle_rounded),
     (Icons.timeline_rounded, Icons.auto_stories_rounded),
     (Icons.payments_outlined, Icons.payments_rounded),
-    (Icons.favorite_border_rounded, Icons.favorite_rounded),
+    (Icons.pets_outlined, Icons.pets_rounded),
   ];
 
   @override
@@ -106,12 +106,11 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final innerWidth = constraints.maxWidth;
-          final tabWidth = ((innerWidth - _centerZoneWidth) / 4)
-              .clamp(0.0, double.infinity);
-          final dropletLeft = _dropletLeftFor(
-            widget.selectedIndex,
-            tabWidth,
+          final tabWidth = ((innerWidth - _centerZoneWidth) / 4).clamp(
+            0.0,
+            double.infinity,
           );
+          final dropletLeft = _dropletLeftFor(widget.selectedIndex, tabWidth);
 
           return Stack(
             clipBehavior: Clip.none,
@@ -130,9 +129,7 @@ class _LiquidGlassNavBarState extends State<LiquidGlassNavBar> {
                       gradient: LinearGradient(
                         colors: [
                           Colors.white.withValues(alpha: 0.0),
-                          Colors.white.withValues(
-                            alpha: isDark ? 0.3 : 0.9,
-                          ),
+                          Colors.white.withValues(alpha: isDark ? 0.3 : 0.9),
                           Colors.white.withValues(alpha: 0.0),
                         ],
                       ),
@@ -240,7 +237,8 @@ class _LiquidDropletPill extends StatelessWidget {
         ),
         boxShadow: [
           BoxShadow(
-            color: const Color(0xFF463C32).withValues(alpha: isDark ? 0.22 : 0.06),
+            color: const Color(0xFF463C32)
+                .withValues(alpha: isDark ? 0.22 : 0.06),
             blurRadius: 10,
             offset: const Offset(0, 3),
           ),
@@ -270,8 +268,9 @@ class _LiquidTabItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final activeColor = isDark ? Colors.white : AppColors.ink;
-    final inactiveColor =
-        isDark ? Colors.white.withValues(alpha: 0.65) : AppColors.navInk;
+    final inactiveColor = isDark
+        ? Colors.white.withValues(alpha: 0.65)
+        : AppColors.navInk;
     final color = selected ? activeColor : inactiveColor;
 
     return GestureDetector(
@@ -300,11 +299,12 @@ class _LiquidTabItem extends StatelessWidget {
             const SizedBox(height: 2),
             AnimatedDefaultTextStyle(
               duration: const Duration(milliseconds: 200),
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontSize: 11,
-                        fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-                        color: color,
-                      ) ??
+              style:
+                  Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
+                    color: color,
+                  ) ??
                   TextStyle(
                     fontSize: 11,
                     fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
@@ -325,10 +325,7 @@ class _LiquidTabItem extends StatelessWidget {
 }
 
 class _GlossyPlusOrb extends StatelessWidget {
-  const _GlossyPlusOrb({
-    required this.isOpen,
-    required this.onTap,
-  });
+  const _GlossyPlusOrb({required this.isOpen, required this.onTap});
 
   final bool isOpen;
   final VoidCallback onTap;

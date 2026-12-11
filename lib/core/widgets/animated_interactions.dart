@@ -118,16 +118,14 @@ class _DelayedRevealState extends State<_DelayedReveal> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedOpacity(
-      opacity: _visible ? 1.0 : 0.0,
+    // No AnimatedOpacity here: an opacity layer wraps its children in a
+    // saveLayer, so a BackdropFilter inside it only blurs the layer's own
+    // (empty) content and pops in when the fade ends. Slide only.
+    return AnimatedSlide(
+      offset: _visible ? Offset.zero : Offset(0, widget.offsetY / 100.0),
       duration: widget.duration,
       curve: Curves.easeOutCubic,
-      child: AnimatedSlide(
-        offset: _visible ? Offset.zero : Offset(0, widget.offsetY / 100.0),
-        duration: widget.duration,
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
+      child: widget.child,
     );
   }
 }
@@ -163,9 +161,13 @@ class GlassSegmentedControl<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final selectedIndex = options.indexOf(selected).clamp(0, options.length - 1);
+    final selectedIndex = options
+        .indexOf(selected)
+        .clamp(0, options.length - 1);
     final count = options.length;
-    final alignX = count <= 1 ? 0.0 : -1.0 + (2.0 * selectedIndex / (count - 1));
+    final alignX = count <= 1
+        ? 0.0
+        : -1.0 + (2.0 * selectedIndex / (count - 1));
 
     return GlassSurface(
       borderRadius: borderRadius,
@@ -236,24 +238,27 @@ class GlassSegmentedControl<T> extends StatelessWidget {
                                 option == selected
                                     ? (isDark ? Colors.white : AppColors.ink)
                                     : Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
+                                          .colorScheme
+                                          .onSurfaceVariant,
                               )
                             : AnimatedDefaultTextStyle(
                                 duration: const Duration(milliseconds: 200),
-                                style: (Theme.of(context).textTheme.labelLarge ??
-                                        const TextStyle())
-                                    .copyWith(
-                                  fontSize: fontSize,
-                                  fontWeight: option == selected
-                                      ? FontWeight.w800
-                                      : FontWeight.w700,
-                                  color: option == selected
-                                      ? (isDark ? Colors.white : AppColors.ink)
-                                      : Theme.of(context)
-                                          .colorScheme
-                                          .onSurfaceVariant,
-                                ),
+                                style:
+                                    (Theme.of(context).textTheme.labelLarge ??
+                                            const TextStyle())
+                                        .copyWith(
+                                          fontSize: fontSize,
+                                          fontWeight: option == selected
+                                              ? FontWeight.w800
+                                              : FontWeight.w700,
+                                          color: option == selected
+                                              ? (isDark
+                                                    ? Colors.white
+                                                    : AppColors.ink)
+                                              : Theme.of(context)
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                        ),
                                 child: Text(
                                   labelBuilder!(option),
                                   maxLines: 1,

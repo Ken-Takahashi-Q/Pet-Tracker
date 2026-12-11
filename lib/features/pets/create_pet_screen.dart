@@ -12,6 +12,8 @@ import '../../core/widgets/breed_picker_field.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
+import '../../core/widgets/pet_photo_cropper.dart';
+import '../../core/widgets/pet_photo_image.dart';
 import '../../data/local/database_providers.dart';
 
 /// Screen 2: Create Pet (`CreatePet.dc.html` + `RunHome.dc.html` celebration).
@@ -34,6 +36,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
   bool _adoptionManuallyEdited = false;
   String _sizeClass = 'medium';
   String? _photoRef;
+  Uint8List? _originalPhotoBytes;
   bool _saving = false;
 
   String? _nameError;
@@ -60,11 +63,37 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
   Future<void> _pickPhoto() async {
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      maxWidth: 1024,
-      imageQuality: 85,
+      maxWidth: 1600,
+      imageQuality: 90,
     );
-    if (picked != null && mounted) {
-      setState(() => _photoRef = picked.path);
+    if (picked == null || !mounted) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    final croppedDataUrl = await showPetPhotoCropper(
+      context,
+      imageBytes: bytes,
+    );
+    if (croppedDataUrl != null && mounted) {
+      setState(() {
+        _originalPhotoBytes = bytes;
+        _photoRef = croppedDataUrl;
+      });
+    }
+  }
+
+  Future<void> _recropPhoto() async {
+    final bytes = _originalPhotoBytes ??
+        (_photoRef != null ? await readPetPhotoBytes(_photoRef!) : null);
+    if (bytes == null || !mounted) return;
+    final croppedDataUrl = await showPetPhotoCropper(
+      context,
+      imageBytes: bytes,
+    );
+    if (croppedDataUrl != null && mounted) {
+      setState(() {
+        _originalPhotoBytes ??= bytes;
+        _photoRef = croppedDataUrl;
+      });
     }
   }
 
@@ -232,8 +261,8 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
     );
   }
 
-  String _formatDate(DateTime? date, String emptyHint) {
-    if (date == null) return emptyHint;
+  String _formatDate(DateTime? date) {
+    if (date == null) return '';
     const months = [
       'Jan',
       'Feb',
@@ -346,8 +375,10 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                               ),
                             ),
                             const SizedBox(height: 10),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              alignment: WrapAlignment.center,
                               children: [
                                 PressableScale(
                                   onTap: _pickPhoto,
@@ -382,10 +413,41 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                   ),
                                 ),
                                 if (_photoRef != null) ...[
-                                  const SizedBox(width: 8),
                                   PressableScale(
-                                    onTap: () =>
-                                        setState(() => _photoRef = null),
+                                    onTap: _recropPhoto,
+                                    child: GlassSurface(
+                                      borderRadius: 22,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 10,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            Icons.crop_rounded,
+                                            size: 16,
+                                            color: theme.colorScheme.onSurface,
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            s.recropPhoto,
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w800,
+                                                  color: theme
+                                                      .colorScheme.onSurface,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  PressableScale(
+                                    onTap: () => setState(() {
+                                      _photoRef = null;
+                                      _originalPhotoBytes = null;
+                                    }),
                                     child: GlassSurface(
                                       borderRadius: 22,
                                       padding: const EdgeInsets.symmetric(
@@ -434,7 +496,6 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                               ),
                               decoration: const InputDecoration(
                                 border: InputBorder.none,
-                                hintText: 'e.g. Mochi',
                               ),
                             ),
                           ),
@@ -555,7 +616,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                             species: _species == 'other'
                                 ? _customSpeciesController.text
                                 : _species,
-                            hintText: s.breedHint,
+                            isThai: s.isThai,
                           ),
                         ],
                       ),
@@ -588,10 +649,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                             children: [
                                               Expanded(
                                                 child: Text(
-                                                  _formatDate(
-                                                    _birthDate,
-                                                    s.selectBirthdayHint,
-                                                  ),
+                                                  _formatDate(_birthDate),
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,
@@ -652,10 +710,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                             children: [
                                               Expanded(
                                                 child: Text(
-                                                  _formatDate(
-                                                    _adoptionDate,
-                                                    s.selectAdoptionDateHint,
-                                                  ),
+                                                  _formatDate(_adoptionDate),
                                                   maxLines: 1,
                                                   overflow:
                                                       TextOverflow.ellipsis,

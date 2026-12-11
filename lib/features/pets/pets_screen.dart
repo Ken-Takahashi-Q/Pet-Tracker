@@ -14,10 +14,7 @@ import '../../data/local/database_providers.dart';
 
 /// Screen 8: Pets list — active pets with drag-to-reorder and profile links.
 class PetsScreen extends ConsumerWidget {
-  const PetsScreen({
-    super.key,
-    required this.onAddPet,
-  });
+  const PetsScreen({super.key, required this.onAddPet});
 
   final VoidCallback onAddPet;
 
@@ -46,10 +43,7 @@ class PetsScreen extends ConsumerWidget {
             alignment: Alignment.centerLeft,
             child: Text(
               s.yourPets,
-              style: AppTheme.headingStyle(
-                fontSize: 28,
-                color: onSurface,
-              ),
+              style: AppTheme.headingStyle(fontSize: 28, color: onSurface),
             ),
           ),
         ),
@@ -89,10 +83,7 @@ class PetsScreen extends ConsumerWidget {
                   final scale = lerpDouble(1.0, 1.02, animation.value);
                   return Transform.scale(
                     scale: scale,
-                    child: Material(
-                      color: Colors.transparent,
-                      child: child,
-                    ),
+                    child: Material(color: Colors.transparent, child: child),
                   );
                 },
                 child: child,
@@ -159,28 +150,8 @@ class PetsScreen extends ConsumerWidget {
                             ],
                           ),
                         ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFCFE3D6),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Text(
-                            s.allUpToDate,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: AppColors.ink,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
                         const SizedBox(width: 6),
-                        Icon(
-                          Icons.chevron_right,
-                          color: subtextColor,
-                        ),
+                        Icon(Icons.chevron_right, color: subtextColor),
                       ],
                     ),
                   ),

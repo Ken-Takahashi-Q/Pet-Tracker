@@ -12,15 +12,14 @@ import '../../core/widgets/breed_picker_field.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
+import '../../core/widgets/pet_photo_cropper.dart';
+import '../../core/widgets/pet_photo_image.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 
 /// Opens a Liquid Glass bottom sheet to edit [pet] or delete it.
 /// Returns `'saved'`, `'deleted'`, or `null`.
-Future<String?> showEditPetSheet(
-  BuildContext context, {
-  required Pet pet,
-}) {
+Future<String?> showEditPetSheet(BuildContext context, {required Pet pet}) {
   return showModalBottomSheet<String>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -50,6 +49,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
   DateTime? _adoptionDate;
   late String _sizeClass;
   String? _photoRef;
+  Uint8List? _originalPhotoBytes;
   bool _saving = false;
   String? _nameError;
   String? _speciesError;
@@ -68,8 +68,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
     _nameController = TextEditingController(text: widget.pet.name);
     _speciesController = TextEditingController(text: widget.pet.species);
     _breedController = TextEditingController(text: widget.pet.breed ?? '');
-    _microchipController =
-        TextEditingController(text: widget.pet.microchip ?? '');
+    _microchipController = TextEditingController(
+      text: widget.pet.microchip ?? '',
+    );
     _notesController = TextEditingController(text: widget.pet.notes ?? '');
     _birthDate = widget.pet.birthDate;
     _adoptionDate = widget.pet.adoptionDate;
@@ -90,11 +91,37 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
   Future<void> _pickPhoto() async {
     final picked = await ImagePicker().pickImage(
       source: ImageSource.gallery,
-      maxWidth: 1024,
-      imageQuality: 85,
+      maxWidth: 1600,
+      imageQuality: 90,
     );
-    if (picked != null && mounted) {
-      setState(() => _photoRef = picked.path);
+    if (picked == null || !mounted) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    final croppedDataUrl = await showPetPhotoCropper(
+      context,
+      imageBytes: bytes,
+    );
+    if (croppedDataUrl != null && mounted) {
+      setState(() {
+        _originalPhotoBytes = bytes;
+        _photoRef = croppedDataUrl;
+      });
+    }
+  }
+
+  Future<void> _recropPhoto() async {
+    final bytes = _originalPhotoBytes ??
+        (_photoRef != null ? await readPetPhotoBytes(_photoRef!) : null);
+    if (bytes == null || !mounted) return;
+    final croppedDataUrl = await showPetPhotoCropper(
+      context,
+      imageBytes: bytes,
+    );
+    if (croppedDataUrl != null && mounted) {
+      setState(() {
+        _originalPhotoBytes ??= bytes;
+        _photoRef = croppedDataUrl;
+      });
     }
   }
 
@@ -174,15 +201,14 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
 
     final nameError = name.isEmpty ? s.enterPetNameWarning : null;
     final speciesError = species.isEmpty ? s.enterSpeciesWarning : null;
-    final adoptionError = (birthDay != null &&
+    final adoptionError =
+        (birthDay != null &&
             adoptionDay != null &&
             adoptionDay.isBefore(birthDay))
         ? s.adoptionBeforeBirthdayWarning
         : null;
 
-    if (nameError != null ||
-        speciesError != null ||
-        adoptionError != null) {
+    if (nameError != null || speciesError != null || adoptionError != null) {
       setState(() {
         _nameError = nameError;
         _speciesError = speciesError;
@@ -193,7 +219,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
 
     setState(() => _saving = true);
     try {
-      await ref.read(appDatabaseProvider).updatePet(
+      await ref
+          .read(appDatabaseProvider)
+          .updatePet(
             id: widget.pet.id,
             name: name,
             species: species.toLowerCase(),
@@ -294,8 +322,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
               color: isDark
                   ? const Color(0xFF221F1C).withValues(alpha: 0.72)
                   : Colors.white.withValues(alpha: 0.68),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(32)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(32),
+              ),
               border: Border(
                 top: BorderSide(
                   color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
@@ -353,16 +382,67 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                           Center(
                             child: Column(
                               children: [
-                                PetAvatarArt(
-                                  species: _speciesController.text.isEmpty
-                                      ? widget.pet.species
-                                      : _speciesController.text,
-                                  photoRef: _photoRef,
-                                  size: 88,
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    PetAvatarArt(
+                                      species: _speciesController.text.isEmpty
+                                          ? widget.pet.species
+                                          : _speciesController.text,
+                                      photoRef: _photoRef,
+                                      size: 88,
+                                    ),
+                                    if (_photoRef != null)
+                                      Positioned(
+                                        right: -2,
+                                        bottom: -2,
+                                        child: Semantics(
+                                          button: true,
+                                          label: s.recropPhoto,
+                                          child: Tooltip(
+                                            message: s.recropPhoto,
+                                            child: PressableScale(
+                                              onTap: _recropPhoto,
+                                              child: Container(
+                                                width: 30,
+                                                height: 30,
+                                                decoration: BoxDecoration(
+                                                  shape: BoxShape.circle,
+                                                  color: AppColors.peach,
+                                                  border: Border.all(
+                                                    color: Colors.white,
+                                                    width: 2,
+                                                  ),
+                                                  boxShadow: [
+                                                    BoxShadow(
+                                                      color: AppColors.ink
+                                                          .withValues(
+                                                        alpha: 0.2,
+                                                      ),
+                                                      blurRadius: 6,
+                                                      offset:
+                                                          const Offset(0, 2),
+                                                    ),
+                                                  ],
+                                                ),
+                                                alignment: Alignment.center,
+                                                child: const Icon(
+                                                  Icons.crop_rounded,
+                                                  size: 15,
+                                                  color: AppColors.ink,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                                 const SizedBox(height: 8),
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                Wrap(
+                                  spacing: 4,
+                                  runSpacing: 4,
+                                  alignment: WrapAlignment.center,
                                   children: [
                                     TextButton.icon(
                                       onPressed: _pickPhoto,
@@ -378,8 +458,10 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                     ),
                                     if (_photoRef != null)
                                       TextButton(
-                                        onPressed: () =>
-                                            setState(() => _photoRef = null),
+                                        onPressed: () => setState(() {
+                                          _photoRef = null;
+                                          _originalPhotoBytes = null;
+                                        }),
                                         child: Text(
                                           s.removePhoto,
                                           style: const TextStyle(
@@ -396,8 +478,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                           _EditLabel('Name', subtextColor),
                           GlassSurface(
                             borderRadius: 16,
-                            borderColor:
-                                _nameError != null ? AppColors.overdue : null,
+                            borderColor: _nameError != null
+                                ? AppColors.overdue
+                                : null,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: TextField(
                               controller: _nameController,
@@ -419,7 +502,8 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                               for (final (value, label) in _speciesPresets)
                                 ChoiceChip(
                                   label: Text(label),
-                                  selected: _speciesController.text
+                                  selected:
+                                      _speciesController.text
                                           .trim()
                                           .toLowerCase() ==
                                       value,
@@ -460,7 +544,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                           BreedPickerField(
                             controller: _breedController,
                             species: _speciesController.text,
-                            hintText: s.breedHint,
+                            isThai: s.isThai,
                           ),
                           const SizedBox(height: 12),
                           Row(
@@ -482,9 +566,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                           _formatDate(_birthDate),
                                           style: theme.textTheme.bodyMedium
                                               ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: onSurface,
-                                          ),
+                                                fontWeight: FontWeight.w700,
+                                                color: onSurface,
+                                              ),
                                         ),
                                       ),
                                     ),
@@ -512,9 +596,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                           _formatDate(_adoptionDate),
                                           style: theme.textTheme.bodyMedium
                                               ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: onSurface,
-                                          ),
+                                                fontWeight: FontWeight.w700,
+                                                color: onSurface,
+                                              ),
                                         ),
                                       ),
                                     ),
@@ -560,7 +644,8 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                               textCapitalization: TextCapitalization.sentences,
                               decoration: const InputDecoration(
                                 border: InputBorder.none,
-                                hintText: 'Allergies, vet contact, preferences...',
+                                hintText:
+                                    'Allergies, vet contact, preferences...',
                               ),
                             ),
                           ),
@@ -613,10 +698,8 @@ class _EditLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Text(
         text,
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: color,
-            ),
+        style: Theme.of(context).textTheme.labelMedium
+            ?.copyWith(fontWeight: FontWeight.w800, color: color),
       ),
     );
   }

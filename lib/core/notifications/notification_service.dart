@@ -25,6 +25,10 @@ class NotificationService {
   static const String _channelName = 'Pet care reminders';
   static const String _channelDescription =
       'Upcoming vaccines, medications, vet visits, and daily care reminders.';
+  static const String _inviteChannelId = 'pet_home_invites';
+  static const String _inviteChannelName = 'Home invitations';
+  static const String _inviteChannelDescription =
+      'Notifications for home join requests and acceptance updates.';
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -145,6 +149,42 @@ class NotificationService {
       scheduledCount++;
     }
     return scheduledCount;
+  }
+
+  /// Cancels all scheduled OS notifications.
+  Future<void> cancelAll() async {
+    if (kIsWeb) return;
+    await initialize();
+    await _plugin.cancelAll();
+  }
+
+  /// Fires an immediate local OS notification (used for home invite alerts).
+  Future<void> showInstantNotification({
+    required int id,
+    required String title,
+    required String body,
+  }) async {
+    if (kIsWeb) return;
+    await initialize();
+    await _plugin.show(
+      id,
+      title,
+      body,
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          _inviteChannelId,
+          _inviteChannelName,
+          channelDescription: _inviteChannelDescription,
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+        ),
+      ),
+    );
   }
 
   /// Fires an immediate test notification to verify permissions and battery-saver behavior.
