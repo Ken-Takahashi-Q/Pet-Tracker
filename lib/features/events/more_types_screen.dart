@@ -1,0 +1,322 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/l10n/app_strings.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/ambient_background.dart';
+import '../../core/widgets/glass_surface.dart';
+import '../../data/local/tables.dart';
+import '../../domain/presets.dart';
+
+/// Selection returned from [MoreTypesScreen] so [AppShell] can open the
+/// matching [AddEventFormSheet] pre-populated with preset label and subtype.
+class MoreEventPick {
+  const MoreEventPick({
+    required this.type,
+    required this.label,
+    this.subtype,
+  });
+
+  final EventType type;
+  final String label;
+  final String? subtype;
+}
+
+/// Matches `More.dc.html`: searchable preset & type directory ("Add something").
+class MoreTypesScreen extends ConsumerStatefulWidget {
+  const MoreTypesScreen({super.key});
+
+  @override
+  ConsumerState<MoreTypesScreen> createState() => _MoreTypesScreenState();
+}
+
+class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _query = '';
+
+  static const List<Preset> _popularPresets = [
+    Preset(EventType.vaccine, 'rabies', 'Rabies'),
+    Preset(EventType.medication, 'flea_tick', 'Flea and tick'),
+    Preset(EventType.grooming, 'nail_trim', 'Nail trim'),
+    Preset(EventType.weight, 'weigh_in', 'Weight check'),
+  ];
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _selectPreset(Preset preset) {
+    if (context.canPop()) {
+      context.pop(
+        MoreEventPick(
+          type: preset.type,
+          label: preset.label,
+          subtype: preset.subtype,
+        ),
+      );
+    }
+  }
+
+  void _selectType(EventType type) {
+    if (context.canPop()) {
+      context.pop(MoreEventPick(type: type, label: type.label));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
+    final isSearching = _query.trim().isNotEmpty;
+    final matchingPresets = searchPresets(_query);
+
+    return Scaffold(
+      body: AmbientBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  GestureDetector(
+                    onTap: () {
+                      if (context.canPop()) context.pop();
+                    },
+                    child: GlassSurface(
+                      borderRadius: 22,
+                      child: SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: Center(
+                          child: Icon(
+                            Icons.chevron_left,
+                            color: theme.colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Text(
+                    s.addSomething,
+                    style: AppTheme.headingStyle(
+                      fontSize: 22,
+                      color: theme.colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(width: 44),
+                ],
+              ),
+              const SizedBox(height: 16),
+              GlassSurface(
+                borderRadius: 24,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _query = value),
+                  decoration: InputDecoration(
+                    border: InputBorder.none,
+                    hintText: s.searchMoreHint,
+                    prefixIcon: const Icon(Icons.search),
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              if (isSearching) ...[
+                Text(
+                  s.results,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (matchingPresets.isEmpty)
+                  GlassSurface(
+                    borderRadius: 24,
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'No matching types for "$_query"',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: AppColors.subtext,
+                      ),
+                    ),
+                  )
+                else
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final preset in matchingPresets)
+                        _CoralChip(
+                          label: preset.label,
+                          onTap: () => _selectPreset(preset),
+                        ),
+                    ],
+                  ),
+              ] else ...[
+                Text(
+                  s.popular,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.6,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final preset in _popularPresets)
+                      _CoralChip(
+                        label: preset.label,
+                        onTap: () => _selectPreset(preset),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                _CategoryGroup(
+                  title: s.categoryLabel(EventCategory.health).toUpperCase(),
+                  types: const [EventType.symptom, EventType.grooming],
+                  labelFor: s.eventTypeLabel,
+                  onSelect: _selectType,
+                ),
+                const SizedBox(height: 10),
+                _CategoryGroup(
+                  title: s.categoryLabel(EventCategory.dailyCare).toUpperCase(),
+                  types: const [
+                    EventType.meal,
+                    EventType.water,
+                    EventType.walk,
+                    EventType.treat,
+                    EventType.potty,
+                  ],
+                  labelFor: s.eventTypeLabel,
+                  onSelect: _selectType,
+                ),
+                const SizedBox(height: 10),
+                _CategoryGroup(
+                  title: s.categoryLabel(EventCategory.records).toUpperCase(),
+                  types: const [EventType.document, EventType.renewal],
+                  labelFor: s.eventTypeLabel,
+                  onSelect: _selectType,
+                ),
+                const SizedBox(height: 10),
+                _CategoryGroup(
+                  title: s.categoryLabel(EventCategory.memories).toUpperCase(),
+                  types: const [EventType.note, EventType.trip],
+                  labelFor: s.eventTypeLabel,
+                  onSelect: _selectType,
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CoralChip extends StatelessWidget {
+  const _CoralChip({
+    required this.label,
+    required this.onTap,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.peach,
+      borderRadius: BorderRadius.circular(22),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(22),
+        child: Container(
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: AppColors.ink,
+                  fontWeight: FontWeight.w700,
+                ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryGroup extends StatelessWidget {
+  const _CategoryGroup({
+    required this.title,
+    required this.types,
+    required this.labelFor,
+    required this.onSelect,
+  });
+
+  final String title;
+  final List<EventType> types;
+  final String Function(EventType) labelFor;
+  final ValueChanged<EventType> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return GlassSurface(
+      borderRadius: 24,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: AppColors.subtext,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.6,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final type in types)
+                Material(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(22),
+                  child: InkWell(
+                    onTap: () => onSelect(type),
+                    borderRadius: BorderRadius.circular(22),
+                    child: Container(
+                      height: 44,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      alignment: Alignment.center,
+                      child: Text(
+                        labelFor(type),
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: AppColors.ink,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}

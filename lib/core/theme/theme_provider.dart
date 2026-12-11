@@ -1,0 +1,108 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Supported UI languages.
+enum AppLanguage {
+  en(Locale('en'), 'English'),
+  th(Locale('th'), 'ไทย');
+
+  const AppLanguage(this.locale, this.nativeName);
+
+  final Locale locale;
+  final String nativeName;
+}
+
+/// Persists and exposes the active app language (English or Thai).
+final languageProvider =
+    StateNotifierProvider<LanguageNotifier, AppLanguage>((ref) {
+  return LanguageNotifier();
+});
+
+class LanguageNotifier extends StateNotifier<AppLanguage> {
+  LanguageNotifier() : super(AppLanguage.en) {
+    _load();
+  }
+
+  static const _key = 'app_language';
+  bool _userChanged = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getString(_key);
+    state = stored == 'th' ? AppLanguage.th : AppLanguage.en;
+  }
+
+  Future<void> setLanguage(AppLanguage language) async {
+    _userChanged = true;
+    state = language;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, language.name);
+  }
+}
+
+/// Persists and exposes the active app theme mode (System, Light, or Dark).
+final themeModeProvider =
+    StateNotifierProvider<ThemeModeNotifier, ThemeMode>((ref) {
+  return ThemeModeNotifier();
+});
+
+class ThemeModeNotifier extends StateNotifier<ThemeMode> {
+  ThemeModeNotifier() : super(ThemeMode.system) {
+    _load();
+  }
+
+  static const _key = 'theme_mode';
+  bool _userChanged = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getString(_key);
+    state = switch (stored) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    _userChanged = true;
+    state = mode;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, mode.name);
+  }
+}
+
+/// Persists and exposes the preferred weight unit ('kg' or 'lb').
+final weightUnitProvider =
+    StateNotifierProvider<WeightUnitNotifier, String>((ref) {
+  return WeightUnitNotifier();
+});
+
+class WeightUnitNotifier extends StateNotifier<String> {
+  WeightUnitNotifier() : super('kg') {
+    _load();
+  }
+
+  static const _key = 'weight_unit';
+  bool _userChanged = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getString(_key);
+    if (stored == 'kg' || stored == 'lb') {
+      state = stored!;
+    }
+  }
+
+  Future<void> setUnit(String unit) async {
+    if (unit != 'kg' && unit != 'lb') return;
+    _userChanged = true;
+    state = unit;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_key, unit);
+  }
+}

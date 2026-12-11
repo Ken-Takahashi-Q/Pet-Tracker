@@ -1,0 +1,543 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+import 'package:uuid/uuid.dart';
+
+import '../../domain/meal.dart';
+import 'tables.dart';
+
+part 'app_database.g.dart';
+
+@DriftDatabase(tables: [Households, Pets, Events, Reminders])
+class AppDatabase extends _$AppDatabase {
+  AppDatabase()
+      : super(
+          driftDatabase(
+            name: 'pet_timeline',
+            web: DriftWebOptions(
+              sqlite3Wasm: Uri.parse('sqlite3.wasm'),
+              driftWorker: Uri.parse('drift_worker.js'),
+            ),
+          ),
+        );
+
+  /// For tests: pass an in-memory executor.
+  AppDatabase.forTesting(super.executor);
+
+  @override
+  int get schemaVersion => 1;
+
+  static const _uuid = Uuid();
+
+  /// A local household is created silently on first launch.
+  Future<String> ensureLocalHousehold() async {
+    final existing = await (select(households)
+          ..where((h) => h.deletedAt.isNull())
+          ..limit(1))
+        .getSingleOrNull();
+    if (existing != null) return existing.id;
+
+    final now = DateTime.now();
+    final id = _uuid.v4();
+    await into(households).insert(
+      HouseholdsCompanion.insert(
+        id: id,
+        name: 'My household',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    return id;
+  }
+
+  Future<String> addPet({
+    required String householdId,
+    required String name,
+    required String species,
+    DateTime? birthDate,
+    String? sizeClass,
+    String foodPortion = 'medium',
+  }) async {
+    final now = DateTime.now();
+    final id = _uuid.v4();
+    await into(pets).insert(
+      PetsCompanion.insert(
+        id: id,
+        householdId: householdId,
+        name: name,
+        species: species,
+        birthDate: Value(birthDate),
+        sizeClass: Value(sizeClass),
+        foodPortion: Value(foodPortion),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    return id;
+  }
+
+  /// Inserts starter care reminders based on species when enabled in Create Pet.
+  Future<void> addSuggestedReminders({
+    required String householdId,
+    required String petId,
+    required String species,
+  }) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day, 9, 0);
+    final normalized = species.trim().toLowerCase();
+
+    final starters = <RemindersCompanion>[];
+    if (normalized == 'dog' || normalized == 'cat') {
+      starters.addAll([
+        RemindersCompanion.insert(
+          id: _uuid.v4(),
+          householdId: householdId,
+          petId: petId,
+          title: 'Flea and tick treatment',
+          eventType: EventType.medication,
+          subtype: const Value('flea_tick'),
+          anchor: today,
+          repeatEvery: const Value(1),
+          repeatUnit: const Value('month'),
+          nextDue: today,
+          status: ReminderStatus.active,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        RemindersCompanion.insert(
+          id: _uuid.v4(),
+          householdId: householdId,
+          petId: petId,
+          title: 'Rabies booster',
+          eventType: EventType.vaccine,
+          subtype: const Value('rabies'),
+          anchor: today.add(const Duration(days: 5)),
+          repeatEvery: const Value(1),
+          repeatUnit: const Value('year'),
+          nextDue: today.add(const Duration(days: 5)),
+          leadDays: const Value(7),
+          status: ReminderStatus.active,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ]);
+    } else {
+      starters.add(
+        RemindersCompanion.insert(
+          id: _uuid.v4(),
+          householdId: householdId,
+          petId: petId,
+          title: 'Wellness checkup',
+          eventType: EventType.vetVisit,
+          subtype: const Value('checkup'),
+          anchor: today.add(const Duration(days: 7)),
+          repeatEvery: const Value(1),
+          repeatUnit: const Value('year'),
+          nextDue: today.add(const Duration(days: 7)),
+          leadDays: const Value(3),
+          status: ReminderStatus.active,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+    }
+
+    await batch((b) => b.insertAll(reminders, starters));
+  }
+
+  Future<String> addEvent({
+    required String householdId,
+    required String petId,
+    required EventType type,
+    required String title,
+    String? subtype,
+    DateTime? occurredAt,
+    String? note,
+    double? value,
+    int? amountMinor,
+    String? currency,
+    String? reminderId,
+  }) async {
+    final now = DateTime.now();
+    final id = _uuid.v4();
+    await into(events).insert(
+      EventsCompanion.insert(
+        id: id,
+        householdId: householdId,
+        petId: petId,
+        type: type,
+        subtype: Value(subtype),
+        occurredAt: occurredAt ?? now,
+        title: title,
+        note: Value(note),
+        value: Value(value),
+        amountMinor: Value(amountMinor),
+        currency: Value(currency),
+        reminderId: Value(reminderId),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    return id;
+  }
+
+  /// Timeline feed for one pet, newest first, excluding soft-deleted rows.
+  Stream<List<Event>> watchTimeline(String petId) {
+    return (select(events)
+          ..where((e) => e.petId.equals(petId) & e.deletedAt.isNull())
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .watch();
+  }
+
+  /// Timeline feed across all pets in a household ('All pets' filter).
+  Stream<List<Event>> watchAllTimeline(String householdId) {
+    return (select(events)
+          ..where(
+            (e) => e.householdId.equals(householdId) & e.deletedAt.isNull(),
+          )
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .watch();
+  }
+
+  Stream<List<Pet>> watchPets(String householdId) {
+    return (select(pets)
+          ..where(
+            (p) => p.householdId.equals(householdId) & p.deletedAt.isNull(),
+          )
+          ..orderBy([(p) => OrderingTerm.asc(p.name)]))
+        .watch();
+  }
+
+  /// Streams a single non-deleted pet by ID.
+  Stream<Pet?> watchPet(String petId) {
+    return (select(pets)
+          ..where((p) => p.id.equals(petId) & p.deletedAt.isNull())
+          ..limit(1))
+        .watchSingleOrNull();
+  }
+
+  /// Updates an existing pet's profile details.
+  Future<void> updatePet({
+    required String id,
+    required String name,
+    required String species,
+    String? breed,
+    DateTime? birthDate,
+    DateTime? adoptionDate,
+    String? sizeClass,
+    String? microchip,
+    String? notes,
+  }) {
+    return (update(pets)..where((p) => p.id.equals(id))).write(
+      PetsCompanion(
+        name: Value(name),
+        species: Value(species),
+        breed: Value(breed),
+        birthDate: Value(birthDate),
+        adoptionDate: Value(adoptionDate),
+        sizeClass: Value(sizeClass),
+        microchip: Value(microchip),
+        notes: Value(notes),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Soft-deletes a pet and pauses its active reminders atomically.
+  Future<void> softDeletePet(String petId) {
+    return transaction(() async {
+      final now = DateTime.now();
+      await (update(pets)..where((p) => p.id.equals(petId))).write(
+        PetsCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+        ),
+      );
+      await (update(reminders)
+            ..where(
+              (r) => r.petId.equals(petId) & r.deletedAt.isNull(),
+            ))
+          .write(
+        RemindersCompanion(
+          status: const Value(ReminderStatus.paused),
+          updatedAt: Value(now),
+        ),
+      );
+    });
+  }
+
+  /// Updates an existing timeline event.
+  Future<void> updateEvent({
+    required String id,
+    required String petId,
+    required String title,
+    required DateTime occurredAt,
+    String? subtype,
+    String? note,
+    double? value,
+    int? amountMinor,
+    String? currency,
+  }) {
+    return (update(events)..where((e) => e.id.equals(id))).write(
+      EventsCompanion(
+        petId: Value(petId),
+        title: Value(title),
+        occurredAt: Value(occurredAt),
+        subtype: Value(subtype),
+        note: Value(note),
+        value: Value(value),
+        amountMinor: Value(amountMinor),
+        currency: Value(currency),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Non-deleted events logged from the start of today onward, newest first.
+  Stream<List<Event>> watchTodayEvents(String householdId) {
+    final now = DateTime.now();
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    return (select(events)
+          ..where(
+            (e) =>
+                e.householdId.equals(householdId) &
+                e.deletedAt.isNull() &
+                e.occurredAt.isBiggerOrEqualValue(startOfToday),
+          )
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .watch();
+  }
+
+  /// Latest non-deleted weight entry for a given pet.
+  Stream<Event?> watchLatestWeight(String petId) {
+    return (select(events)
+          ..where(
+            (e) =>
+                e.petId.equals(petId) &
+                e.type.equalsValue(EventType.weight) &
+                e.deletedAt.isNull(),
+          )
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)])
+          ..limit(1))
+        .watchSingleOrNull();
+  }
+
+  /// Active, non-deleted reminders ordered by next due date ascending.
+  Stream<List<Reminder>> watchUpcomingReminders(String householdId) {
+    return (select(reminders)
+          ..where(
+            (r) =>
+                r.householdId.equals(householdId) &
+                r.status.equalsValue(ReminderStatus.active) &
+                r.deletedAt.isNull(),
+          )
+          ..orderBy([(r) => OrderingTerm.asc(r.nextDue)]))
+        .watch();
+  }
+
+  /// Completes a reminder atomically: logs an event stamped now and advances
+  /// [nextDue] (or marks one-off reminders as done). Returns the created event ID.
+  Future<String> completeReminder(Reminder reminder) {
+    return transaction(() async {
+      final now = DateTime.now();
+      final eventId = await addEvent(
+        householdId: reminder.householdId,
+        petId: reminder.petId,
+        type: reminder.eventType,
+        subtype: reminder.subtype,
+        title: reminder.title,
+        occurredAt: now,
+        reminderId: reminder.id,
+      );
+
+      final every = reminder.repeatEvery;
+      final unit = reminder.repeatUnit;
+      if (every != null && every > 0 && unit != null) {
+        final nextDue = _advanceDueDate(reminder.nextDue, every, unit);
+        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+          RemindersCompanion(
+            nextDue: Value(nextDue),
+            updatedAt: Value(now),
+          ),
+        );
+      } else {
+        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+          RemindersCompanion(
+            status: const Value(ReminderStatus.done),
+            updatedAt: Value(now),
+          ),
+        );
+      }
+
+      return eventId;
+    });
+  }
+
+  static DateTime _advanceDueDate(DateTime base, int every, String unit) {
+    switch (unit) {
+      case 'day':
+        return base.add(Duration(days: every));
+      case 'week':
+        return base.add(Duration(days: every * 7));
+      case 'month':
+        return DateTime(
+          base.year,
+          base.month + every,
+          base.day,
+          base.hour,
+          base.minute,
+        );
+      case 'year':
+        return DateTime(
+          base.year + every,
+          base.month,
+          base.day,
+          base.hour,
+          base.minute,
+        );
+      default:
+        return base.add(Duration(days: every));
+    }
+  }
+
+  /// Soft delete so deletions can sync later.
+  Future<void> softDeleteEvent(String eventId) {
+    final now = DateTime.now();
+    return (update(events)..where((e) => e.id.equals(eventId)))
+        .write(EventsCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+  }
+
+  /// Restores a soft-deleted event (used by Undo snackbars).
+  Future<void> restoreEvent(String eventId) {
+    final now = DateTime.now();
+    return (update(events)..where((e) => e.id.equals(eventId))).write(
+      EventsCompanion(
+        deletedAt: const Value(null),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// Inserts an active reminder and returns its UUID.
+  Future<String> addReminder({
+    required String householdId,
+    required String petId,
+    required String title,
+    required EventType eventType,
+    String? subtype,
+    required DateTime nextDue,
+    int? repeatEvery,
+    String? repeatUnit,
+    int leadDays = 0,
+  }) async {
+    final now = DateTime.now();
+    final id = _uuid.v4();
+    await into(reminders).insert(
+      RemindersCompanion.insert(
+        id: id,
+        householdId: householdId,
+        petId: petId,
+        title: title,
+        eventType: eventType,
+        subtype: Value(subtype),
+        anchor: nextDue,
+        repeatEvery: Value(repeatEvery),
+        repeatUnit: Value(repeatUnit),
+        nextDue: nextDue,
+        leadDays: Value(leadDays),
+        status: ReminderStatus.active,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    return id;
+  }
+
+  /// Snoozes a reminder to [newDue].
+  Future<void> snoozeReminder(String reminderId, DateTime newDue) {
+    return (update(reminders)..where((r) => r.id.equals(reminderId))).write(
+      RemindersCompanion(
+        nextDue: Value(newDue),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// Skips the current occurrence: logs a skipped event for an honest record
+  /// and advances [nextDue] (or marks one-off reminders as done).
+  Future<String> skipReminder(Reminder reminder) {
+    return transaction(() async {
+      final now = DateTime.now();
+      final eventId = await addEvent(
+        householdId: reminder.householdId,
+        petId: reminder.petId,
+        type: reminder.eventType,
+        subtype: reminder.subtype,
+        title: reminder.title,
+        note: 'Skipped',
+        occurredAt: now,
+        reminderId: reminder.id,
+      );
+
+      final every = reminder.repeatEvery;
+      final unit = reminder.repeatUnit;
+      if (every != null && every > 0 && unit != null) {
+        final nextDue = _advanceDueDate(reminder.nextDue, every, unit);
+        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+          RemindersCompanion(
+            nextDue: Value(nextDue),
+            updatedAt: Value(now),
+          ),
+        );
+      } else {
+        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+          RemindersCompanion(
+            status: const Value(ReminderStatus.done),
+            updatedAt: Value(now),
+          ),
+        );
+      }
+
+      return eventId;
+    });
+  }
+
+  /// Soft-deletes a reminder.
+  Future<void> softDeleteReminder(String reminderId) {
+    final now = DateTime.now();
+    return (update(reminders)..where((r) => r.id.equals(reminderId))).write(
+      RemindersCompanion(
+        deletedAt: Value(now),
+        updatedAt: Value(now),
+      ),
+    );
+  }
+
+  /// Remembered per pet: small, medium or large.
+  Future<void> setFoodPortion(String petId, String portion) {
+    return (update(pets)..where((p) => p.id.equals(petId))).write(
+      PetsCompanion(
+        foodPortion: Value(portion),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
+
+  /// One tap from Today: uses the pet's remembered portion and the time of day.
+  Future<String> logMeal({
+    required String householdId,
+    required String petId,
+    DateTime? at,
+  }) async {
+    final when = at ?? DateTime.now();
+    final pet =
+        await (select(pets)..where((p) => p.id.equals(petId))).getSingle();
+    return addEvent(
+      householdId: householdId,
+      petId: petId,
+      type: EventType.meal,
+      title: mealSlotFor(when).label,
+      subtype: pet.foodPortion,
+      occurredAt: when,
+    );
+  }
+}

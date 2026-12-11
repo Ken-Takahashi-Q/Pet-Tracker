@@ -1,0 +1,558 @@
+import 'dart:ui';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/routes.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/pet_avatar_art.dart';
+import '../../data/local/app_database.dart';
+import '../../data/local/database_providers.dart';
+import '../../data/local/tables.dart';
+
+/// Opens a Liquid Glass bottom sheet to create a scheduled care reminder.
+/// Returns the created reminder UUID when saved.
+Future<String?> showAddReminderSheet(
+  BuildContext context, {
+  String? initialPetId,
+  DateTime? initialDate,
+}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    barrierColor: AppColors.ink.withValues(alpha: 0.35),
+    isScrollControlled: true,
+    builder: (context) => _AddReminderSheet(
+      initialPetId: initialPetId,
+      initialDate: initialDate,
+    ),
+  );
+}
+
+enum _RepeatCadence { once, weekly, monthly, yearly }
+
+class _SuggestedTemplate {
+  const _SuggestedTemplate({
+    required this.title,
+    required this.type,
+    required this.subtype,
+    required this.cadence,
+  });
+
+  final String title;
+  final EventType type;
+  final String subtype;
+  final _RepeatCadence cadence;
+}
+
+class _AddReminderSheet extends ConsumerStatefulWidget {
+  const _AddReminderSheet({
+    this.initialPetId,
+    this.initialDate,
+  });
+
+  final String? initialPetId;
+  final DateTime? initialDate;
+
+  @override
+  ConsumerState<_AddReminderSheet> createState() => _AddReminderSheetState();
+}
+
+class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
+  final TextEditingController _titleController = TextEditingController();
+
+  String? _selectedPetId;
+  EventType _eventType = EventType.medication;
+  String? _subtype;
+  late DateTime _dueDate;
+  _RepeatCadence _cadence = _RepeatCadence.monthly;
+  bool _saving = false;
+
+  static const List<_SuggestedTemplate> _suggestions = [
+    _SuggestedTemplate(
+      title: 'Flea and tick',
+      type: EventType.medication,
+      subtype: 'flea_tick',
+      cadence: _RepeatCadence.monthly,
+    ),
+    _SuggestedTemplate(
+      title: 'Rabies booster',
+      type: EventType.vaccine,
+      subtype: 'rabies',
+      cadence: _RepeatCadence.yearly,
+    ),
+    _SuggestedTemplate(
+      title: 'Nail trim',
+      type: EventType.grooming,
+      subtype: 'nail_trim',
+      cadence: _RepeatCadence.monthly,
+    ),
+    _SuggestedTemplate(
+      title: 'Heartworm',
+      type: EventType.medication,
+      subtype: 'heartworm',
+      cadence: _RepeatCadence.monthly,
+    ),
+    _SuggestedTemplate(
+      title: 'Annual checkup',
+      type: EventType.vetVisit,
+      subtype: 'checkup',
+      cadence: _RepeatCadence.yearly,
+    ),
+  ];
+
+  static const List<EventType> _typeChoices = [
+    EventType.vaccine,
+    EventType.medication,
+    EventType.grooming,
+    EventType.vetVisit,
+    EventType.weight,
+    EventType.renewal,
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedPetId = widget.initialPetId;
+    final base = widget.initialDate ?? DateTime.now();
+    _dueDate = DateTime(base.year, base.month, base.day, 9, 0);
+  }
+
+  @override
+  void dispose() {
+    _titleController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDueDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _dueDate,
+      firstDate: now.subtract(const Duration(days: 30)),
+      lastDate: DateTime(now.year + 10),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _dueDate = DateTime(picked.year, picked.month, picked.day, 9, 0);
+      });
+    }
+  }
+
+  Future<void> _save(List<Pet> pets) async {
+    final pet = pets.where((p) => p.id == _selectedPetId).firstOrNull ??
+        pets.firstOrNull;
+    if (pet == null) return;
+
+    var title = _titleController.text.trim();
+    if (title.isEmpty) {
+      title = _eventType.label;
+    }
+
+    final (every, unit) = switch (_cadence) {
+      _RepeatCadence.once => (null, null),
+      _RepeatCadence.weekly => (1, 'week'),
+      _RepeatCadence.monthly => (1, 'month'),
+      _RepeatCadence.yearly => (1, 'year'),
+    };
+
+    setState(() => _saving = true);
+    try {
+      final id = await ref.read(appDatabaseProvider).addReminder(
+            householdId: pet.householdId,
+            petId: pet.id,
+            title: title,
+            eventType: _eventType,
+            subtype: _subtype,
+            nextDue: _dueDate,
+            repeatEvery: every,
+            repeatUnit: unit,
+            leadDays: 1,
+          );
+      HapticFeedback.mediumImpact();
+      if (mounted) Navigator.of(context).pop(id);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  String _formatDate(DateTime date) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    final sheetGradient = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: isDark
+          ? [
+              const Color(0xFF2B2724).withValues(alpha: 0.92),
+              AppColors.darkBackground.withValues(alpha: 0.96),
+            ]
+          : [
+              Colors.white.withValues(alpha: 0.90),
+              AppColors.bgMid.withValues(alpha: 0.94),
+            ],
+    );
+    final topBorder = Border(
+      top: BorderSide(
+        color: Colors.white.withValues(alpha: isDark ? 0.22 : 0.90),
+        width: 1.2,
+      ),
+    );
+
+    if (pets.isEmpty) {
+      return ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: sheetGradient,
+              border: topBorder,
+            ),
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const PetAvatarArt(species: 'dog', size: 80),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Add a pet first',
+                    style: AppTheme.headingStyle(fontSize: 22, color: onSurface),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Create a pet profile before adding care reminders.',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: subtextColor,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  PressableScale(
+                    onTap: () {
+                      Navigator.of(context).pop();
+                      context.push(AppRoutes.addPet);
+                    },
+                    child: Container(
+                      height: 50,
+                      padding: const EdgeInsets.symmetric(horizontal: 24),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(25),
+                        gradient: const LinearGradient(
+                          colors: [AppColors.ctaStart, AppColors.ctaEnd],
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        'Add pet',
+                        style: AppTheme.headingStyle(
+                          fontSize: 17,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    final activePet = pets.where((p) => p.id == _selectedPetId).firstOrNull ??
+        pets.first;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(context).size.height * 0.88,
+            ),
+            decoration: BoxDecoration(
+              gradient: sheetGradient,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(32)),
+              border: topBorder,
+            ),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: onSurface.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          'New reminder',
+                          style: AppTheme.headingStyle(
+                            fontSize: 22,
+                            color: onSurface,
+                          ),
+                        ),
+                        PressableScale(
+                          onTap: _pickDueDate,
+                          child: GlassSurface(
+                            borderRadius: 18,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.calendar_today_outlined,
+                                  size: 14,
+                                  color: onSurface,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  _formatDate(_dueDate),
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: onSurface,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          SizedBox(
+                            height: 40,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: pets.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 8),
+                              itemBuilder: (context, index) {
+                                final pet = pets[index];
+                                final selected = pet.id == activePet.id;
+                                return PressableScale(
+                                  onTap: () =>
+                                      setState(() => _selectedPetId = pet.id),
+                                  child: AnimatedContainer(
+                                    duration: const Duration(milliseconds: 180),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? AppColors.peach
+                                          : (isDark
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.10)
+                                              : Colors.white
+                                                  .withValues(alpha: 0.60)),
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: selected
+                                            ? AppColors.peach
+                                            : Colors.white.withValues(
+                                                alpha: isDark ? 0.20 : 0.85,
+                                              ),
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        PetAvatarArt(
+                                          species: pet.species,
+                                          size: 24,
+                                          borderRadius: 12,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          pet.name,
+                                          style: theme.textTheme.labelLarge
+                                              ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: selected
+                                                ? AppColors.ink
+                                                : onSurface,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _ReminderLabel('Suggested schedules', subtextColor),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final s in _suggestions)
+                                ChoiceChip(
+                                  label: Text(s.title),
+                                  selected: _subtype == s.subtype &&
+                                      _titleController.text == s.title,
+                                  selectedColor: AppColors.peach,
+                                  onSelected: (_) {
+                                    setState(() {
+                                      _titleController.text = s.title;
+                                      _eventType = s.type;
+                                      _subtype = s.subtype;
+                                      _cadence = s.cadence;
+                                    });
+                                  },
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          _ReminderLabel('Title', subtextColor),
+                          GlassSurface(
+                            borderRadius: 16,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            child: TextField(
+                              controller: _titleController,
+                              textCapitalization: TextCapitalization.sentences,
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                hintText: 'e.g. Flea and tick treatment',
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _ReminderLabel('Category', subtextColor),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final t in _typeChoices)
+                                ChoiceChip(
+                                  label: Text(t.label),
+                                  selected: _eventType == t,
+                                  selectedColor: AppColors.peach,
+                                  onSelected: (_) =>
+                                      setState(() => _eventType = t),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 14),
+                          _ReminderLabel('Repeat', subtextColor),
+                          GlassSegmentedControl<_RepeatCadence>(
+                            options: _RepeatCadence.values,
+                            selected: _cadence,
+                            labelBuilder: (c) => switch (c) {
+                              _RepeatCadence.once => 'Once',
+                              _RepeatCadence.weekly => 'Weekly',
+                              _RepeatCadence.monthly => 'Monthly',
+                              _RepeatCadence.yearly => 'Yearly',
+                            },
+                            onChanged: (c) => setState(() => _cadence = c),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                    child: PressableScale(
+                      onTap: _saving ? null : () => _save(pets),
+                      child: Container(
+                        height: 54,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(27),
+                          gradient: const LinearGradient(
+                            colors: [AppColors.ctaStart, AppColors.ctaEnd],
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          'Save reminder',
+                          style: AppTheme.headingStyle(
+                            fontSize: 18,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ReminderLabel extends StatelessWidget {
+  const _ReminderLabel(this.text, this.color);
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+      ),
+    );
+  }
+}
