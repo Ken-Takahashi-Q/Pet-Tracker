@@ -106,7 +106,7 @@ class AppStrings {
   String get weight => isThai ? 'น้ำหนัก' : 'Weight';
   String get comingUp => isThai ? 'รายการที่กำลังจะถึง' : 'Coming up';
   String get allCaughtUp =>
-      isThai ? 'เรียบร้อยครบหมดแล้ว' : 'All caught up for now';
+      isThai ? 'เรียบร้อยหมดแล้ว' : 'All caught up for now';
   String get skip => isThai ? 'ข้าม' : 'Skip';
   String get snooze => isThai ? 'เลื่อน' : 'Snooze';
   String snoozeTitle(String title) =>
@@ -286,6 +286,8 @@ class AppStrings {
     'cat' => isThai ? 'แมว' : 'Cat',
     'rabbit' => isThai ? 'กระต่าย' : 'Rabbit',
     'bird' => isThai ? 'นก' : 'Bird',
+    'hamster' => isThai ? 'แฮมสเตอร์' : 'Hamster',
+    'fish' => isThai ? 'ปลา' : 'Fish',
     'other' => isThai ? 'อื่นๆ' : 'Other',
     _ => code,
   };
@@ -555,6 +557,8 @@ class AppStrings {
       'cat' => 'Cats',
       'rabbit' => 'Rabbits',
       'bird' => 'Birds',
+      'hamster' => 'Hamsters',
+      'fish' => 'Fish',
       _ => speciesName(species),
     };
     return '$en ($count)';
@@ -753,4 +757,7 @@ class AppStrings {
       : 'Subscribe to send home invitations and manage pending join requests.';
   String get viewSubscriptionFeatures =>
       isThai ? 'ดูฟีเจอร์พรีเมียม' : 'View Pro features';
+  String get subscribeToJoinMoreHomes => isThai
+      ? 'สมัคร Pro เพื่อเข้าร่วมบ้านเพิ่ม'
+      : 'Subscribe to join more homes';
 }

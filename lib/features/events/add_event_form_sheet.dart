@@ -108,8 +108,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         _weightController.text = existing.value!.toStringAsFixed(1);
       }
       if (existing.amountMinor != null) {
-        _costController.text =
-            (existing.amountMinor! / 100.0).toStringAsFixed(2);
+        _costController.text = (existing.amountMinor! / 100.0).toStringAsFixed(
+          2,
+        );
       }
       if (existing.note != null) {
         _noteController.text = existing.note!;
@@ -164,9 +165,18 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   }
 
   Future<void> _pickFollowUpDate() async {
-    final minDate = DateTime(_occurredAt.year, _occurredAt.month, _occurredAt.day);
-    final maxDate = DateTime(_occurredAt.year + 20, _occurredAt.month, _occurredAt.day);
-    var initial = _customFollowUpDate ??
+    final minDate = DateTime(
+      _occurredAt.year,
+      _occurredAt.month,
+      _occurredAt.day,
+    );
+    final maxDate = DateTime(
+      _occurredAt.year + 20,
+      _occurredAt.month,
+      _occurredAt.day,
+    );
+    var initial =
+        _customFollowUpDate ??
         DateTime(_occurredAt.year, _occurredAt.month, _occurredAt.day + 7);
     if (initial.isBefore(minDate)) initial = minDate;
     if (initial.isAfter(maxDate)) initial = maxDate;
@@ -254,7 +264,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
   Future<void> _save(List<Pet> pets) async {
     if (pets.isEmpty) return;
-    final selectedPets = pets.where((p) => _selectedPetIds.contains(p.id)).toList();
+    final selectedPets = pets
+        .where((p) => _selectedPetIds.contains(p.id))
+        .toList();
     final targetPets = selectedPets.isEmpty ? [pets.first] : selectedPets;
 
     final s = ref.read(stringsProvider);
@@ -308,8 +320,10 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     final matchedPreset = _selectedSubtype == null
         ? null
         : presets
-            .where((p) => p.type == widget.type && p.subtype == _selectedSubtype)
-            .firstOrNull;
+              .where(
+                (p) => p.type == widget.type && p.subtype == _selectedSubtype,
+              )
+              .firstOrNull;
     final derivedRawTitle = matchedPreset?.label ?? widget.type.label;
     final storedTitle = canonicalizeEventTitle(
       type: widget.type,
@@ -346,12 +360,12 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         final petCount = targetPets.length;
         final baseMinor =
             (amountMinor != null && _splitCostEqually && petCount > 1)
-                ? amountMinor ~/ petCount
-                : amountMinor;
+            ? amountMinor ~/ petCount
+            : amountMinor;
         final remainderMinor =
             (amountMinor != null && _splitCostEqually && petCount > 1)
-                ? amountMinor % petCount
-                : 0;
+            ? amountMinor % petCount
+            : 0;
 
         for (var i = 0; i < petCount; i++) {
           final pet = targetPets[i];
@@ -377,7 +391,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
           if (_showsFollowUp && _createFollowUp) {
             final customDate = _customFollowUpDate;
-            final nextDue = customDate ??
+            final nextDue =
+                customDate ??
                 DateTime(
                   _occurredAt.year,
                   _occurredAt.month + _followUpMonths,
@@ -462,10 +477,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             tileMode: TileMode.clamp,
           ),
           child: Container(
-            decoration: BoxDecoration(
-              color: sheetColor,
-              border: topBorder,
-            ),
+            decoration: BoxDecoration(color: sheetColor, border: topBorder),
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
             child: SafeArea(
               top: false,
@@ -540,8 +552,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
     final isEditing = widget.existingEvent != null;
     final speciesGroups = groupPetIdsBySpecies(pets);
-    final matchingPresets =
-        presets.where((p) => p.type == widget.type).toList();
+    final matchingPresets = presets
+        .where((p) => p.type == widget.type)
+        .toList();
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -559,8 +572,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             ),
             decoration: BoxDecoration(
               color: sheetColor,
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(32)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(32),
+              ),
               border: topBorder,
             ),
             child: SafeArea(
@@ -649,7 +663,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                       entry.key,
                                       entry.value.length,
                                     ),
-                                    selected: activeIds.length ==
+                                    selected:
+                                        activeIds.length ==
                                             entry.value.length &&
                                         entry.value.every(activeIds.contains),
                                     isDark: isDark,
@@ -699,10 +714,12 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                       color: selected
                                           ? AppColors.peach
                                           : (isDark
-                                              ? Colors.white
-                                                  .withValues(alpha: 0.10)
-                                              : Colors.white
-                                                  .withValues(alpha: 0.6)),
+                                                ? Colors.white.withValues(
+                                                    alpha: 0.10,
+                                                  )
+                                                : Colors.white.withValues(
+                                                    alpha: 0.6,
+                                                  )),
                                       borderRadius: BorderRadius.circular(20),
                                       border: Border.all(
                                         color: selected
@@ -726,11 +743,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                           pet.name,
                                           style: theme.textTheme.labelLarge
                                               ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: selected
-                                                ? AppColors.ink
-                                                : onSurface,
-                                          ),
+                                                fontWeight: FontWeight.w700,
+                                                color: selected
+                                                    ? AppColors.ink
+                                                    : onSurface,
+                                              ),
                                         ),
                                         if (!isEditing &&
                                             pets.length > 1 &&
@@ -793,8 +810,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                 controller: _weightController,
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
+                                      decimal: true,
+                                    ),
                                 onChanged: (_) =>
                                     setState(() => _weightError = null),
                                 style: AppTheme.headingStyle(
@@ -823,16 +840,18 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             ),
                             GlassSurface(
                               borderRadius: 16,
-                              borderColor:
-                                  _costError != null ? AppColors.overdue : null,
-                              padding:
-                                  const EdgeInsets.symmetric(horizontal: 16),
+                              borderColor: _costError != null
+                                  ? AppColors.overdue
+                                  : null,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
                               child: TextField(
                                 controller: _costController,
                                 keyboardType:
                                     const TextInputType.numberWithOptions(
-                                  decimal: true,
-                                ),
+                                      decimal: true,
+                                    ),
                                 onChanged: (_) =>
                                     setState(() => _costError = null),
                                 decoration: const InputDecoration(
@@ -872,9 +891,10 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                               Builder(
                                 builder: (context) {
                                   final parsed = double.tryParse(
-                                    _costController.text
-                                        .trim()
-                                        .replaceAll(',', '.'),
+                                    _costController.text.trim().replaceAll(
+                                      ',',
+                                      '.',
+                                    ),
                                   );
                                   if (!_splitCostEqually ||
                                       parsed == null ||
@@ -891,11 +911,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                         formatThb(perPetMinor),
                                         activeIds.length,
                                       ),
-                                      style:
-                                          theme.textTheme.labelSmall?.copyWith(
-                                        color: subtextColor,
-                                        fontWeight: FontWeight.w700,
-                                      ),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: subtextColor,
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
                                   );
                                 },
@@ -919,16 +939,15 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                           s.createFollowUpReminder,
                                           style: theme.textTheme.bodyMedium
                                               ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                          ),
+                                                fontWeight: FontWeight.w800,
+                                              ),
                                         ),
                                       ),
                                       Switch(
                                         value: _createFollowUp,
                                         activeTrackColor: AppColors.peach,
-                                        onChanged: (v) => setState(
-                                          () => _createFollowUp = v,
-                                        ),
+                                        onChanged: (v) =>
+                                            setState(() => _createFollowUp = v),
                                       ),
                                     ],
                                   ),
@@ -956,19 +975,19 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                       ),
                                                       selected:
                                                           _customFollowUpDate ==
-                                                                  null &&
-                                                              _followUpMonths ==
-                                                                  months,
+                                                              null &&
+                                                          _followUpMonths ==
+                                                              months,
                                                       showCheckmark: false,
                                                       selectedColor:
                                                           AppColors.peach,
                                                       onSelected: (_) =>
                                                           setState(() {
-                                                        _followUpMonths =
-                                                            months;
-                                                        _customFollowUpDate =
-                                                            null;
-                                                      }),
+                                                            _followUpMonths =
+                                                                months;
+                                                            _customFollowUpDate =
+                                                                null;
+                                                          }),
                                                     ),
                                                   ChoiceChip(
                                                     label: Row(
@@ -981,12 +1000,13 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                           size: 14,
                                                           color:
                                                               _customFollowUpDate !=
-                                                                      null
-                                                                  ? AppColors
-                                                                      .ink
-                                                                  : onSurface,
+                                                                  null
+                                                              ? AppColors.ink
+                                                              : onSurface,
                                                         ),
-                                                        const SizedBox(width: 5),
+                                                        const SizedBox(
+                                                          width: 5,
+                                                        ),
                                                         Text(
                                                           _customFollowUpDate !=
                                                                   null
@@ -999,7 +1019,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                     ),
                                                     selected:
                                                         _customFollowUpDate !=
-                                                            null,
+                                                        null,
                                                     showCheckmark: false,
                                                     selectedColor:
                                                         AppColors.peach,
@@ -1039,142 +1059,139 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      _SheetLabel(s.eventPhotoLabel),
-                                      Text(
-                                        '${_mediaRef != null ? 1 : 0}/$_maxFreePhotos',
-                                        style: theme.textTheme.labelSmall
-                                            ?.copyWith(
-                                          fontWeight: FontWeight.w700,
-                                          color: subtextColor,
-                                        ),
-                                      ),
-                                    ],
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  _SheetLabel(s.eventPhotoLabel),
+                                  Text(
+                                    '${_mediaRef != null ? 1 : 0}/$_maxFreePhotos',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      fontWeight: FontWeight.w700,
+                                      color: subtextColor,
+                                    ),
                                   ),
-                                  if (_mediaRef == null)
-                                    PressableScale(
-                                      onTap: _chooseImageSource,
-                                      child: GlassSurface(
-                                        borderRadius: 16,
-                                        enableBlur: false,
-                                        borderColor: _mediaError != null
-                                            ? AppColors.overdue
-                                            : null,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 14,
-                                          vertical: 12,
+                                ],
+                              ),
+                              if (_mediaRef == null)
+                                PressableScale(
+                                  onTap: _chooseImageSource,
+                                  child: GlassSurface(
+                                    borderRadius: 16,
+                                    enableBlur: false,
+                                    borderColor: _mediaError != null
+                                        ? AppColors.overdue
+                                        : null,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 12,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          Icons.add_photo_alternate_outlined,
+                                          color: onSurface,
                                         ),
-                                        child: Row(
-                                          children: [
-                                            Icon(
-                                              Icons.add_photo_alternate_outlined,
-                                              color: onSurface,
-                                            ),
-                                            const SizedBox(width: 12),
-                                            Expanded(
-                                              child: Column(
-                                                crossAxisAlignment:
-                                                    CrossAxisAlignment.start,
-                                                children: [
-                                                  Text(
-                                                    s.addEventPhoto,
-                                                    style: theme
-                                                        .textTheme.bodyMedium
-                                                        ?.copyWith(
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                s.addEventPhoto,
+                                                style: theme
+                                                    .textTheme
+                                                    .bodyMedium
+                                                    ?.copyWith(
                                                       fontWeight:
                                                           FontWeight.w700,
                                                       color: onSurface,
                                                     ),
-                                                  ),
-                                                  Text(
-                                                    s.freePhotoLimitHint,
-                                                    style: theme
-                                                        .textTheme.bodySmall
-                                                        ?.copyWith(
+                                              ),
+                                              Text(
+                                                s.freePhotoLimitHint,
+                                                style: theme.textTheme.bodySmall
+                                                    ?.copyWith(
                                                       color: subtextColor,
                                                     ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    )
-                                  else
-                                    GlassSurface(
-                                      borderRadius: 18,
-                                      enableBlur: false,
-                                      padding: const EdgeInsets.all(10),
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            child: buildPetPhotoImage(
-                                              _mediaRef!,
-                                              width: double.infinity,
-                                              height: 150,
-                                              fallback: Container(
-                                                height: 150,
-                                                color: onSurface.withValues(
-                                                  alpha: 0.08,
-                                                ),
-                                                child: Center(
-                                                  child: Icon(
-                                                    Icons.image_outlined,
-                                                    size: 36,
-                                                    color: subtextColor,
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 8),
-                                          Row(
-                                            children: [
-                                              Expanded(
-                                                child: Text(
-                                                  s.freePhotoLimitHint,
-                                                  style: theme
-                                                      .textTheme.labelSmall
-                                                      ?.copyWith(
-                                                    color: subtextColor,
-                                                  ),
-                                                ),
-                                              ),
-                                              TextButton(
-                                                onPressed: _chooseImageSource,
-                                                child: Text(s.changeEventPhoto),
-                                              ),
-                                              TextButton(
-                                                onPressed: () {
-                                                  setState(() {
-                                                    _mediaRef = null;
-                                                    _mediaChanged = true;
-                                                    _mediaError = null;
-                                                  });
-                                                },
-                                                child: Text(
-                                                  s.removeEventPhoto,
-                                                  style: const TextStyle(
-                                                    color: AppColors.overdue,
-                                                  ),
-                                                ),
                                               ),
                                             ],
                                           ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                )
+                              else
+                                GlassSurface(
+                                  borderRadius: 18,
+                                  enableBlur: false,
+                                  padding: const EdgeInsets.all(10),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(12),
+                                        child: buildPetPhotoImage(
+                                          _mediaRef!,
+                                          width: double.infinity,
+                                          height: 150,
+                                          fallback: Container(
+                                            height: 150,
+                                            color: onSurface.withValues(
+                                              alpha: 0.08,
+                                            ),
+                                            child: Center(
+                                              child: Icon(
+                                                Icons.image_outlined,
+                                                size: 36,
+                                                color: subtextColor,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              s.freePhotoLimitHint,
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: subtextColor,
+                                                  ),
+                                            ),
+                                          ),
+                                          TextButton(
+                                            onPressed: _chooseImageSource,
+                                            child: Text(s.changeEventPhoto),
+                                          ),
+                                          TextButton(
+                                            onPressed: () {
+                                              setState(() {
+                                                _mediaRef = null;
+                                                _mediaChanged = true;
+                                                _mediaError = null;
+                                              });
+                                            },
+                                            child: Text(
+                                              s.removeEventPhoto,
+                                              style: const TextStyle(
+                                                color: AppColors.overdue,
+                                              ),
+                                            ),
+                                          ),
                                         ],
                                       ),
-                                    ),
-                                  InlineFieldError(message: _mediaError),
-                                ],
-                              ),
+                                    ],
+                                  ),
+                                ),
+                              InlineFieldError(message: _mediaError),
+                            ],
+                          ),
                         ],
                       ),
                     ),
@@ -1247,8 +1264,8 @@ class _QuickGroupChip extends StatelessWidget {
           color: selected
               ? AppColors.secondary.withValues(alpha: 0.25)
               : (isDark
-                  ? Colors.white.withValues(alpha: 0.08)
-                  : Colors.white.withValues(alpha: 0.45)),
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.white.withValues(alpha: 0.45)),
           borderRadius: BorderRadius.circular(14),
           border: Border.all(
             color: selected
@@ -1279,9 +1296,9 @@ class _SheetLabel extends StatelessWidget {
       child: Text(
         text,
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+          fontWeight: FontWeight.w800,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
       ),
     );
   }

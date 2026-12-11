@@ -6,7 +6,8 @@ import '../theme/app_theme.dart';
 import 'pet_photo_image.dart';
 
 /// Custom-drawn vector portraits matching the `.dc.html` artboards for
-/// Dog, Cat, Rabbit, Bird, and Other species, or a picked pet photo if set.
+/// Dog, Cat, Rabbit, Bird, Hamster, Fish, and Other species, or a picked pet
+/// photo if set.
 class PetAvatarArt extends StatelessWidget {
   const PetAvatarArt({
     super.key,
@@ -64,6 +65,10 @@ class _PetPortraitPainter extends CustomPainter {
         _paintRabbit(canvas);
       case 'bird':
         _paintBird(canvas);
+      case 'hamster':
+        _paintHamster(canvas);
+      case 'fish':
+        _paintFish(canvas);
       case 'dog':
         _paintDog(canvas);
       default:
@@ -309,6 +314,121 @@ class _PetPortraitPainter extends CustomPainter {
         ..lineTo(50, 62)
         ..close(),
       Paint()..color = const Color(0xFFF09848),
+    );
+  }
+
+  void _paintHamster(Canvas canvas) {
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 100, 100),
+      Paint()..color = const Color(0xFFF7EBDD),
+    );
+    // Chubby body
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(50, 100), width: 84, height: 58),
+      Paint()..color = const Color(0xFFE2A66B),
+    );
+    // Round ears
+    const earOuter = Color(0xFFD99559);
+    final earInner = Paint()..color = const Color(0xFFF2C2CE);
+    canvas.drawCircle(const Offset(29, 34), 9, Paint()..color = earOuter);
+    canvas.drawCircle(const Offset(71, 34), 9, Paint()..color = earOuter);
+    canvas.drawCircle(const Offset(29, 34), 5, earInner);
+    canvas.drawCircle(const Offset(71, 34), 5, earInner);
+    // Wide head with puffy cheeks
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(50, 57), width: 62, height: 52),
+      Paint()..color = const Color(0xFFEDB57C),
+    );
+    // Cream face mask
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(50, 66), width: 44, height: 30),
+      Paint()..color = const Color(0xFFFBF1E4),
+    );
+    // Rosy cheeks
+    final cheek = Paint()..color = const Color(0xFFF6C6CE);
+    canvas.drawCircle(const Offset(30, 64), 5, cheek);
+    canvas.drawCircle(const Offset(70, 64), 5, cheek);
+    // Eyes & nose
+    final ink = Paint()..color = AppColors.ink;
+    canvas.drawCircle(const Offset(40, 52), 3.2, ink);
+    canvas.drawCircle(const Offset(60, 52), 3.2, ink);
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(50, 60), width: 6, height: 4.5),
+      Paint()..color = const Color(0xFFE88A8A),
+    );
+    // Tiny buck teeth
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        const Rect.fromLTWH(47.5, 64, 5, 4.5),
+        const Radius.circular(1),
+      ),
+      Paint()..color = Colors.white,
+    );
+  }
+
+  void _paintFish(Canvas canvas) {
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 100, 100),
+      Paint()..color = const Color(0xFFDCEEF3),
+    );
+    // Bubbles
+    final bubble = Paint()
+      ..color = Colors.white.withValues(alpha: 0.9)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6;
+    canvas.drawCircle(const Offset(78, 22), 4, bubble);
+    canvas.drawCircle(const Offset(86, 34), 2.6, bubble);
+    canvas.drawCircle(const Offset(72, 12), 2.2, bubble);
+    // Tail fin
+    canvas.drawPath(
+      Path()
+        ..moveTo(30, 56)
+        ..lineTo(10, 40)
+        ..quadraticBezierTo(15, 56, 10, 72)
+        ..close(),
+      Paint()..color = const Color(0xFFF09848),
+    );
+    // Top fin
+    canvas.drawPath(
+      Path()
+        ..moveTo(42, 38)
+        ..quadraticBezierTo(52, 24, 64, 36)
+        ..close(),
+      Paint()..color = const Color(0xFFF09848),
+    );
+    // Body
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(54, 56), width: 56, height: 40),
+      Paint()..color = const Color(0xFFF4A582),
+    );
+    // Belly stripe
+    canvas.drawOval(
+      Rect.fromCenter(center: const Offset(56, 64), width: 36, height: 16),
+      Paint()..color = const Color(0xFFF8E8AE),
+    );
+    // Side fin
+    _drawRotatedOval(
+      canvas,
+      center: const Offset(52, 62),
+      width: 8,
+      height: 14,
+      angleDeg: -40,
+      color: const Color(0xFFF09848),
+    );
+    // Eye
+    canvas.drawCircle(const Offset(70, 50), 5, Paint()..color = Colors.white);
+    canvas.drawCircle(const Offset(71, 50), 3, Paint()..color = AppColors.ink);
+    // Smile
+    canvas.drawArc(
+      Rect.fromCenter(center: const Offset(76, 58), width: 8, height: 6),
+      0.2,
+      2.2,
+      false,
+      Paint()
+        ..color = AppColors.ink
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..strokeCap = StrokeCap.round,
     );
   }
 

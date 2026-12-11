@@ -64,10 +64,9 @@ class GlassSurface extends StatelessWidget {
 
     final radius = BorderRadius.circular(borderRadius);
 
+    // Independent live backdrop capture.
+    // Each card tracks its own position while scrolling or swiping.
     return CustomPaint(
-      // Shadow is painted OUTSIDE the card only. A normal BoxShadow also paints
-      // under the translucent fill, and the backdrop blur then smears it into
-      // the card, turning the glass grey with dark edges.
       painter: _OuterShadowPainter(
         radius: radius,
         color: const Color(0xFF463C32).withValues(alpha: isDark ? 0.28 : 0.08),

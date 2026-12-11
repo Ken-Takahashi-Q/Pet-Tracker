@@ -13,6 +13,7 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../core/widgets/pet_photo_image.dart';
 import '../../core/widgets/weight_insights_card.dart';
+import '../../core/widgets/photo_viewer.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
@@ -69,11 +70,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.ink.withValues(alpha: 0.35),
       isScrollControlled: true,
-      builder: (context) => _EventDetailSheet(
-        event: event,
-        pet: pet,
-        weightUnit: weightUnit,
-      ),
+      builder: (context) =>
+          _EventDetailSheet(event: event, pet: pet, weightUnit: weightUnit),
     );
 
     if (!mounted || action == null || action == _EventDetailAction.close) {
@@ -101,7 +99,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
     final events =
         ref.watch(timelineStreamProvider(widget.selectedPetId)).valueOrNull ??
-            const <Event>[];
+        const <Event>[];
 
     final petById = {for (final pet in pets) pet.id: pet};
     final selectedPet = widget.selectedPetId != null
@@ -244,8 +242,9 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
           message: allEvents.isEmpty
               ? s.timelineStartsHere
               : (isImportant ? s.noImportantEvents : s.noMatchingMoments),
-          actionLabel:
-              allEvents.isEmpty || isImportant ? s.addFirstEvent : s.clearFilters,
+          actionLabel: allEvents.isEmpty || isImportant
+              ? s.addFirstEvent
+              : s.clearFilters,
           onAction: allEvents.isEmpty || isImportant
               ? widget.onAddEvent
               : () => setState(() => _mode = _TimelineMode.important),
@@ -375,7 +374,11 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
 
   void _shiftMonth(int delta) {
     setState(() {
-      _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month + delta, 1);
+      _focusedMonth = DateTime(
+        _focusedMonth.year,
+        _focusedMonth.month + delta,
+        1,
+      );
     });
   }
 
@@ -414,14 +417,22 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
     final matching = widget.events.where(_matchesDailyFilter).toList();
     final countsByDay = <DateTime, int>{};
     for (final e in matching) {
-      final key = DateTime(e.occurredAt.year, e.occurredAt.month, e.occurredAt.day);
+      final key = DateTime(
+        e.occurredAt.year,
+        e.occurredAt.month,
+        e.occurredAt.day,
+      );
       countsByDay[key] = (countsByDay[key] ?? 0) + 1;
     }
 
-    final daysInMonth =
-        DateTime(_focusedMonth.year, _focusedMonth.month + 1, 0).day;
-    final leadingBlanks =
-        startOnSunday ? (_focusedMonth.weekday % 7) : (_focusedMonth.weekday - 1);
+    final daysInMonth = DateTime(
+      _focusedMonth.year,
+      _focusedMonth.month + 1,
+      0,
+    ).day;
+    final leadingBlanks = startOnSunday
+        ? (_focusedMonth.weekday % 7)
+        : (_focusedMonth.weekday - 1);
     final totalCells = ((leadingBlanks + daysInMonth + 6) ~/ 7) * 7;
 
     final selectedDayEvents = matching
@@ -534,8 +545,9 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                     _ => 0.94,
                   };
                   final cellColor = count == 0
-                      ? (isDark ? Colors.white : Colors.white)
-                          .withValues(alpha: fillAlpha)
+                      ? (isDark ? Colors.white : Colors.white).withValues(
+                          alpha: fillAlpha,
+                        )
                       : accent.withValues(alpha: fillAlpha);
 
                   return GestureDetector(
@@ -545,10 +557,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                         color: cellColor,
                         borderRadius: BorderRadius.circular(10),
                         border: isSelected
-                            ? Border.all(
-                                color: onSurface,
-                                width: 1.6,
-                              )
+                            ? Border.all(color: onSurface, width: 1.6)
                             : null,
                       ),
                       child: Column(
@@ -732,8 +741,8 @@ class _CategoryChip extends StatelessWidget {
           color: selected
               ? AppColors.peach
               : (isDark
-                  ? Colors.white.withValues(alpha: 0.10)
-                  : Colors.white.withValues(alpha: 0.55)),
+                    ? Colors.white.withValues(alpha: 0.10)
+                    : Colors.white.withValues(alpha: 0.55)),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected
@@ -824,9 +833,9 @@ class _MilestoneHeroCard extends ConsumerWidget {
                     child: Text(
                       s.eventTypeLabel(EventType.milestone),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                          ),
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.ink,
+                      ),
                     ),
                   ),
                 ),
@@ -847,11 +856,7 @@ class _MilestoneHeroCard extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Text(
-                        localizedEventTitle(
-                          event,
-                          s,
-                          weightUnit: weightUnit,
-                        ),
+                        localizedEventTitle(event, s, weightUnit: weightUnit),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.headingStyle(
@@ -862,10 +867,8 @@ class _MilestoneHeroCard extends ConsumerWidget {
                       Text(
                         _shortDate(event.occurredAt),
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -896,11 +899,7 @@ class _TimelineEventRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final s = ref.watch(stringsProvider);
-    final displayTitle = localizedEventTitle(
-      event,
-      s,
-      weightUnit: weightUnit,
-    );
+    final displayTitle = localizedEventTitle(event, s, weightUnit: weightUnit);
     final localizedNote = localizedEventNote(event.note, s);
     final trailingText = _trailingValue(event, weightUnit);
     final subtype = event.subtype?.trim();
@@ -1031,8 +1030,7 @@ class _EventDetailSheet extends ConsumerWidget {
             color: isDark
                 ? const Color(0xFF221F1C).withValues(alpha: 0.72)
                 : Colors.white.withValues(alpha: 0.68),
-            borderRadius:
-                const BorderRadius.vertical(top: Radius.circular(32)),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             border: Border(
               top: BorderSide(
                 color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
@@ -1096,19 +1094,22 @@ class _EventDetailSheet extends ConsumerWidget {
                 ),
                 if (event.mediaRef != null && event.mediaRef!.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(18),
-                    child: buildPetPhotoImage(
-                      event.mediaRef!,
-                      width: double.infinity,
-                      height: 180,
-                      fallback: Container(
-                        height: 120,
-                        color: onSurface.withValues(alpha: 0.08),
-                        child: Center(
-                          child: Icon(
-                            Icons.broken_image_outlined,
-                            color: subtextColor,
+                  GestureDetector(
+                    onTap: () => showPhotoViewer(context, event.mediaRef!),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: buildPetPhotoImage(
+                        event.mediaRef!,
+                        width: double.infinity,
+                        height: 140,
+                        fallback: Container(
+                          height: 120,
+                          color: onSurface.withValues(alpha: 0.08),
+                          child: Center(
+                            child: Icon(
+                              Icons.broken_image_outlined,
+                              color: subtextColor,
+                            ),
                           ),
                         ),
                       ),
@@ -1153,8 +1154,9 @@ class _EventDetailSheet extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context)
-                            .pop(_EventDetailAction.delete),
+                        onPressed: () =>
+                            Navigator.of(context)
+                                .pop(_EventDetailAction.delete),
                         icon: const Icon(
                           Icons.delete_outline,
                           color: AppColors.overdue,
@@ -1168,20 +1170,17 @@ class _EventDetailSheet extends ConsumerWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () => Navigator.of(context)
-                            .pop(_EventDetailAction.edit),
+                        onPressed: () =>
+                            Navigator.of(context).pop(_EventDetailAction.edit),
                         icon: Icon(Icons.edit_outlined, color: onSurface),
-                        label: Text(
-                          s.edit,
-                          style: TextStyle(color: onSurface),
-                        ),
+                        label: Text(s.edit, style: TextStyle(color: onSurface)),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: FilledButton(
-                        onPressed: () => Navigator.of(context)
-                            .pop(_EventDetailAction.close),
+                        onPressed: () =>
+                            Navigator.of(context).pop(_EventDetailAction.close),
                         child: Text(s.close),
                       ),
                     ),
@@ -1214,17 +1213,16 @@ class _DetailLine extends StatelessWidget {
             child: Text(
               label,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
         ],

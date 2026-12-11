@@ -1034,7 +1034,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Unlock home sharing with Pro'), findsNothing);
+    expect(find.text('Subscribe to join more homes'), findsNothing);
     expect(find.text('Pending join requests'), findsOneWidget);
     await tester.scrollUntilVisible(
       find.text('Send invitation by 6-letter code'),
@@ -1081,15 +1081,20 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Pending join requests'), findsNothing);
-    expect(find.text('Send invitation by 6-letter code'), findsNothing);
-    expect(find.text('Send request'), findsNothing);
 
-    await tester.drag(find.byType(ListView).first, const Offset(0, -250));
+    // Join card is still shown (dimmed) but covered by a Subscribe button.
+    await tester.scrollUntilVisible(
+      find.text('Subscribe to join more homes'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Send invitation by 6-letter code'), findsOneWidget);
+    expect(find.text('Send request'), findsOneWidget);
+    expect(find.text('Subscribe to join more homes'), findsOneWidget);
+
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
     await tester.pumpAndSettle();
-    expect(find.text('Unlock home sharing with Pro'), findsOneWidget);
-    expect(find.text('View Pro features'), findsOneWidget);
-
-    await tester.tap(find.text('View Pro features'));
+    await tester.tap(find.text('Subscribe to join more homes'));
     await tester.pumpAndSettle();
 
     expect(find.text('More than 1 photo per activity'), findsOneWidget);

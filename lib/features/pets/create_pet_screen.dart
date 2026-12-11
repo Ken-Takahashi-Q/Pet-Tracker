@@ -49,6 +49,8 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
     ('cat', 'Cat'),
     ('rabbit', 'Rabbit'),
     ('bird', 'Bird'),
+    ('hamster', 'Hamster'),
+    ('fish', 'Fish'),
     ('other', 'Other'),
   ];
 

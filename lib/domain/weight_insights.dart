@@ -59,6 +59,13 @@ HealthyWeightRange? healthyWeightRangeFor({
         'large' => const HealthyWeightRange(minKg: 0.4, maxKg: 1.2),
         _ => const HealthyWeightRange(minKg: 0.12, maxKg: 0.4),
       },
+    // Small = dwarf (Roborovski/Winter White), large = Syrian.
+    'hamster' => switch (size) {
+        'small' => const HealthyWeightRange(minKg: 0.02, maxKg: 0.05),
+        'large' => const HealthyWeightRange(minKg: 0.10, maxKg: 0.20),
+        _ => const HealthyWeightRange(minKg: 0.05, maxKg: 0.10),
+      },
+    // Fish: weight varies too widely by species for a generic band.
     _ => null,
   };
 }

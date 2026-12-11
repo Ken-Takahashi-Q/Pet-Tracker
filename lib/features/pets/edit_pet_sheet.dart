@@ -60,6 +60,8 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
     ('cat', 'Cat'),
     ('rabbit', 'Rabbit'),
     ('bird', 'Bird'),
+    ('hamster', 'Hamster'),
+    ('fish', 'Fish'),
   ];
 
   @override
@@ -110,7 +112,8 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
   }
 
   Future<void> _recropPhoto() async {
-    final bytes = _originalPhotoBytes ??
+    final bytes =
+        _originalPhotoBytes ??
         (_photoRef != null ? await readPetPhotoBytes(_photoRef!) : null);
     if (bytes == null || !mounted) return;
     final croppedDataUrl = await showPetPhotoCropper(
@@ -417,11 +420,13 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                                     BoxShadow(
                                                       color: AppColors.ink
                                                           .withValues(
-                                                        alpha: 0.2,
-                                                      ),
+                                                            alpha: 0.2,
+                                                          ),
                                                       blurRadius: 6,
-                                                      offset:
-                                                          const Offset(0, 2),
+                                                      offset: const Offset(
+                                                        0,
+                                                        2,
+                                                      ),
                                                     ),
                                                   ],
                                                 ),
@@ -499,9 +504,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                             spacing: 8,
                             runSpacing: 8,
                             children: [
-                              for (final (value, label) in _speciesPresets)
+                              for (final (value, _) in _speciesPresets)
                                 ChoiceChip(
-                                  label: Text(label),
+                                  label: Text(s.speciesName(value)),
                                   selected:
                                       _speciesController.text
                                           .trim()
@@ -532,9 +537,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                               controller: _speciesController,
                               onChanged: (_) =>
                                   setState(() => _speciesError = null),
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 border: InputBorder.none,
-                                hintText: 'dog, cat, rabbit, bird, or custom',
+                                // hintText: s.speciesCustomHint,
                               ),
                             ),
                           ),

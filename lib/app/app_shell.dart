@@ -38,7 +38,10 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
-  int _tabIndex = 0;
+  // Tab index lives in a notifier so swiping only rebuilds the nav bar,
+  // not the whole shell (and all four pages) mid-gesture.
+  final ValueNotifier<int> _tab = ValueNotifier<int>(0);
+  int get _tabIndex => _tab.value;
   bool _addSheetOpen = false;
   bool _animatingToTab = false;
   late final PageController _pageController;
@@ -57,6 +60,7 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void dispose() {
     _pageController.dispose();
+    _tab.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -130,8 +134,9 @@ class _AppShellState extends ConsumerState<AppShell>
         builder: (sheetContext, sheetRef, _) {
           final s = sheetRef.watch(stringsProvider);
           final shareState = sheetRef.watch(householdShareControllerProvider);
-          final activeHousehold =
-              sheetRef.watch(activeHouseholdStreamProvider).valueOrNull;
+          final activeHousehold = sheetRef
+              .watch(activeHouseholdStreamProvider)
+              .valueOrNull;
           final authUser = sheetRef.watch(authProvider).user;
           final activeId =
               activeHousehold?.id ?? shareState.activeRecord?.householdId;
@@ -157,16 +162,12 @@ class _AppShellState extends ConsumerState<AppShell>
                     children: [
                       Text(
                         s.households,
-                        style: Theme.of(sheetContext)
-                            .textTheme
-                            .titleLarge
+                        style: Theme.of(sheetContext).textTheme.titleLarge
                             ?.copyWith(fontWeight: FontWeight.w700),
                       ),
                       Text(
                         s.homesLimitNote,
-                        style: Theme.of(sheetContext)
-                            .textTheme
-                            .labelMedium
+                        style: Theme.of(sheetContext).textTheme.labelMedium
                             ?.copyWith(
                               color: Theme.of(sheetContext)
                                   .colorScheme
@@ -179,9 +180,7 @@ class _AppShellState extends ConsumerState<AppShell>
                     const SizedBox(height: 2),
                     Text(
                       s.switchHomeHint,
-                      style: Theme.of(sheetContext)
-                          .textTheme
-                          .bodySmall
+                      style: Theme.of(sheetContext).textTheme.bodySmall
                           ?.copyWith(
                             color: Theme.of(sheetContext)
                                 .colorScheme
@@ -268,8 +267,9 @@ class _AppShellState extends ConsumerState<AppShell>
           final notifications = shareState.notifications;
           final unreadCount = shareState.unreadNotificationCount;
           final pendingById = {
-            for (final req in shareState.activeRecord?.pendingRequests ??
-                const <HouseholdJoinRequest>[])
+            for (final req
+                in shareState.activeRecord?.pendingRequests ??
+                    const <HouseholdJoinRequest>[])
               req.id: req,
           };
 
@@ -289,8 +289,9 @@ class _AppShellState extends ConsumerState<AppShell>
                   color: isDark
                       ? const Color(0xFF221F1C).withValues(alpha: 0.80)
                       : Colors.white.withValues(alpha: 0.78),
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(32)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(32),
+                  ),
                   border: Border(
                     top: BorderSide(
                       color: Colors.white.withValues(
@@ -375,7 +376,8 @@ class _AppShellState extends ConsumerState<AppShell>
                             itemBuilder: (context, index) {
                               final n = notifications[index];
                               final trimmedHome = n.householdName.trim();
-                              final homeLabel = (trimmedHome.isEmpty ||
+                              final homeLabel =
+                                  (trimmedHome.isEmpty ||
                                       trimmedHome == 'My household')
                                   ? s.myHousehold
                                   : trimmedHome;
@@ -394,7 +396,8 @@ class _AppShellState extends ConsumerState<AppShell>
                                 HouseholdNotificationType.joinRequestAccepted =>
                                   s.notifJoinAcceptedBody(homeLabel),
                               };
-                              final pendingReq = n.requestId != null &&
+                              final pendingReq =
+                                  n.requestId != null &&
                                       n.type ==
                                           HouseholdNotificationType
                                               .joinRequestReceived
@@ -430,7 +433,8 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 ? Icons.check_circle_outline
                                                 : Icons.person_add_outlined,
                                             size: 18,
-                                            color: n.type ==
+                                            color:
+                                                n.type ==
                                                     HouseholdNotificationType
                                                         .joinRequestAccepted
                                                 ? AppColors.secondary
@@ -442,9 +446,9 @@ class _AppShellState extends ConsumerState<AppShell>
                                               title,
                                               style: theme.textTheme.labelLarge
                                                   ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                                color: onSurface,
-                                              ),
+                                                    fontWeight: FontWeight.w800,
+                                                    color: onSurface,
+                                                  ),
                                             ),
                                           ),
                                           if (!n.isRead)
@@ -462,9 +466,7 @@ class _AppShellState extends ConsumerState<AppShell>
                                       Text(
                                         body,
                                         style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                          color: subtextColor,
-                                        ),
+                                            ?.copyWith(color: subtextColor),
                                       ),
                                       if (pendingReq != null) ...[
                                         const SizedBox(height: 10),
@@ -499,7 +501,8 @@ class _AppShellState extends ConsumerState<AppShell>
                                                 style: FilledButton.styleFrom(
                                                   backgroundColor:
                                                       AppColors.peach,
-                                                  foregroundColor: AppColors.ink,
+                                                  foregroundColor:
+                                                      AppColors.ink,
                                                 ),
                                                 child: Text(s.accept),
                                               ),
@@ -534,14 +537,15 @@ class _AppShellState extends ConsumerState<AppShell>
         ? AppColors.darkBackground
         : AppColors.bgBottom;
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
-    final activeHousehold = ref.watch(activeHouseholdStreamProvider).valueOrNull;
+    final activeHousehold = ref
+        .watch(activeHouseholdStreamProvider)
+        .valueOrNull;
     final shareState = ref.watch(householdShareControllerProvider);
     final unreadNotifications = shareState.unreadNotificationCount;
     final rawHomeName = activeHousehold?.name.trim() ?? '';
     final homeChipLabel = (rawHomeName.isEmpty || rawHomeName == 'My household')
         ? s.homeChip
         : '$rawHomeName ▾';
-    final selectedPetId = _selectedPetByTab[_tabIndex];
 
     ref.listen<AsyncValue<List<Reminder>>>(upcomingRemindersStreamProvider, (
       _,
@@ -680,51 +684,56 @@ class _AppShellState extends ConsumerState<AppShell>
                   ],
                 ),
               ),
-              if (_tabIndex == 1) ...[
-                const SizedBox(height: 6),
-                PetFilterBar(
-                  pets: pets,
-                  allPetsLabel: s.allPets,
-                  selectedPetId: selectedPetId,
-                  onSelected: (petId) {
-                    setState(() {
-                      _selectedPetByTab[_tabIndex] = petId;
-                    });
-                  },
-                ),
-              ],
               Expanded(
-                child: PageView(
-                  controller: _pageController,
-                  onPageChanged: (index) {
-                    if (!_animatingToTab && _tabIndex != index) {
-                      setState(() => _tabIndex = index);
-                    }
-                  },
-                  children: [
-                    _KeepAliveTab(
-                      child: TodayScreen(
-                        selectedPetId: _selectedPetByTab[0],
-                        onAddTask: _openAddEvent,
+                child: BackdropGroup(
+                  child: PageView(
+                    controller: _pageController,
+                    onPageChanged: (index) {
+                      if (!_animatingToTab) _tab.value = index;
+                    },
+                    children: [
+                      _KeepAliveTab(
+                        child: TodayScreen(
+                          selectedPetId: _selectedPetByTab[0],
+                          onAddTask: _openAddEvent,
+                        ),
                       ),
-                    ),
-                    _KeepAliveTab(
-                      child: TimelineScreen(
-                        selectedPetId: _selectedPetByTab[1],
-                        onAddEvent: _openAddEvent,
-                        onSelectPet: (petId) {
-                          setState(() => _selectedPetByTab[1] = petId);
-                        },
+                      _KeepAliveTab(
+                        // Filter bar lives inside the page so it slides with
+                        // the content instead of popping in mid-swipe (which
+                        // resized the PageView and caused a flicker).
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 6),
+                            PetFilterBar(
+                              pets: pets,
+                              allPetsLabel: s.allPets,
+                              selectedPetId: _selectedPetByTab[1],
+                              onSelected: (petId) {
+                                setState(() => _selectedPetByTab[1] = petId);
+                              },
+                            ),
+                            Expanded(
+                              child: TimelineScreen(
+                                selectedPetId: _selectedPetByTab[1],
+                                onAddEvent: _openAddEvent,
+                                onSelectPet: (petId) {
+                                  setState(() => _selectedPetByTab[1] = petId);
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    _KeepAliveTab(
-                      child: CostsScreen(
-                        selectedPetId: _selectedPetByTab[2],
-                        onAddExpense: _openAddEvent,
+                      _KeepAliveTab(
+                        child: CostsScreen(
+                          selectedPetId: _selectedPetByTab[2],
+                          onAddExpense: _openAddEvent,
+                        ),
                       ),
-                    ),
-                    _KeepAliveTab(child: PetsScreen(onAddPet: _promptAddPet)),
-                  ],
+                      _KeepAliveTab(child: PetsScreen(onAddPet: _promptAddPet)),
+                    ],
+                  ),
                 ),
               ),
             ],
@@ -755,28 +764,29 @@ class _AppShellState extends ConsumerState<AppShell>
               top: false,
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                child: LiquidGlassNavBar(
-                  selectedIndex: _tabIndex,
-                  isAddOpen: _addSheetOpen,
-                  useBackdropFilter: false,
-                  labels: [s.navToday, s.navTimeline, s.navCosts, s.navPets],
-                  onTabSelected: (index) async {
-                    if (_tabIndex == index) return;
-                    setState(() {
-                      _tabIndex = index;
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _tab,
+                  builder: (context, tabIndex, _) => LiquidGlassNavBar(
+                    selectedIndex: tabIndex,
+                    isAddOpen: _addSheetOpen,
+                    useBackdropFilter: false,
+                    labels: [s.navToday, s.navTimeline, s.navCosts, s.navPets],
+                    onTabSelected: (index) async {
+                      if (_tabIndex == index) return;
+                      _tab.value = index;
                       _animatingToTab = true;
-                    });
-                    try {
-                      await _pageController.animateToPage(
-                        index,
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOutCubic,
-                      );
-                    } finally {
-                      if (mounted) _animatingToTab = false;
-                    }
-                  },
-                  onAddPressed: _openAddEvent,
+                      try {
+                        await _pageController.animateToPage(
+                          index,
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                        );
+                      } finally {
+                        if (mounted) _animatingToTab = false;
+                      }
+                    },
+                    onAddPressed: _openAddEvent,
+                  ),
                 ),
               ),
             ),

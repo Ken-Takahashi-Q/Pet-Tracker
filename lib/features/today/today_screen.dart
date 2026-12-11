@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'dart:math' as math;
+
 import '../../app/routes.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
@@ -394,55 +396,10 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         else ...[
           FadeSlideIn(
             delay: const Duration(milliseconds: 50),
-            child: SizedBox(
-              height: 166,
-              child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 8,
-                ),
-                itemCount: pets.length + 1,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
-                itemBuilder: (context, index) {
-                  if (index == pets.length) {
-                    return PressableScale(
-                      onTap: _openCreatePet,
-                      child: Container(
-                        width: 80,
-                        height: 150,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(
-                            color: AppColors.peach,
-                            width: 2.5,
-                          ),
-                          color: Colors.white.withValues(alpha: 0.3),
-                        ),
-                        alignment: Alignment.center,
-                        child: Text(
-                          '+',
-                          style: AppTheme.headingStyle(
-                            fontSize: 30,
-                            fontWeight: FontWeight.w500,
-                            color: const Color(0xFFC0583A),
-                          ),
-                        ),
-                      ),
-                    );
-                  }
-
-                  final pet = pets[index];
-                  final isSelected = activePet?.id == pet.id;
-                  final tilt = index.isEven ? -0.035 : 0.035;
-                  return _PetCarouselCard(
-                    pet: pet,
-                    isSelected: isSelected,
-                    tiltRadians: tilt,
-                    onTap: () => setState(() => _activePetId = pet.id),
-                  );
-                },
-              ),
+            child: _PetCoverFlow(
+              pets: pets,
+              activePetId: activePet?.id,
+              onSelect: (id) => setState(() => _activePetId = id),
             ),
           ),
           if (activePet != null)
@@ -681,90 +638,392 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   }
 }
 
-class _PetCarouselCard extends StatelessWidget {
-  const _PetCarouselCard({
+class _PetFrame extends StatelessWidget {
+  const _PetFrame({
     required this.pet,
     required this.isSelected,
-    required this.tiltRadians,
-    required this.onTap,
+    this.showName = true,
   });
+
+  static const double size = 150;
+  static const double captionHeight = 34;
 
   final Pet pet;
   final bool isSelected;
-  final double tiltRadians;
-  final VoidCallback onTap;
+  final bool showName;
 
   @override
   Widget build(BuildContext context) {
-    return PressableScale(
-      onTap: onTap,
-      child: Transform.rotate(
-        angle: tiltRadians,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          width: 150,
-          height: 150,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-              color: isSelected ? AppColors.peach : Colors.white,
-              width: isSelected ? 3 : 2,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: isSelected
-                    ? AppColors.peach.withValues(alpha: 0.45)
-                    : const Color(0xFF463C32).withValues(alpha: 0.16),
-                blurRadius: isSelected ? 22 : 18,
-                offset: const Offset(0, 8),
-              ),
-            ],
+    final theme = Theme.of(context);
+    final surface = theme.colorScheme.surface;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        color: surface,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(
+          color: isSelected ? AppColors.peach : Colors.white,
+          width: isSelected ? 3 : 2,
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: isSelected
+                ? AppColors.peach.withValues(alpha: 0.45)
+                : const Color(0xFF463C32).withValues(alpha: 0.16),
+            blurRadius: isSelected ? 22 : 18,
+            offset: const Offset(0, 8),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(25),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: PetAvatarArt(
-                    species: pet.species,
-                    photoRef: pet.photoRef,
-                    size: 150,
-                    borderRadius: 0,
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(25),
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              bottom: showName ? captionHeight : 0,
+              child: PetAvatarArt(
+                species: pet.species,
+                photoRef: pet.photoRef,
+                size: size,
+                borderRadius: 0,
+              ),
+            ),
+            if (showName)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: captionHeight,
+                child: Container(
+                  color: surface,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Text(
+                    pet.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTheme.headingStyle(
+                      fontSize: 16,
+                      color: theme.colorScheme.onSurface,
+                    ),
                   ),
                 ),
-                Positioned(
-                  left: 8,
-                  right: 8,
-                  bottom: 8,
-                  child: GlassSurface(
-                    borderRadius: 18,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          pet.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTheme.headingStyle(
-                            fontSize: 16,
-                            color: Theme.of(context).colorScheme.onSurface,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PetCoverFlow extends StatefulWidget {
+  const _PetCoverFlow({
+    required this.pets,
+    required this.activePetId,
+    required this.onSelect,
+  });
+
+  final List<Pet> pets;
+  final String? activePetId;
+  final ValueChanged<String> onSelect;
+
+  @override
+  State<_PetCoverFlow> createState() => _PetCoverFlowState();
+}
+
+class _PetCoverFlowState extends State<_PetCoverFlow>
+    with SingleTickerProviderStateMixin {
+  static const double _step = 112; // distance from center to first neighbor
+  static const double _tail = 30; // distance between cards further out
+  static const double _cardSize = _PetFrame.size;
+
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 280),
+  );
+
+  late double _pos;
+  double _from = 0;
+  double _to = 0;
+  bool _dragging = false;
+
+  int get _maxIndex => (widget.pets.length - 1).clamp(0, 9999);
+
+  int _indexOf(String? id) {
+    final i = widget.pets.indexWhere((p) => p.id == id);
+    return i < 0 ? 0 : i;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _pos = _indexOf(widget.activePetId).toDouble();
+    _to = _pos;
+    _ctrl.addListener(() {
+      setState(() {
+        _pos =
+            _from + (_to - _from) * Curves.easeOutCubic.transform(_ctrl.value);
+      });
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _PetCoverFlow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_pos > _maxIndex) _pos = _maxIndex.toDouble();
+    if (_dragging) return;
+    final idx = _indexOf(widget.activePetId);
+    if (idx.toDouble() != _to) {
+      _animateTo(idx, notify: false); // selection changed from outside (chips)
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  void _animateTo(int index, {bool notify = true}) {
+    final target = index.clamp(0, _maxIndex);
+    _from = _pos;
+    _to = target.toDouble();
+    _ctrl.forward(from: 0);
+    if (notify && widget.pets.isNotEmpty) {
+      final id = widget.pets[target].id;
+      if (id != widget.activePetId) widget.onSelect(id);
+    }
+  }
+
+  double _offsetX(double d) {
+    final a = d.abs();
+    final dist = a <= 1 ? a * _step : _step + (a - 1) * _tail;
+    return d.isNegative ? -dist : dist;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pets = widget.pets;
+    final n = pets.length;
+
+    return SizedBox(
+      height: 166,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onHorizontalDragStart: (_) {
+          _dragging = true;
+          _ctrl.stop();
+        },
+        onHorizontalDragUpdate: (details) {
+          setState(() {
+            _pos = (_pos - details.delta.dx / _step).clamp(
+              0.0,
+              _maxIndex.toDouble(),
+            );
+          });
+        },
+        onHorizontalDragEnd: (details) {
+          _dragging = false;
+          final v = details.primaryVelocity ?? 0;
+          final projected = _pos - (v / _step) * 0.2;
+          _animateTo(projected.round());
+        },
+        onHorizontalDragCancel: () {
+          _dragging = false;
+          _animateTo(_pos.round());
+        },
+        child: ClipRect(
+          clipper: const _HorizontalClipper(),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final centerX = constraints.maxWidth / 2;
+
+              // Farthest cards first so the centered card paints on top.
+              final order = List<int>.generate(n, (i) => i)
+                ..sort((a, b) => (b - _pos).abs().compareTo((a - _pos).abs()));
+
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [for (final i in order) _buildCard(i, centerX)],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCard(int i, double centerX) {
+    final pet = widget.pets[i];
+    final d = i - _pos;
+    final a = d.abs();
+    final scale = (1 - 0.1 * a).clamp(0.7, 1.0);
+    final tilt = (d * 0.05).clamp(-0.1, 0.1);
+    final dy = (a < 2 ? a : 2.0) * 6;
+    return Positioned(
+      key: ValueKey(pet.id),
+      left: centerX - _cardSize / 2 + _offsetX(d),
+      top: 8 + dy,
+      child: GestureDetector(
+        onTap: () => _animateTo(i),
+        child: RepaintBoundary(
+          child: Transform.rotate(
+            angle: tilt,
+            alignment: Alignment.bottomCenter,
+            child: Transform.scale(
+              scale: scale,
+              alignment: Alignment.bottomCenter,
+              child: _PetFrame(pet: pet, isSelected: i == _pos.round()),
             ),
           ),
         ),
       ),
     );
+  }
+}
+
+/// 3+ pets: selected pet in front with its name on the frame; every other pet
+/// peeks out behind as a sliver. Tap a sliver to bring that pet forward.
+class _PetStack extends StatefulWidget {
+  const _PetStack({
+    required this.pets,
+    required this.activePetId,
+    required this.onSelect,
+  });
+
+  final List<Pet> pets;
+  final String? activePetId;
+  final ValueChanged<String> onSelect;
+
+  @override
+  State<_PetStack> createState() => _PetStackState();
+}
+
+class _PetStackState extends State<_PetStack> {
+  static const double _maxStep = 100;
+  static const double _spreadStep = _PetFrame.size + 12; // same gap as old list
+  static const double _swipeVelocity = 200;
+  static const Duration _anim = Duration(milliseconds: 260);
+
+  final ScrollController _scroll = ScrollController();
+  bool _spread = false;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _setSpread(bool value) {
+    if (_spread == value) return;
+    setState(() => _spread = value);
+    if (!value && _scroll.hasClients) {
+      _scroll.animateTo(0, duration: _anim, curve: Curves.easeOutCubic);
+    }
+  }
+
+  void _onFrameTap(String id) {
+    widget.onSelect(id);
+    if (_spread) _setSpread(false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pets = widget.pets;
+    final n = pets.length;
+    final activeIndex = pets.indexWhere((p) => p.id == widget.activePetId);
+    final start = activeIndex < 0 ? 0 : activeIndex;
+    // Stacked: active pet first. Spread: original order, like the old list.
+    final ordered = _spread
+        ? pets
+        : <Pet>[...pets.skip(start), ...pets.take(start)];
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stackWidth = constraints.maxWidth - 40;
+        final stackStep = n > 1
+            ? ((stackWidth - _PetFrame.size) / (n - 1)).clamp(0.0, _maxStep)
+            : 0.0;
+        final step = _spread ? _spreadStep : stackStep;
+        final contentWidth = _PetFrame.size + (n - 1) * step;
+
+        return SizedBox(
+          height: 166,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onHorizontalDragEnd: _spread
+                ? null
+                : (details) {
+                    if ((details.primaryVelocity ?? 0).abs() > _swipeVelocity) {
+                      _setSpread(true);
+                    }
+                  },
+            child: SingleChildScrollView(
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              physics: _spread
+                  ? const BouncingScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+              child: AnimatedContainer(
+                duration: _anim,
+                curve: Curves.easeOutCubic,
+                width: contentWidth,
+                height: _PetFrame.size,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    // Back-to-front so index 0 ends up on top when stacked.
+                    for (var i = n - 1; i >= 0; i--)
+                      AnimatedPositioned(
+                        key: ValueKey(ordered[i].id),
+                        duration: _anim,
+                        curve: Curves.easeOutCubic,
+                        left: i * step,
+                        top: 0,
+                        child: PressableScale(
+                          onTap: () => _onFrameTap(ordered[i].id),
+                          child: AnimatedRotation(
+                            duration: _anim,
+                            alignment: Alignment.bottomLeft,
+                            turns:
+                                _tilt(i, pets.indexOf(ordered[i])) /
+                                (2 * math.pi),
+                            child: AnimatedScale(
+                              duration: _anim,
+                              alignment: Alignment.bottomLeft,
+                              scale: _spread
+                                  ? 1.0
+                                  : (1 - i * 0.04).clamp(0.8, 1.0),
+                              child: _PetFrame(
+                                pet: ordered[i],
+                                isSelected: ordered[i].id == widget.activePetId,
+                                showName: _spread || i == 0,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  double _tilt(int stackIndex, int originalIndex) {
+    if (_spread) return originalIndex.isEven ? -0.035 : 0.035;
+    if (stackIndex == 0) return -0.035;
+    return stackIndex.isOdd ? 0.04 : -0.02;
   }
 }
 
@@ -807,6 +1066,17 @@ class _TodayCareCard extends ConsumerStatefulWidget {
 
   @override
   ConsumerState<_TodayCareCard> createState() => _TodayCareCardState();
+}
+
+class _HorizontalClipper extends CustomClipper<Rect> {
+  const _HorizontalClipper();
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(0, -40, size.width, size.height + 60);
+
+  @override
+  bool shouldReclip(covariant CustomClipper<Rect> oldClipper) => false;
 }
 
 class _TodayCareCardState extends ConsumerState<_TodayCareCard> {

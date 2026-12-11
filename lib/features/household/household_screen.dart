@@ -614,16 +614,8 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                 ),
                 const SizedBox(height: 12),
 
-              if (showProBanner) ...[
-                _PaidHomeSharingBanner(
-                  s: s,
-                  onSurface: onSurface,
-                  subtextColor: subtextColor,
-                  onTap: () => showSubscriptionModal(context),
-                ),
-              ] else ...[
                 // 4. Owner Pending Join Requests Card
-                if (isOwner) ...[
+                if (!showProBanner && isOwner) ...[
                   GlassSurface(
                     borderRadius: 24,
                     padding: const EdgeInsets.all(16),
@@ -712,143 +704,150 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                   const SizedBox(height: 12),
                 ],
 
-                // 5. Send Invitation by 6-letter code Card
-                GlassSurface(
-                  borderRadius: 24,
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        s.joinAHome,
-                        style: AppTheme.headingStyle(
-                          fontSize: 18,
-                          color: onSurface,
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      GlassSurface(
-                        borderRadius: 16,
-                        enableBlur: false,
-                        borderColor: _joinError != null
-                            ? AppColors.overdue
-                            : null,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: TextField(
-                          controller: _codeController,
-                          textCapitalization: TextCapitalization.characters,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.allow(
-                              RegExp(r'[a-zA-Z]'),
-                            ),
-                            LengthLimitingTextInputFormatter(6),
-                            const _UpperCaseTextFormatter(),
-                          ],
-                          onChanged: (_) => setState(() {
-                            _joinError = null;
-                            _joinFeedback = null;
-                          }),
+                // 5. Send Invitation by 6-letter code Card. Non-subscribers at
+                // the free home limit see it dimmed behind a Subscribe button.
+                _ProLockedSection(
+                  locked: showProBanner,
+                  label: s.subscribeToJoinMoreHomes,
+                  onTap: () => showSubscriptionModal(context),
+                  child: GlassSurface(
+                    borderRadius: 24,
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          s.joinAHome,
                           style: AppTheme.headingStyle(
-                            fontSize: 20,
+                            fontSize: 18,
                             color: onSurface,
                           ),
-                          decoration: InputDecoration(
-                            border: InputBorder.none,
-                            hintText: s.enterInviteCodeHint,
-                            hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                        ),
+                        const SizedBox(height: 10),
+                        GlassSurface(
+                          borderRadius: 16,
+                          enableBlur: false,
+                          borderColor: _joinError != null
+                              ? AppColors.overdue
+                              : null,
+                          padding: const EdgeInsets.symmetric(horizontal: 14),
+                          child: TextField(
+                            controller: _codeController,
+                            textCapitalization: TextCapitalization.characters,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.allow(
+                                RegExp(r'[a-zA-Z]'),
+                              ),
+                              LengthLimitingTextInputFormatter(6),
+                              const _UpperCaseTextFormatter(),
+                            ],
+                            onChanged: (_) => setState(() {
+                              _joinError = null;
+                              _joinFeedback = null;
+                            }),
+                            style: AppTheme.headingStyle(
+                              fontSize: 20,
+                              color: onSurface,
+                            ),
+                            decoration: InputDecoration(
+                              border: InputBorder.none,
+                              hintText: s.enterInviteCodeHint,
+                              hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                                color: subtextColor,
+                              ),
+                            ),
+                          ),
+                        ),
+                        InlineFieldError(message: _joinError),
+                        if (_joinFeedback != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            _joinFeedback!,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: AppColors.secondary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          height: 46,
+                          child: FilledButton(
+                            onPressed: _sendingRequest
+                                ? null
+                                : () => _sendRequest(s),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.peach,
+                              foregroundColor: AppColors.ink,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(18),
+                              ),
+                            ),
+                            child: Text(
+                              s.sendInvitationRequest,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (shareState.sentRequests.isNotEmpty) ...[
+                          const SizedBox(height: 16),
+                          Text(
+                            s.sentRequests,
+                            style: theme.textTheme.labelMedium?.copyWith(
                               color: subtextColor,
+                              fontWeight: FontWeight.w800,
                             ),
                           ),
-                        ),
-                      ),
-                      InlineFieldError(message: _joinError),
-                      if (_joinFeedback != null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          _joinFeedback!,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: AppColors.secondary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        height: 46,
-                        child: FilledButton(
-                          onPressed: _sendingRequest
-                              ? null
-                              : () => _sendRequest(s),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.peach,
-                            foregroundColor: AppColors.ink,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(18),
-                            ),
-                          ),
-                          child: Text(
-                            s.sendInvitationRequest,
-                            style: const TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                        ),
-                      ),
-                      if (shareState.sentRequests.isNotEmpty) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          s.sentRequests,
-                          style: theme.textTheme.labelMedium?.copyWith(
-                            color: subtextColor,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        for (final req in shareState.sentRequests)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: GlassSurface(
-                              borderRadius: 16,
-                              enableBlur: false,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
-                              ),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          _displayHomeName(
-                                            req.householdName,
-                                            s,
+                          const SizedBox(height: 8),
+                          for (final req in shareState.sentRequests)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: GlassSurface(
+                                borderRadius: 16,
+                                enableBlur: false,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            _displayHomeName(
+                                              req.householdName,
+                                              s,
+                                            ),
+                                            style: theme.textTheme.bodyMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w800,
+                                                  color: onSurface,
+                                                ),
                                           ),
-                                          style: theme.textTheme.bodyMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                                color: onSurface,
-                                              ),
-                                        ),
-                                        Text(
-                                          req.inviteCode,
-                                          style: theme.textTheme.labelSmall
-                                              ?.copyWith(color: subtextColor),
-                                        ),
-                                      ],
+                                          Text(
+                                            req.inviteCode,
+                                            style: theme.textTheme.labelSmall
+                                                ?.copyWith(color: subtextColor),
+                                          ),
+                                        ],
+                                      ),
                                     ),
-                                  ),
-                                  _StatusBadge(status: req.status, s: s),
-                                ],
+                                    _StatusBadge(status: req.status, s: s),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-              ],
               ],
               if (record != null) ...[
                 const SizedBox(height: 12),
@@ -1022,93 +1021,64 @@ class _DeleteHomeConfirmDialogState extends State<_DeleteHomeConfirmDialog> {
   }
 }
 
-class _PaidHomeSharingBanner extends StatelessWidget {
-  const _PaidHomeSharingBanner({
-    required this.s,
-    required this.onSurface,
-    required this.subtextColor,
+/// Shows [child] normally, or — when [locked] — dimmed, non-interactive and
+/// covered by a Pro "Subscribe" button that opens the perks sheet.
+class _ProLockedSection extends StatelessWidget {
+  const _ProLockedSection({
+    required this.locked,
+    required this.label,
     required this.onTap,
+    required this.child,
   });
 
-  final AppStrings s;
-  final Color onSurface;
-  final Color subtextColor;
+  final bool locked;
+  final String label;
   final VoidCallback onTap;
+  final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return GlassSurface(
-      borderRadius: 24,
-      padding: const EdgeInsets.all(16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: AppColors.butter,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                alignment: Alignment.center,
-                child: const Icon(
-                  Icons.workspace_premium_outlined,
-                  size: 20,
-                  color: AppColors.ink,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  s.proHomeSharingBannerTitle,
-                  style: AppTheme.headingStyle(fontSize: 18, color: onSurface),
-                ),
-              ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: AppColors.butter,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  s.proBadge,
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.ink,
+    if (!locked) return child;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Stack(
+      children: [
+        ExcludeSemantics(
+          child: IgnorePointer(child: Opacity(opacity: 0.2, child: child)),
+        ),
+        Positioned.fill(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(24),
+            child: ColoredBox(
+              color: AppColors.ink.withValues(alpha: isDark ? 0.60 : 0.22),
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: FilledButton.icon(
+                    onPressed: onTap,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.butter,
+                      foregroundColor: AppColors.ink,
+                      minimumSize: const Size(0, 48),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      elevation: 4,
+                      shadowColor: AppColors.ink.withValues(alpha: 0.35),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                    ),
+                    icon: const Icon(Icons.workspace_premium_rounded, size: 20),
+                    label: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            s.proHomeSharingBannerDesc,
-            style: theme.textTheme.bodySmall?.copyWith(color: subtextColor),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: FilledButton(
-              onPressed: onTap,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.peach,
-                foregroundColor: AppColors.ink,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                ),
-              ),
-              child: Text(
-                s.viewSubscriptionFeatures,
-                style: const TextStyle(fontWeight: FontWeight.w800),
-              ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
