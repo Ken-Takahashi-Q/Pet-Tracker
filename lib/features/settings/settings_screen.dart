@@ -27,6 +27,7 @@ class SettingsScreen extends ConsumerWidget {
     final themeMode = ref.watch(themeModeProvider);
     final weightUnit = ref.watch(weightUnitProvider);
     final weekStart = ref.watch(weekStartProvider);
+    final use24Hour = ref.watch(use24HourFormatProvider);
     final notificationsEnabled = ref.watch(notificationsEnabledProvider);
     final auth = ref.watch(authProvider);
     final onSurface = theme.colorScheme.onSurface;
@@ -230,6 +231,33 @@ class SettingsScreen extends ConsumerWidget {
                             : s.weekStartMon,
                         onChanged: (w) {
                           ref.read(weekStartProvider.notifier).setWeekStart(w);
+                        },
+                      ),
+                    ),
+                    Divider(
+                      height: 1,
+                      thickness: 0.6,
+                      color: onSurface.withValues(alpha: 0.08),
+                    ),
+                    _CompactSettingRow(
+                      icon: Icons.schedule_outlined,
+                      label: s.timeFormatLabel,
+                      onSurface: onSurface,
+                      controlWidth: 118,
+                      control: GlassSegmentedControl<bool>(
+                        height: 32,
+                        borderRadius: 16,
+                        padding: const EdgeInsets.all(3),
+                        fontSize: 12,
+                        enableBlur: false,
+                        options: const [false, true],
+                        selected: use24Hour,
+                        labelBuilder: (is24) =>
+                            is24 ? s.timeFormat24h : s.timeFormat12h,
+                        onChanged: (is24) {
+                          ref
+                              .read(use24HourFormatProvider.notifier)
+                              .setUse24Hour(is24);
                         },
                       ),
                     ),

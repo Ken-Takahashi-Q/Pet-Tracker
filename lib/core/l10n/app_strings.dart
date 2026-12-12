@@ -77,20 +77,18 @@ class AppStrings {
   }
 
   String get addFirstPetSubtitle => isThai
-      ? 'เพิ่มสัตว์เลี้ยงตัวแรกเพื่อเริ่มบันทึกการดูแล'
+      ? 'เพิ่มสัตว์เลี้ยงเพื่อเริ่มบันทึกการดูแล'
       : 'Add a pet to begin your care journal';
   String get everythingLooksGood =>
       isThai ? 'วันนี้ทุกอย่างเรียบร้อยดี' : 'Everything looks good today';
   String comingUpCountSubtitle(int count) => isThai
-      ? 'มี $count รายการที่กำลังจะถึง'
-      : '$count care ${count == 1 ? 'reminder' : 'reminders'} coming up';
-  String get meetYourFirstPet =>
-      isThai ? 'เพิ่มสัตว์เลี้ยงตัวแรก' : 'Meet your first pet';
+      ? 'มี $count รายการที่กำลังจะถึงใน 30 วัน'
+      : '$count care ${count == 1 ? 'reminder' : 'reminders'} in the next 30 days';
+  String get meetYourFirstPet => isThai ? 'เพิ่มสัตว์เลี้ยง' : 'Meet your pet';
   String get onboardingBlurb => isThai
-      ? 'บันทึกอาหาร เดินเล่น น้ำหนัก วัคซีน และความทรงจำดีๆ ในที่เดียว'
+      ? 'บันทึกอาหาร เดินเล่น น้ำหนัก วัคซีน และความทรงจำดี ๆ ในที่เดียว'
       : 'Track meals, walks, weight, vaccines, and favorite memories in one calm place.';
-  String get addYourFirstPet =>
-      isThai ? 'เพิ่มสัตว์เลี้ยงตัวแรก' : 'Add your first pet';
+  String get addYourFirstPet => isThai ? 'เพิ่มสัตว์เลี้ยง' : 'Add your pet';
   String get readyForToday => isThai ? 'พร้อมสำหรับวันนี้' : 'Ready for today';
   String foodPortionFor(String petName) =>
       isThai ? 'ปริมาณอาหารของ $petName' : 'Food portion, saved for $petName';
@@ -186,7 +184,7 @@ class AppStrings {
 
   // Timeline
   String storyTitle(String? petName) => petName != null
-      ? (isThai ? 'เรื่องราวของ $petName' : "$petName's story")
+      ? (isThai ? 'เรื่องราวของ$petName' : "$petName's story")
       : (isThai ? 'เรื่องราวของน้องๆ' : "Our pets' story");
   String get searchTimelineHint =>
       isThai ? 'ค้นหาไทม์ไลน์...' : 'Search timeline...';
@@ -248,8 +246,8 @@ class AppStrings {
   String get yourPets => isThai ? 'สัตว์เลี้ยงของคุณ' : 'Your pets';
   String get addPet => isThai ? 'เพิ่มสัตว์เลี้ยง' : 'Add pet';
   String get addFirstPetEmpty => isThai
-      ? 'เพิ่มสัตว์เลี้ยงตัวแรกเพื่อเริ่มบันทึกเรื่องราว'
-      : 'Add your first pet to start keeping their story';
+      ? 'เพิ่มสัตว์เลี้ยงเพื่อเริ่มบันทึกเรื่องราว'
+      : 'Add your pet to start keeping their story';
   String get allUpToDate => isThai ? 'อัปเดตครบแล้ว' : 'All up to date';
   String get meetYourPet => isThai ? 'เพิ่มสัตว์เลี้ยง' : 'Add pet';
   String get nameLabel => isThai ? 'ชื่อ' : 'Name';
@@ -288,7 +286,7 @@ class AppStrings {
     'bird' => isThai ? 'นก' : 'Bird',
     'hamster' => isThai ? 'แฮมสเตอร์' : 'Hamster',
     'fish' => isThai ? 'ปลา' : 'Fish',
-    'other' => isThai ? 'อื่นๆ' : 'Other',
+    'other' => isThai ? 'อื่น ๆ' : 'Other',
     _ => code,
   };
 
@@ -303,10 +301,10 @@ class AppStrings {
   String get results => isThai ? 'ผลลัพธ์' : 'RESULTS';
   String get eventSavedSnack =>
       isThai ? 'บันทึกเหตุการณ์ลงไทม์ไลน์แล้ว' : 'Event saved to timeline';
-  String get remindersTitle => isThai ? 'การแจ้งเตือน' : 'Reminders';
+  String get remindersTitle => isThai ? 'ปฏิทินแจ้งเตือน' : 'Reminders';
   String get newReminder => isThai ? 'สร้างการแจ้งเตือน' : 'New reminder';
   String get saveReminder => isThai ? 'บันทึกการแจ้งเตือน' : 'Save reminder';
-  String get addForDay => isThai ? 'เพิ่มวันนี้' : 'Add for day';
+  String get addForDay => isThai ? 'เพิ่ม' : 'Add';
   String get allUpcoming => isThai ? 'ทั้งหมดที่กำลังจะถึง' : 'ALL UPCOMING';
 
   // Notifications, Export, and Photo Picker
@@ -778,4 +776,243 @@ class AppStrings {
   String get subscribeToJoinMoreHomes => isThai
       ? 'สมัคร Pro เพื่อเข้าร่วมบ้านเพิ่ม'
       : 'Subscribe to join more homes';
+
+  // Localized months & dates
+  String get allMonths => isThai ? 'ทุกเดือน' : 'All months';
+
+  String monthName(int month) {
+    const th = [
+      'มกราคม',
+      'กุมภาพันธ์',
+      'มีนาคม',
+      'เมษายน',
+      'พฤษภาคม',
+      'มิถุนายน',
+      'กรกฎาคม',
+      'สิงหาคม',
+      'กันยายน',
+      'ตุลาคม',
+      'พฤศจิกายน',
+      'ธันวาคม',
+    ];
+    const en = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
+    final idx = (month - 1).clamp(0, 11);
+    return isThai ? th[idx] : en[idx];
+  }
+
+  String shortMonthName(int month) {
+    const th = [
+      'ม.ค.',
+      'ก.พ.',
+      'มี.ค.',
+      'เม.ย.',
+      'พ.ค.',
+      'มิ.ย.',
+      'ก.ค.',
+      'ส.ค.',
+      'ก.ย.',
+      'ต.ค.',
+      'พ.ย.',
+      'ธ.ค.',
+    ];
+    const en = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final idx = (month - 1).clamp(0, 11);
+    return isThai ? th[idx] : en[idx];
+  }
+
+  String monthYearLabel(DateTime date) =>
+      '${monthName(date.month)} ${date.year}';
+
+  String shortDate(DateTime date) =>
+      '${date.day} ${shortMonthName(date.month)}';
+
+  String get selectMonth => isThai ? 'เลือกเดือน' : 'Select month';
+  String get deleteEventConfirmTitle =>
+      isThai ? 'ลบรายการนี้?' : 'Delete this event?';
+  String get deleteEventConfirmBody => isThai
+      ? 'รายการนี้จะถูกลบออกจากไทม์ไลน์'
+      : 'This event will be removed from your timeline.';
+
+  String get selectAtLeastOnePetWarning => isThai
+      ? 'กรุณาเลือกสัตว์เลี้ยงอย่างน้อย 1 ตัว'
+      : 'Please select at least one pet';
+
+  // Repeat options & recurring edit/delete confirmation
+  String get repeatNone => isThai ? 'ไม่มี' : 'None';
+  String get repeatDaily => isThai ? 'ทุกวัน' : 'Daily';
+  String get repeatWeekly => isThai ? 'สัปดาห์' : 'Weekly';
+  String get repeatMonthly => isThai ? 'เดือน' : 'Monthly';
+  String get repeatYearly => isThai ? 'ปี' : 'Yearly';
+  String get notifyOffLabel => isThai ? 'ไม่แจ้งเตือน' : 'Off';
+
+  String repeatUnitLabel(String? unit) => switch (unit) {
+    'day' => repeatDaily,
+    'week' => repeatWeekly,
+    'month' => repeatMonthly,
+    'year' => repeatYearly,
+    _ => repeatNone,
+  };
+
+  String get recurringEditTitle =>
+      isThai ? 'แก้ไขรายการที่วนซ้ำ' : 'Edit recurring reminder';
+  String get recurringEditBody => isThai
+      ? 'คุณต้องการแก้ไขเฉพาะรายการนี้ หรือรวมรายการหลังจากนั้นด้วย?'
+      : 'Apply changes to this occurrence only, or this and following occurrences?';
+  String get recurringDeleteTitle =>
+      isThai ? 'ลบรายการที่วนซ้ำ' : 'Delete recurring reminder';
+  String get recurringDeleteBody => isThai
+      ? 'คุณต้องการลบเฉพาะรายการนี้ หรือรวมรายการหลังจากนั้นด้วย?'
+      : 'Delete this occurrence only, or this and following occurrences?';
+  String get thisOccurrenceOnly =>
+      isThai ? 'เฉพาะรายการนี้' : 'This event only';
+  String get thisAndFollowing =>
+      isThai ? 'รายการนี้และหลังจากนั้น' : 'This and following';
+
+  // Time format (12h / 24h)
+  String get timeFormatLabel => isThai ? 'รูปแบบเวลา' : 'Time format';
+  String get timeFormat12h => isThai ? '12 ชม.' : '12h';
+  String get timeFormat24h => isThai ? '24 ชม.' : '24h';
+
+  // Reminders calendar & completed items
+  String get noRemindersOnDay =>
+      isThai ? 'ไม่มีรายการในวันที่เลือก' : 'No reminders on selected day.';
+  String get noActiveRemindersYet =>
+      isThai ? 'ยังไม่มีรายการที่กำลังจะถึง' : 'No active reminders yet.';
+  String get deleteReminderConfirmTitle =>
+      isThai ? 'ลบรายการแจ้งเตือน?' : 'Delete reminder?';
+  String get deleteReminderConfirmBody => isThai
+      ? 'รายการแจ้งเตือนนี้จะถูกลบออก'
+      : 'This reminder will be removed.';
+  String get completedLabel => isThai ? 'เสร็จแล้ว' : 'Done';
+
+  // Costs monthly / yearly summary
+  String get costsMonthly => isThai ? 'รายเดือน' : 'Monthly';
+  String get costsYearly => isThai ? 'รายปี' : 'Yearly';
+  String get monthlyAverageLabel => isThai ? 'เฉลี่ยต่อเดือน' : 'Monthly avg';
+  String get yearlyAverageLabel => isThai ? 'เฉลี่ยต่อปี' : 'Yearly avg';
+
+  // Pet gender
+  String get genderLabel => isThai ? 'เพศ' : 'Gender';
+  String get genderMale => isThai ? 'ผู้' : 'Male';
+  String get genderFemale => isThai ? 'เมีย' : 'Female';
+  String genderDisplay(String? gender) => switch (gender) {
+    'male' => genderMale,
+    'female' => genderFemale,
+    _ => notSet,
+  };
+
+  String editPetTitle(String name) => isThai ? 'แก้ไข $name' : 'Edit $name';
+  String removePetConfirmTitle(String name) =>
+      isThai ? 'ลบ $name?' : 'Remove $name?';
+  String get removePetConfirmBody => isThai
+      ? 'โปรไฟล์สัตว์เลี้ยงนี้จะถูกลบและลบการแจ้งเตือนที่เกี่ยวข้อง'
+      : 'This removes the pet profile and pauses their active reminders.';
+  String get microchipHint =>
+      isThai ? 'รหัสไมโครชิป (ไม่บังคับ)' : 'Optional ID';
+  String get petNotesHint => isThai
+      ? 'อาการแพ้ เบอร์สัตวแพทย์ หรือข้อมูลเพิ่มเติม...'
+      : 'Allergies, vet contact, preferences...';
+
+  String ageYearsMonthsOld(int years, int months) {
+    if (years <= 0) return isThai ? '$months เดือน' : '${months}m';
+    if (months <= 0) return isThai ? '$years ปี' : '${years}y';
+    return isThai ? '$years ปี $months เดือน' : '${years}y ${months}m';
+  }
+
+  // Anniversary cards
+  String specialDayFor(String name) =>
+      isThai ? 'วันพิเศษของ $name' : 'A special day for $name';
+  String get anniversaryBirthdayBadge => isThai ? 'วันเกิด' : 'BIRTHDAY';
+  String get anniversaryGotchaBadge => isThai ? 'วันรับเลี้ยง' : 'GOTCHA DAY';
+  String get anniversary100DaysBadge =>
+      isThai ? 'ครบรอบร้อยวัน' : '100-DAY MILESTONE';
+  String get anniversaryComingUpHeader =>
+      isThai ? 'กำลังจะถึง (ภายใน 7 วัน)' : 'COMING UP (WITHIN 7 DAYS)';
+  String turnsYearsToday(String name, int years) =>
+      isThai ? '$name อายุครบ $years ขวบวันนี้' : '$name turns $years today';
+  String turnsYears(String name, int years) =>
+      isThai ? '$name อายุครบ $years ขวบ' : '$name turns $years';
+  String yearsTogetherTitle(String name, int years) => isThai
+      ? '$name: อยู่ด้วยกันมา $years ปี'
+      : '$name: $years ${years == 1 ? 'year' : 'years'} together';
+  String daysTogetherTitle(String name, int days) =>
+      isThai ? '$name: อยู่ด้วยกันมา $days วัน' : '$name: $days days together';
+  String bornOn(String date) => isThai ? 'เกิด $date' : 'Born $date';
+  String adoptedOn(String date) => isThai ? 'รับเลี้ยง $date' : 'Adopted $date';
+  String get logMilestoneAction => isThai ? 'บันทึกก้าวสำคัญ' : 'Log milestone';
+  String get addPhotoAction => isThai ? 'เพิ่มรูปภาพ' : 'Add photo';
+  String get addMemoryAction => isThai ? 'เพิ่มความทรงจำ' : 'Add memory';
+  String get daysUnit => isThai ? 'วัน' : 'days';
+
+  // Life events & Memorial
+  String get lifeEventsHeader => isThai ? 'เหตุการณ์สำคัญ' : 'LIFE EVENTS';
+  String get markAsPassedAway =>
+      isThai ? 'บันทึกการจากไป' : 'Mark as passed away';
+  String get markAsPassedAwayHint => isThai
+      ? 'ประวัติและรูปภาพทั้งหมดยังคงอยู่'
+      : 'Keeps all history and photos.';
+  String get deletePetAction => isThai ? 'ลบสัตว์เลี้ยง' : 'Delete pet';
+  String get deletePetHint => isThai
+      ? 'การลบจะนำสัตว์เลี้ยงและบันทึกทั้งหมดออก'
+      : 'Delete removes the pet and every record.';
+  String markPassedAwayTitle(String name) =>
+      isThai ? 'บันทึกการจากไปของ $name?' : 'Mark $name as passed away?';
+  String markPassedAwayBody(String name) => isThai
+      ? 'ขอแสดงความเสียใจ ประวัติ รูปภาพ และค่าใช้จ่ายของ $name จะยังคงอยู่ในแอป'
+      : "We are so sorry. $name's history, photos and costs stay in the app.";
+  String get memorialNoteLabel => isThai ? 'ข้อความรำลึก' : 'Memorial note';
+  String memorialNoteHint(String name) => isThai
+      ? 'ข้อความสั้น ๆ เพื่อระลึกถึง $name (แก้ไขได้)'
+      : 'A few words to remember $name (can change later)';
+  String get whatChangesTitle => isThai ? 'สิ่งที่จะเปลี่ยนไป' : 'What changes';
+  String get whatChangesRemindersStop => isThai
+      ? 'หยุดการแจ้งเตือนและการดูแลทั้งหมด'
+      : 'Care reminders and notifications stop';
+  String whatChangesMemorialCard(String name) => isThai
+      ? '$name จะย้ายไปแสดงในการ์ดรำลึก'
+      : '$name moves to a memorial card';
+  String get whatChangesCanUndo =>
+      isThai ? 'คุณสามารถยกเลิกได้ทุกเมื่อ' : 'You can undo this at any time';
+  String get inLovingMemoryBadge =>
+      isThai ? 'ด้วยรักและคิดถึง' : 'IN LOVING MEMORY';
+  String get viewMemoriesAction => isThai ? 'ดูความทรงจำ' : 'View memories';
+  String remindersTurnedOffNote(String name) => isThai
+      ? 'ปิดการแจ้งเตือนการดูแลของ $name แล้ว'
+      : 'Care reminders for $name are turned off.';
+  String get restoreFromMemorial =>
+      isThai ? 'ยกเลิกสถานะการจากไป' : 'Restore pet';
+  String rememberingPetTitle(String name) =>
+      isThai ? 'ระลึกถึง $name' : 'Remembering $name';
+  String get rememberingPetSubtitle =>
+      isThai ? 'ค่อยๆ ใช้เวลาตามที่ต้องการนะ' : 'Take all the time you need.';
+  String get dismissAction => isThai ? 'ซ่อน' : 'Dismiss';
+  String memoriesCountLabel(int count) => isThai
+      ? '$count ความทรงจำ'
+      : '$count ${count == 1 ? 'memory' : 'memories'}';
 }

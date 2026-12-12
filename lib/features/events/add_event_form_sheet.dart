@@ -14,6 +14,7 @@ import '../../core/theme/event_type_style.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/photo_viewer.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../core/widgets/pet_avatar_picker.dart';
@@ -25,6 +26,7 @@ import 'more_types_screen.dart';
 import '../../domain/currency.dart';
 import '../../domain/event_display.dart';
 import '../../domain/presets.dart';
+import '../../domain/reminder_schedule.dart';
 
 /// Opens the contextual Add/Edit Event form sheet for [type] and returns the
 /// saved event ID.
@@ -34,6 +36,7 @@ Future<String?> showAddEventFormSheet(
   String? initialPetId,
   String? presetTitle,
   String? presetSubtype,
+  DateTime? initialDate,
   Event? existingEvent,
 }) {
   return showModalBottomSheet<String>(
@@ -46,6 +49,7 @@ Future<String?> showAddEventFormSheet(
       initialPetId: initialPetId,
       presetTitle: presetTitle,
       presetSubtype: presetSubtype,
+      initialDate: initialDate,
       existingEvent: existingEvent,
     ),
   );
@@ -57,6 +61,7 @@ class _AddEventFormSheet extends ConsumerStatefulWidget {
     this.initialPetId,
     this.presetTitle,
     this.presetSubtype,
+    this.initialDate,
     this.existingEvent,
   });
 
@@ -64,6 +69,7 @@ class _AddEventFormSheet extends ConsumerStatefulWidget {
   final String? initialPetId;
   final String? presetTitle;
   final String? presetSubtype;
+  final DateTime? initialDate;
   final Event? existingEvent;
 
   @override
@@ -81,17 +87,16 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   String? _selectedSubtype;
   DateTime _occurredAt = DateTime.now();
   String _weightUnit = 'kg';
-  bool _createFollowUp = false;
-  bool _remindMe = true;
-  int _leadMinutes = 1440;
-  int _followUpMonths = 12;
-  DateTime? _customFollowUpDate;
+  bool _remindMe = false;
+  int _leadMinutes = 15;
+  String? _repeatUnit;
   String? _mediaRef;
   bool _mediaChanged = false;
   late EventType _type;
   String? _groupId;
   List<Event> _groupEvents = const <Event>[];
   bool _saving = false;
+  String? _petError;
   String? _weightError;
   String? _costError;
   String? _mediaError;
@@ -101,8 +106,14 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   static const int _imageQuality = 75;
   static const int _maxImageBytes = 2 * 1024 * 1024;
 
-  static const List<int> _followUpMonthsOptions = [1, 6, 12];
-  static const List<int> _leadOptions = [15, 30, 60, 120, 1440, 4320];
+  static const List<int> _leadOptions = [15, 30, 60, 360, 1440];
+  static const List<String?> _repeatOptions = [
+    null,
+    'day',
+    'week',
+    'month',
+    'year',
+  ];
 
   @override
   void initState() {
@@ -130,6 +141,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     } else {
       _selectedSubtype = widget.presetSubtype;
       _weightUnit = ref.read(weightUnitProvider);
+      if (widget.initialDate != null) {
+        _occurredAt = widget.initialDate!;
+      }
     }
   }
 
@@ -148,8 +162,6 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       (_type == EventType.expense ||
           _type == EventType.vetVisit ||
           _type == EventType.vaccine);
-
-  bool get _showsFollowUp => widget.existingEvent == null && !_isFutureReminder;
 
   /// When editing an event that was logged for several pets, load its siblings
   /// so the form edits the whole group (date, type, note, photo, pets).
@@ -237,41 +249,6 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
   }
 
-  Future<void> _pickFollowUpDate() async {
-    final minDate = DateTime(
-      _occurredAt.year,
-      _occurredAt.month,
-      _occurredAt.day,
-    );
-    final maxDate = DateTime(
-      _occurredAt.year + 20,
-      _occurredAt.month,
-      _occurredAt.day,
-    );
-    var initial =
-        _customFollowUpDate ??
-        DateTime(_occurredAt.year, _occurredAt.month, _occurredAt.day + 7);
-    if (initial.isBefore(minDate)) initial = minDate;
-    if (initial.isAfter(maxDate)) initial = maxDate;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: minDate,
-      lastDate: maxDate,
-    );
-    if (picked != null && mounted) {
-      setState(() {
-        _customFollowUpDate = DateTime(
-          picked.year,
-          picked.month,
-          picked.day,
-          9,
-          0,
-        );
-      });
-    }
-  }
-
   Future<void> _pickEventImage(ImageSource source) async {
     try {
       final picked = await ImagePicker().pickImage(
@@ -300,39 +277,108 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   }
 
   Future<void> _chooseImageSource() async {
+    await _pickEventImage(ImageSource.gallery);
+  }
+
+  Future<void> _showReminderLeadSelector() async {
     final s = ref.read(stringsProvider);
-    final source = await showModalBottomSheet<ImageSource>(
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final selected = await showModalBottomSheet<int>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (sheetCtx) {
-        final onSurface = Theme.of(sheetCtx).colorScheme.onSurface;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-          child: GlassSurface(
-            borderRadius: 24,
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListTile(
-                  leading: Icon(Icons.photo_library_outlined, color: onSurface),
-                  title: Text(s.photoFromGallery),
-                  onTap: () => Navigator.of(sheetCtx).pop(ImageSource.gallery),
+      barrierColor: AppColors.ink.withValues(alpha: 0.35),
+      builder: (sheetCtx) => ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF221F1C).withValues(alpha: 0.86)
+                  : Colors.white.withValues(alpha: 0.86),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
+              border: Border(
+                top: BorderSide(
+                  color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
                 ),
-                ListTile(
-                  leading: Icon(Icons.photo_camera_outlined, color: onSurface),
-                  title: Text(s.photoFromCamera),
-                  onTap: () => Navigator.of(sheetCtx).pop(ImageSource.camera),
-                ),
-              ],
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: onSurface.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    s.notifyBeforeLabel,
+                    style: AppTheme.headingStyle(
+                      fontSize: 20,
+                      color: onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: Text(s.notifyOffLabel),
+                        selected: !_remindMe,
+                        showCheckmark: false,
+                        selectedColor: AppColors.secondary.withValues(
+                          alpha: 0.35,
+                        ),
+                        onSelected: (_) => Navigator.of(sheetCtx).pop(0),
+                      ),
+                      for (final minutes in _leadOptions)
+                        ChoiceChip(
+                          label: Text(s.leadTimeLabel(minutes)),
+                          selected: _remindMe && _leadMinutes == minutes,
+                          showCheckmark: false,
+                          selectedColor: AppColors.secondary.withValues(
+                            alpha: 0.35,
+                          ),
+                          onSelected: (_) =>
+                              Navigator.of(sheetCtx).pop(minutes),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
-    if (source != null) {
-      await _pickEventImage(source);
-    }
+    if (selected == null || !mounted) return;
+    setState(() {
+      if (selected == 0) {
+        _remindMe = false;
+      } else {
+        _remindMe = true;
+        _leadMinutes = selected;
+      }
+    });
   }
 
   Future<void> _save(List<Pet> pets) async {
@@ -340,9 +386,10 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     final selectedPets = pets
         .where((p) => _selectedPetIds.contains(p.id))
         .toList();
-    final targetPets = selectedPets.isEmpty ? [pets.first] : selectedPets;
 
     final s = ref.read(stringsProvider);
+    final petError =
+        selectedPets.isEmpty ? s.selectAtLeastOnePetWarning : null;
 
     double? weightKg;
     String? weightError;
@@ -382,13 +429,15 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       }
     }
 
-    if (weightError != null || costError != null) {
+    if (petError != null || weightError != null || costError != null) {
       setState(() {
+        _petError = petError;
         _weightError = weightError;
         _costError = costError;
       });
       return;
     }
+    final targetPets = selectedPets;
 
     final matchedPreset = _selectedSubtype == null
         ? null
@@ -421,6 +470,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             eventType: _type,
             subtype: _selectedSubtype,
             nextDue: _occurredAt,
+            repeatEvery: _repeatUnit != null ? 1 : null,
+            repeatUnit: _repeatUnit,
             leadMinutes: _remindMe ? _leadMinutes : 0,
             note: note.isEmpty ? null : note,
           );
@@ -444,6 +495,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             await db.updateEvent(
               id: match.id,
               petId: pet.id,
+              type: _type,
               title: storedTitle,
               occurredAt: _occurredAt,
               subtype: _selectedSubtype,
@@ -473,6 +525,26 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               groupId: groupId,
             );
             keptId ??= createdId;
+          }
+          if (_repeatUnit != null) {
+            final nextDue = advanceReminderDate(
+              _occurredAt,
+              1,
+              _repeatUnit!,
+              anchorDay: _occurredAt.day,
+            );
+            await db.addReminder(
+              householdId: pet.householdId,
+              petId: pet.id,
+              title: storedTitle,
+              eventType: _type,
+              subtype: _selectedSubtype,
+              nextDue: nextDue,
+              repeatEvery: 1,
+              repeatUnit: _repeatUnit,
+              leadMinutes: _remindMe ? _leadMinutes : 0,
+              note: note.isEmpty ? null : note,
+            );
           }
         }
         for (final e in current) {
@@ -517,17 +589,13 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             firstCreatedId = createdId;
           }
 
-          if (_showsFollowUp && _createFollowUp) {
-            final customDate = _customFollowUpDate;
-            final nextDue =
-                customDate ??
-                DateTime(
-                  _occurredAt.year,
-                  _occurredAt.month + _followUpMonths,
-                  _occurredAt.day,
-                  9,
-                  0,
-                );
+          if (_repeatUnit != null) {
+            final nextDue = advanceReminderDate(
+              _occurredAt,
+              1,
+              _repeatUnit!,
+              anchorDay: _occurredAt.day,
+            );
             await db.addReminder(
               householdId: pet.householdId,
               petId: pet.id,
@@ -535,9 +603,10 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               eventType: _type,
               subtype: _selectedSubtype,
               nextDue: nextDue,
-              repeatEvery: customDate == null ? _followUpMonths : null,
-              repeatUnit: customDate == null ? 'month' : null,
-              leadDays: 3,
+              repeatEvery: 1,
+              repeatUnit: _repeatUnit,
+              leadMinutes: _remindMe ? _leadMinutes : 0,
+              note: note.isEmpty ? null : note,
             );
           }
         }
@@ -551,28 +620,14 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
   }
 
-  String _formatDate(DateTime date) {
+  String _formatDate(DateTime date, AppStrings s) {
     final now = DateTime.now();
     if (date.year == now.year &&
         date.month == now.month &&
         date.day == now.day) {
-      return 'Today';
+      return s.navToday;
     }
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${date.day} ${months[date.month - 1]} ${date.year}';
+    return '${date.day} ${s.shortMonthName(date.month)} ${date.year}';
   }
 
   @override
@@ -675,10 +730,6 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         .where((p) => _selectedPetIds.contains(p.id))
         .map((p) => p.id)
         .toSet();
-    if (activeIds.isEmpty) {
-      activeIds.add(pets.first.id);
-    }
-    final isEditing = widget.existingEvent != null;
     final typeStyle = eventTypeStyle(_type);
     final matchingPresets = presets.where((p) => p.type == _type).toList();
 
@@ -756,79 +807,58 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             selectedIds: activeIds,
                             onToggle: (petId) {
                               setState(() {
-                                if (_selectedPetIds.contains(petId) &&
-                                    activeIds.length > 1) {
+                                if (_selectedPetIds.contains(petId)) {
                                   _selectedPetIds.remove(petId);
                                 } else {
                                   _selectedPetIds.add(petId);
+                                  _petError = null;
                                 }
                               });
                             },
                           ),
-                          if (!isEditing) ...[
-                            const SizedBox(height: 10),
-                            _TypeGrid(
-                              selected: _type,
-                              labelFor: s.eventTypeLabel,
-                              moreLabel: s.more,
-                              onSelect: (t) => setState(() {
-                                _type = t;
-                                _selectedSubtype = null;
-                              }),
-                              onMore: _pickMoreType,
-                            ),
-                          ],
+                          InlineFieldError(message: _petError),
+                          const SizedBox(height: 10),
+                          _TypeGrid(
+                            selected: _type,
+                            labelFor: s.eventTypeLabel,
+                            moreLabel: s.more,
+                            onSelect: (t) => setState(() {
+                              _type = t;
+                              _selectedSubtype = null;
+                            }),
+                            onMore: _pickMoreType,
+                          ),
                           const SizedBox(height: 10),
                           _WhenRow(
-                            dateLabel: _formatDate(_occurredAt),
+                            dateLabel: _formatDate(_occurredAt, s),
                             timeLabel: TimeOfDay.fromDateTime(_occurredAt)
                                 .format(context),
                             dateCaption: s.eventDetailDate,
                             timeCaption: s.eventTimeLabel,
                             onPickDate: _pickDate,
                             onPickTime: _pickTime,
+                            showBell: true,
+                            bellActive: _remindMe,
+                            bellLabel: _remindMe
+                                ? s.leadTimeLabel(_leadMinutes)
+                                : null,
+                            onTapBell: _showReminderLeadSelector,
                           ),
-                          if (!isEditing) ...[
-                            const SizedBox(height: 14),
-                            _RemindMeBox(
-                              title: s.remindMeLabel,
-                              notifyLabel: _isFutureReminder
-                                  ? s.notifyBeforeLabel
-                                  : s.remindAgainInLabel,
-                              enabled: _isFutureReminder
-                                  ? _remindMe
-                                  : _createFollowUp,
-                              options: _isFutureReminder
-                                  ? _leadOptions
-                                  : _followUpMonthsOptions,
-                              selected: _isFutureReminder
-                                  ? _leadMinutes
-                                  : _followUpMonths,
-                              labelFor: _isFutureReminder
-                                  ? s.leadTimeLabel
-                                  : s.monthsLabel,
-                              onToggle: (v) => setState(() {
-                                if (_isFutureReminder) {
-                                  _remindMe = v;
-                                } else {
-                                  _createFollowUp = v;
-                                }
-                              }),
-                              onSelect: (m) => setState(() {
-                                if (_isFutureReminder) {
-                                  _leadMinutes = m;
-                                } else {
-                                  _followUpMonths = m;
-                                }
-                              }),
-                            ),
-                          ],
+                          const SizedBox(height: 12),
+                          _SheetLabel(s.repeatLabel),
+                          _RepeatPillRow(
+                            options: _repeatOptions,
+                            selected: _repeatUnit,
+                            labelFor: s.repeatUnitLabel,
+                            onSelect: (unit) =>
+                                setState(() => _repeatUnit = unit),
+                          ),
                           if (matchingPresets.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             _SheetLabel(s.eventSubcategoryLabel),
                             Wrap(
-                              spacing: 8,
-                              runSpacing: 8,
+                              spacing: 6,
+                              runSpacing: 4,
                               children: [
                                 for (final preset in matchingPresets)
                                   ChoiceChip(
@@ -838,6 +868,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     selected:
                                         _selectedSubtype == preset.subtype,
                                     showCheckmark: false,
+                                    visualDensity: VisualDensity.compact,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
                                     selectedColor: typeStyle.tile,
                                     onSelected: (_) {
                                       final isAlreadySelected =
@@ -869,6 +902,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp(r'^\d*[.,]?\d{0,2}'),
+                                  ),
+                                ],
                                 onChanged: (_) =>
                                     setState(() => _weightError = null),
                                 style: AppTheme.headingStyle(
@@ -909,6 +947,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     const TextInputType.numberWithOptions(
                                       decimal: true,
                                     ),
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.allow(
+                                    RegExp(r'^\d*[.,]?\d{0,2}'),
+                                  ),
+                                ],
                                 onChanged: (_) =>
                                     setState(() => _costError = null),
                                 decoration: const InputDecoration(
@@ -919,7 +962,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                               ),
                             ),
                             InlineFieldError(message: _costError),
-                            if (!isEditing && activeIds.length > 1) ...[
+                            if (activeIds.length > 1) ...[
                               const SizedBox(height: 8),
                               Wrap(
                                 spacing: 8,
@@ -1094,24 +1137,30 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        ClipRRect(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          child: buildPetPhotoImage(
+                                        GestureDetector(
+                                          onTap: () => showPhotoViewer(
+                                            context,
                                             _mediaRef!,
-                                            width: double.infinity,
-                                            height: 150,
-                                            fallback: Container(
+                                          ),
+                                          child: ClipRRect(
+                                            borderRadius: BorderRadius.circular(
+                                              12,
+                                            ),
+                                            child: buildPetPhotoImage(
+                                              _mediaRef!,
+                                              width: double.infinity,
                                               height: 150,
-                                              color: onSurface.withValues(
-                                                alpha: 0.08,
-                                              ),
-                                              child: Center(
-                                                child: Icon(
-                                                  Icons.image_outlined,
-                                                  size: 36,
-                                                  color: subtextColor,
+                                              fallback: Container(
+                                                height: 150,
+                                                color: onSurface.withValues(
+                                                  alpha: 0.08,
+                                                ),
+                                                child: Center(
+                                                  child: Icon(
+                                                    Icons.image_outlined,
+                                                    size: 36,
+                                                    color: subtextColor,
+                                                  ),
                                                 ),
                                               ),
                                             ),
@@ -1234,6 +1283,10 @@ class _WhenRow extends StatelessWidget {
     required this.timeCaption,
     required this.onPickDate,
     required this.onPickTime,
+    this.showBell = false,
+    this.bellActive = false,
+    this.bellLabel,
+    this.onTapBell,
   });
 
   final String dateLabel;
@@ -1242,29 +1295,150 @@ class _WhenRow extends StatelessWidget {
   final String timeCaption;
   final VoidCallback onPickDate;
   final VoidCallback onPickTime;
+  final bool showBell;
+  final bool bellActive;
+  final String? bellLabel;
+  final VoidCallback? onTapBell;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        Expanded(
-          flex: 3,
-          child: _WhenCell(
-            caption: dateCaption,
-            value: dateLabel,
-            onTap: onPickDate,
+    final theme = Theme.of(context);
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            flex: 3,
+            child: _WhenCell(
+              caption: dateCaption,
+              value: dateLabel,
+              onTap: onPickDate,
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          flex: 2,
-          child: _WhenCell(
-            caption: timeCaption,
-            value: timeLabel,
-            onTap: onPickTime,
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 2,
+            child: _WhenCell(
+              caption: timeCaption,
+              value: timeLabel,
+              onTap: onPickTime,
+            ),
           ),
-        ),
-      ],
+          if (showBell) ...[
+            const SizedBox(width: 8),
+            AspectRatio(
+              aspectRatio: 1,
+              child: PressableScale(
+                onTap: onTapBell,
+                child: GlassSurface(
+                  borderRadius: 16,
+                  borderColor: bellActive
+                      ? AppColors.secondary.withValues(alpha: 0.7)
+                      : null,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        bellActive
+                            ? Icons.notifications_active_rounded
+                            : Icons.notifications_none_rounded,
+                        size: 20,
+                        color: bellActive
+                            ? AppColors.secondary
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
+                      if (bellLabel != null) ...[
+                        const SizedBox(height: 2),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            bellLabel!,
+                            maxLines: 1,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.secondary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RepeatPillRow extends StatelessWidget {
+  const _RepeatPillRow({
+    required this.options,
+    required this.selected,
+    required this.labelFor,
+    required this.onSelect,
+  });
+
+  final List<String?> options;
+  final String? selected;
+  final String Function(String? unit) labelFor;
+  final ValueChanged<String?> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    return GlassSurface(
+      borderRadius: 14,
+      enableBlur: false,
+      padding: const EdgeInsets.all(3),
+      child: Row(
+        children: [
+          for (final unit in options)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onSelect(unit),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected == unit
+                        ? AppColors.secondary.withValues(
+                            alpha: isDark ? 0.35 : 0.25,
+                          )
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  alignment: Alignment.center,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      labelFor(unit),
+                      maxLines: 1,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        fontWeight: selected == unit
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                        color: selected == unit
+                            ? (isDark ? Colors.white : AppColors.secondary)
+                            : onSurface.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -1362,84 +1536,6 @@ class _SharedHint extends StatelessWidget {
   }
 }
 
-class _RemindMeBox extends StatelessWidget {
-  const _RemindMeBox({
-    required this.title,
-    required this.notifyLabel,
-    required this.enabled,
-    required this.options,
-    required this.selected,
-    required this.labelFor,
-    required this.onToggle,
-    required this.onSelect,
-  });
-
-  final String title;
-  final String notifyLabel;
-  final bool enabled;
-  final List<int> options;
-  final int selected;
-  final String Function(int minutes) labelFor;
-  final ValueChanged<bool> onToggle;
-  final ValueChanged<int> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-      decoration: BoxDecoration(
-        color: AppColors.secondary.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.secondary.withValues(alpha: 0.4)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.secondary,
-                  ),
-                ),
-              ),
-              Switch(value: enabled, onChanged: onToggle),
-            ],
-          ),
-          if (enabled) ...[
-            Text(
-              notifyLabel,
-              style: theme.textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: AppColors.secondary,
-              ),
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final minutes in options)
-                  ChoiceChip(
-                    label: Text(labelFor(minutes)),
-                    selected: minutes == selected,
-                    showCheckmark: false,
-                    selectedColor: AppColors.secondary.withValues(alpha: 0.35),
-                    onSelected: (_) => onSelect(minutes),
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
 class _TypeGrid extends StatelessWidget {
   const _TypeGrid({
     required this.selected,
@@ -1483,14 +1579,14 @@ class _TypeGrid extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 6),
           decoration: BoxDecoration(
             color: isSelected
                 ? color
                 : (isDark
                       ? Colors.white.withValues(alpha: 0.10)
                       : Colors.white.withValues(alpha: 0.6)),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
               color: isSelected
                   ? AppColors.ink.withValues(alpha: 0.35)
@@ -1498,19 +1594,22 @@ class _TypeGrid extends StatelessWidget {
               width: isSelected ? 1.5 : 1,
             ),
           ),
+          alignment: Alignment.center,
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 icon,
-                size: 18,
+                size: 16,
                 color: isSelected ? AppColors.ink : onSurface,
               ),
-              const SizedBox(width: 6),
-              Expanded(
+              const SizedBox(width: 4),
+              Flexible(
                 child: Text(
                   label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
                   style: theme.textTheme.labelMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: isSelected ? AppColors.ink : onSurface,
@@ -1525,12 +1624,12 @@ class _TypeGrid extends StatelessWidget {
 
     final moreStyle = eventTypeStyle(selected);
     return GridView.count(
-      crossAxisCount: 2,
+      crossAxisCount: 3,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
       mainAxisSpacing: 8,
       crossAxisSpacing: 8,
-      childAspectRatio: 2.4,
+      childAspectRatio: 2.65,
       children: [
         for (final type in _types)
           tile(

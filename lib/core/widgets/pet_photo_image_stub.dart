@@ -5,8 +5,9 @@ import 'package:material_ui/material_ui.dart';
 /// Renders a picked web blob/data URL image with [fallback] on error.
 Widget buildPetPhotoImage(
   String path, {
+  BoxFit fit = BoxFit.cover,
   required double width,
-  required double height,
+  double? height,
   required Widget fallback,
 }) {
   if (path.toLowerCase().startsWith('data:')) {
@@ -16,7 +17,7 @@ Widget buildPetPhotoImage(
         bytes,
         width: width,
         height: height,
-        fit: BoxFit.cover,
+        fit: fit,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => fallback,
       );
@@ -28,7 +29,7 @@ Widget buildPetPhotoImage(
     path,
     width: width,
     height: height,
-    fit: BoxFit.cover,
+    fit: fit,
     errorBuilder: (_, _, _) => fallback,
   );
 }

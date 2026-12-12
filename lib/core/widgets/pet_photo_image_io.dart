@@ -6,8 +6,9 @@ import 'package:material_ui/material_ui.dart';
 /// Renders a local file or network/data image with [fallback] on error.
 Widget buildPetPhotoImage(
   String path, {
+  BoxFit fit = BoxFit.cover,
   required double width,
-  required double height,
+  double? height,
   required Widget fallback,
 }) {
   final lower = path.toLowerCase();
@@ -18,7 +19,7 @@ Widget buildPetPhotoImage(
         bytes,
         width: width,
         height: height,
-        fit: BoxFit.cover,
+        fit: fit,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => fallback,
       );
@@ -33,7 +34,7 @@ Widget buildPetPhotoImage(
       path,
       width: width,
       height: height,
-      fit: BoxFit.cover,
+      fit: fit,
       errorBuilder: (_, _, _) => fallback,
     );
   }
@@ -43,7 +44,7 @@ Widget buildPetPhotoImage(
     file,
     width: width,
     height: height,
-    fit: BoxFit.cover,
+    fit: fit,
     errorBuilder: (_, _, _) => fallback,
   );
 }

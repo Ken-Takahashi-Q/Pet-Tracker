@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'pet_photo_image.dart';
 
-/// Full-screen, pinch-to-zoom viewer. Tap anywhere or the X to close.
+/// Full-screen, pinch-to-zoom viewer fitted to screen width. Tap anywhere or the X to close.
 Future<void> showPhotoViewer(BuildContext context, String photoRef) {
   return showDialog<void>(
     context: context,
@@ -21,14 +21,17 @@ Future<void> showPhotoViewer(BuildContext context, String photoRef) {
                   minScale: 1,
                   maxScale: 5,
                   child: Center(
-                    child: buildPetPhotoImage(
-                      photoRef,
+                    child: SizedBox(
                       width: size.width,
-                      height: size.height,
-                      fallback: const Icon(
-                        Icons.broken_image_outlined,
-                        color: Colors.white70,
-                        size: 48,
+                      child: buildPetPhotoImage(
+                        photoRef,
+                        width: size.width,
+                        fit: BoxFit.fitWidth,
+                        fallback: const Icon(
+                          Icons.broken_image_outlined,
+                          color: Colors.white70,
+                          size: 48,
+                        ),
                       ),
                     ),
                   ),

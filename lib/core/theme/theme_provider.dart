@@ -172,5 +172,36 @@ class NotificationsEnabledNotifier extends StateNotifier<bool> {
   }
 }
 
+/// Persists whether times are displayed in 24-hour format (true) or 12-hour (false).
+final use24HourFormatProvider =
+    StateNotifierProvider<Use24HourFormatNotifier, bool>((ref) {
+  return Use24HourFormatNotifier();
+});
+
+class Use24HourFormatNotifier extends StateNotifier<bool> {
+  Use24HourFormatNotifier() : super(true) {
+    _load();
+  }
+
+  static const _key = 'use_24_hour_format';
+  bool _userChanged = false;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged || !mounted) return;
+    final stored = prefs.getBool(_key);
+    if (stored != null) {
+      state = stored;
+    }
+  }
+
+  Future<void> setUse24Hour(bool use24Hour) async {
+    _userChanged = true;
+    state = use24Hour;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_key, use24Hour);
+  }
+}
+
 /// Whether the active user holds an active Pro subscription.
 final isSubscribedProvider = StateProvider<bool>((ref) => false);

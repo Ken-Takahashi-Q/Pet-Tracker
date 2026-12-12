@@ -447,6 +447,15 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _genderMeta = const VerificationMeta('gender');
+  @override
+  late final GeneratedColumn<String> gender = GeneratedColumn<String>(
+    'gender',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _speciesMeta = const VerificationMeta(
     'species',
   );
@@ -543,6 +552,28 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _passedAwayAtMeta = const VerificationMeta(
+    'passedAwayAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> passedAwayAt = GeneratedColumn<DateTime>(
+    'passed_away_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _memorialNoteMeta = const VerificationMeta(
+    'memorialNote',
+  );
+  @override
+  late final GeneratedColumn<String> memorialNote = GeneratedColumn<String>(
+    'memorial_note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdByMeta = const VerificationMeta(
     'createdBy',
   );
@@ -592,6 +623,7 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
     id,
     householdId,
     name,
+    gender,
     species,
     breed,
     birthDate,
@@ -601,6 +633,8 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
     microchip,
     photoRef,
     notes,
+    passedAwayAt,
+    memorialNote,
     createdBy,
     createdAt,
     updatedAt,
@@ -641,6 +675,12 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
       );
     } else if (isInserting) {
       context.missing(_nameMeta);
+    }
+    if (data.containsKey('gender')) {
+      context.handle(
+        _genderMeta,
+        gender.isAcceptableOrUnknown(data['gender']!, _genderMeta),
+      );
     }
     if (data.containsKey('species')) {
       context.handle(
@@ -704,6 +744,24 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
       );
     }
+    if (data.containsKey('passed_away_at')) {
+      context.handle(
+        _passedAwayAtMeta,
+        passedAwayAt.isAcceptableOrUnknown(
+          data['passed_away_at']!,
+          _passedAwayAtMeta,
+        ),
+      );
+    }
+    if (data.containsKey('memorial_note')) {
+      context.handle(
+        _memorialNoteMeta,
+        memorialNote.isAcceptableOrUnknown(
+          data['memorial_note']!,
+          _memorialNoteMeta,
+        ),
+      );
+    }
     if (data.containsKey('created_by')) {
       context.handle(
         _createdByMeta,
@@ -753,6 +811,10 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       )!,
+      gender: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}gender'],
+      ),
       species: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}species'],
@@ -789,6 +851,14 @@ class $PetsTable extends Pets with TableInfo<$PetsTable, Pet> {
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       ),
+      passedAwayAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}passed_away_at'],
+      ),
+      memorialNote: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}memorial_note'],
+      ),
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}created_by'],
@@ -818,6 +888,7 @@ class Pet extends DataClass implements Insertable<Pet> {
   final String id;
   final String householdId;
   final String name;
+  final String? gender;
   final String species;
   final String? breed;
   final DateTime? birthDate;
@@ -827,6 +898,8 @@ class Pet extends DataClass implements Insertable<Pet> {
   final String? microchip;
   final String? photoRef;
   final String? notes;
+  final DateTime? passedAwayAt;
+  final String? memorialNote;
   final String? createdBy;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -835,6 +908,7 @@ class Pet extends DataClass implements Insertable<Pet> {
     required this.id,
     required this.householdId,
     required this.name,
+    this.gender,
     required this.species,
     this.breed,
     this.birthDate,
@@ -844,6 +918,8 @@ class Pet extends DataClass implements Insertable<Pet> {
     this.microchip,
     this.photoRef,
     this.notes,
+    this.passedAwayAt,
+    this.memorialNote,
     this.createdBy,
     required this.createdAt,
     required this.updatedAt,
@@ -855,6 +931,9 @@ class Pet extends DataClass implements Insertable<Pet> {
     map['id'] = Variable<String>(id);
     map['household_id'] = Variable<String>(householdId);
     map['name'] = Variable<String>(name);
+    if (!nullToAbsent || gender != null) {
+      map['gender'] = Variable<String>(gender);
+    }
     map['species'] = Variable<String>(species);
     if (!nullToAbsent || breed != null) {
       map['breed'] = Variable<String>(breed);
@@ -878,6 +957,12 @@ class Pet extends DataClass implements Insertable<Pet> {
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
     }
+    if (!nullToAbsent || passedAwayAt != null) {
+      map['passed_away_at'] = Variable<DateTime>(passedAwayAt);
+    }
+    if (!nullToAbsent || memorialNote != null) {
+      map['memorial_note'] = Variable<String>(memorialNote);
+    }
     if (!nullToAbsent || createdBy != null) {
       map['created_by'] = Variable<String>(createdBy);
     }
@@ -894,6 +979,9 @@ class Pet extends DataClass implements Insertable<Pet> {
       id: Value(id),
       householdId: Value(householdId),
       name: Value(name),
+      gender: gender == null && nullToAbsent
+          ? const Value.absent()
+          : Value(gender),
       species: Value(species),
       breed: breed == null && nullToAbsent
           ? const Value.absent()
@@ -917,6 +1005,12 @@ class Pet extends DataClass implements Insertable<Pet> {
       notes: notes == null && nullToAbsent
           ? const Value.absent()
           : Value(notes),
+      passedAwayAt: passedAwayAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(passedAwayAt),
+      memorialNote: memorialNote == null && nullToAbsent
+          ? const Value.absent()
+          : Value(memorialNote),
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
           : Value(createdBy),
@@ -937,6 +1031,7 @@ class Pet extends DataClass implements Insertable<Pet> {
       id: serializer.fromJson<String>(json['id']),
       householdId: serializer.fromJson<String>(json['householdId']),
       name: serializer.fromJson<String>(json['name']),
+      gender: serializer.fromJson<String?>(json['gender']),
       species: serializer.fromJson<String>(json['species']),
       breed: serializer.fromJson<String?>(json['breed']),
       birthDate: serializer.fromJson<DateTime?>(json['birthDate']),
@@ -946,6 +1041,8 @@ class Pet extends DataClass implements Insertable<Pet> {
       microchip: serializer.fromJson<String?>(json['microchip']),
       photoRef: serializer.fromJson<String?>(json['photoRef']),
       notes: serializer.fromJson<String?>(json['notes']),
+      passedAwayAt: serializer.fromJson<DateTime?>(json['passedAwayAt']),
+      memorialNote: serializer.fromJson<String?>(json['memorialNote']),
       createdBy: serializer.fromJson<String?>(json['createdBy']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -959,6 +1056,7 @@ class Pet extends DataClass implements Insertable<Pet> {
       'id': serializer.toJson<String>(id),
       'householdId': serializer.toJson<String>(householdId),
       'name': serializer.toJson<String>(name),
+      'gender': serializer.toJson<String?>(gender),
       'species': serializer.toJson<String>(species),
       'breed': serializer.toJson<String?>(breed),
       'birthDate': serializer.toJson<DateTime?>(birthDate),
@@ -968,6 +1066,8 @@ class Pet extends DataClass implements Insertable<Pet> {
       'microchip': serializer.toJson<String?>(microchip),
       'photoRef': serializer.toJson<String?>(photoRef),
       'notes': serializer.toJson<String?>(notes),
+      'passedAwayAt': serializer.toJson<DateTime?>(passedAwayAt),
+      'memorialNote': serializer.toJson<String?>(memorialNote),
       'createdBy': serializer.toJson<String?>(createdBy),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -979,6 +1079,7 @@ class Pet extends DataClass implements Insertable<Pet> {
     String? id,
     String? householdId,
     String? name,
+    Value<String?> gender = const Value.absent(),
     String? species,
     Value<String?> breed = const Value.absent(),
     Value<DateTime?> birthDate = const Value.absent(),
@@ -988,6 +1089,8 @@ class Pet extends DataClass implements Insertable<Pet> {
     Value<String?> microchip = const Value.absent(),
     Value<String?> photoRef = const Value.absent(),
     Value<String?> notes = const Value.absent(),
+    Value<DateTime?> passedAwayAt = const Value.absent(),
+    Value<String?> memorialNote = const Value.absent(),
     Value<String?> createdBy = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -996,6 +1099,7 @@ class Pet extends DataClass implements Insertable<Pet> {
     id: id ?? this.id,
     householdId: householdId ?? this.householdId,
     name: name ?? this.name,
+    gender: gender.present ? gender.value : this.gender,
     species: species ?? this.species,
     breed: breed.present ? breed.value : this.breed,
     birthDate: birthDate.present ? birthDate.value : this.birthDate,
@@ -1005,6 +1109,8 @@ class Pet extends DataClass implements Insertable<Pet> {
     microchip: microchip.present ? microchip.value : this.microchip,
     photoRef: photoRef.present ? photoRef.value : this.photoRef,
     notes: notes.present ? notes.value : this.notes,
+    passedAwayAt: passedAwayAt.present ? passedAwayAt.value : this.passedAwayAt,
+    memorialNote: memorialNote.present ? memorialNote.value : this.memorialNote,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -1017,6 +1123,7 @@ class Pet extends DataClass implements Insertable<Pet> {
           ? data.householdId.value
           : this.householdId,
       name: data.name.present ? data.name.value : this.name,
+      gender: data.gender.present ? data.gender.value : this.gender,
       species: data.species.present ? data.species.value : this.species,
       breed: data.breed.present ? data.breed.value : this.breed,
       birthDate: data.birthDate.present ? data.birthDate.value : this.birthDate,
@@ -1030,6 +1137,12 @@ class Pet extends DataClass implements Insertable<Pet> {
       microchip: data.microchip.present ? data.microchip.value : this.microchip,
       photoRef: data.photoRef.present ? data.photoRef.value : this.photoRef,
       notes: data.notes.present ? data.notes.value : this.notes,
+      passedAwayAt: data.passedAwayAt.present
+          ? data.passedAwayAt.value
+          : this.passedAwayAt,
+      memorialNote: data.memorialNote.present
+          ? data.memorialNote.value
+          : this.memorialNote,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -1043,6 +1156,7 @@ class Pet extends DataClass implements Insertable<Pet> {
           ..write('id: $id, ')
           ..write('householdId: $householdId, ')
           ..write('name: $name, ')
+          ..write('gender: $gender, ')
           ..write('species: $species, ')
           ..write('breed: $breed, ')
           ..write('birthDate: $birthDate, ')
@@ -1052,6 +1166,8 @@ class Pet extends DataClass implements Insertable<Pet> {
           ..write('microchip: $microchip, ')
           ..write('photoRef: $photoRef, ')
           ..write('notes: $notes, ')
+          ..write('passedAwayAt: $passedAwayAt, ')
+          ..write('memorialNote: $memorialNote, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -1065,6 +1181,7 @@ class Pet extends DataClass implements Insertable<Pet> {
     id,
     householdId,
     name,
+    gender,
     species,
     breed,
     birthDate,
@@ -1074,6 +1191,8 @@ class Pet extends DataClass implements Insertable<Pet> {
     microchip,
     photoRef,
     notes,
+    passedAwayAt,
+    memorialNote,
     createdBy,
     createdAt,
     updatedAt,
@@ -1086,6 +1205,7 @@ class Pet extends DataClass implements Insertable<Pet> {
           other.id == this.id &&
           other.householdId == this.householdId &&
           other.name == this.name &&
+          other.gender == this.gender &&
           other.species == this.species &&
           other.breed == this.breed &&
           other.birthDate == this.birthDate &&
@@ -1095,6 +1215,8 @@ class Pet extends DataClass implements Insertable<Pet> {
           other.microchip == this.microchip &&
           other.photoRef == this.photoRef &&
           other.notes == this.notes &&
+          other.passedAwayAt == this.passedAwayAt &&
+          other.memorialNote == this.memorialNote &&
           other.createdBy == this.createdBy &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
@@ -1105,6 +1227,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
   final Value<String> id;
   final Value<String> householdId;
   final Value<String> name;
+  final Value<String?> gender;
   final Value<String> species;
   final Value<String?> breed;
   final Value<DateTime?> birthDate;
@@ -1114,6 +1237,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
   final Value<String?> microchip;
   final Value<String?> photoRef;
   final Value<String?> notes;
+  final Value<DateTime?> passedAwayAt;
+  final Value<String?> memorialNote;
   final Value<String?> createdBy;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -1123,6 +1248,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     this.id = const Value.absent(),
     this.householdId = const Value.absent(),
     this.name = const Value.absent(),
+    this.gender = const Value.absent(),
     this.species = const Value.absent(),
     this.breed = const Value.absent(),
     this.birthDate = const Value.absent(),
@@ -1132,6 +1258,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     this.microchip = const Value.absent(),
     this.photoRef = const Value.absent(),
     this.notes = const Value.absent(),
+    this.passedAwayAt = const Value.absent(),
+    this.memorialNote = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -1142,6 +1270,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     required String id,
     required String householdId,
     required String name,
+    this.gender = const Value.absent(),
     required String species,
     this.breed = const Value.absent(),
     this.birthDate = const Value.absent(),
@@ -1151,6 +1280,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     this.microchip = const Value.absent(),
     this.photoRef = const Value.absent(),
     this.notes = const Value.absent(),
+    this.passedAwayAt = const Value.absent(),
+    this.memorialNote = const Value.absent(),
     this.createdBy = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
@@ -1166,6 +1297,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     Expression<String>? id,
     Expression<String>? householdId,
     Expression<String>? name,
+    Expression<String>? gender,
     Expression<String>? species,
     Expression<String>? breed,
     Expression<DateTime>? birthDate,
@@ -1175,6 +1307,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     Expression<String>? microchip,
     Expression<String>? photoRef,
     Expression<String>? notes,
+    Expression<DateTime>? passedAwayAt,
+    Expression<String>? memorialNote,
     Expression<String>? createdBy,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -1185,6 +1319,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
       if (id != null) 'id': id,
       if (householdId != null) 'household_id': householdId,
       if (name != null) 'name': name,
+      if (gender != null) 'gender': gender,
       if (species != null) 'species': species,
       if (breed != null) 'breed': breed,
       if (birthDate != null) 'birth_date': birthDate,
@@ -1194,6 +1329,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
       if (microchip != null) 'microchip': microchip,
       if (photoRef != null) 'photo_ref': photoRef,
       if (notes != null) 'notes': notes,
+      if (passedAwayAt != null) 'passed_away_at': passedAwayAt,
+      if (memorialNote != null) 'memorial_note': memorialNote,
       if (createdBy != null) 'created_by': createdBy,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -1206,6 +1343,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     Value<String>? id,
     Value<String>? householdId,
     Value<String>? name,
+    Value<String?>? gender,
     Value<String>? species,
     Value<String?>? breed,
     Value<DateTime?>? birthDate,
@@ -1215,6 +1353,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     Value<String?>? microchip,
     Value<String?>? photoRef,
     Value<String?>? notes,
+    Value<DateTime?>? passedAwayAt,
+    Value<String?>? memorialNote,
     Value<String?>? createdBy,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -1225,6 +1365,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
       id: id ?? this.id,
       householdId: householdId ?? this.householdId,
       name: name ?? this.name,
+      gender: gender ?? this.gender,
       species: species ?? this.species,
       breed: breed ?? this.breed,
       birthDate: birthDate ?? this.birthDate,
@@ -1234,6 +1375,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
       microchip: microchip ?? this.microchip,
       photoRef: photoRef ?? this.photoRef,
       notes: notes ?? this.notes,
+      passedAwayAt: passedAwayAt ?? this.passedAwayAt,
+      memorialNote: memorialNote ?? this.memorialNote,
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -1253,6 +1396,9 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     }
     if (name.present) {
       map['name'] = Variable<String>(name.value);
+    }
+    if (gender.present) {
+      map['gender'] = Variable<String>(gender.value);
     }
     if (species.present) {
       map['species'] = Variable<String>(species.value);
@@ -1281,6 +1427,12 @@ class PetsCompanion extends UpdateCompanion<Pet> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (passedAwayAt.present) {
+      map['passed_away_at'] = Variable<DateTime>(passedAwayAt.value);
+    }
+    if (memorialNote.present) {
+      map['memorial_note'] = Variable<String>(memorialNote.value);
+    }
     if (createdBy.present) {
       map['created_by'] = Variable<String>(createdBy.value);
     }
@@ -1305,6 +1457,7 @@ class PetsCompanion extends UpdateCompanion<Pet> {
           ..write('id: $id, ')
           ..write('householdId: $householdId, ')
           ..write('name: $name, ')
+          ..write('gender: $gender, ')
           ..write('species: $species, ')
           ..write('breed: $breed, ')
           ..write('birthDate: $birthDate, ')
@@ -1314,6 +1467,8 @@ class PetsCompanion extends UpdateCompanion<Pet> {
           ..write('microchip: $microchip, ')
           ..write('photoRef: $photoRef, ')
           ..write('notes: $notes, ')
+          ..write('passedAwayAt: $passedAwayAt, ')
+          ..write('memorialNote: $memorialNote, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -3585,6 +3740,7 @@ typedef $$PetsTableCreateCompanionBuilder =
       required String id,
       required String householdId,
       required String name,
+      Value<String?> gender,
       required String species,
       Value<String?> breed,
       Value<DateTime?> birthDate,
@@ -3594,6 +3750,8 @@ typedef $$PetsTableCreateCompanionBuilder =
       Value<String?> microchip,
       Value<String?> photoRef,
       Value<String?> notes,
+      Value<DateTime?> passedAwayAt,
+      Value<String?> memorialNote,
       Value<String?> createdBy,
       required DateTime createdAt,
       required DateTime updatedAt,
@@ -3605,6 +3763,7 @@ typedef $$PetsTableUpdateCompanionBuilder =
       Value<String> id,
       Value<String> householdId,
       Value<String> name,
+      Value<String?> gender,
       Value<String> species,
       Value<String?> breed,
       Value<DateTime?> birthDate,
@@ -3614,6 +3773,8 @@ typedef $$PetsTableUpdateCompanionBuilder =
       Value<String?> microchip,
       Value<String?> photoRef,
       Value<String?> notes,
+      Value<DateTime?> passedAwayAt,
+      Value<String?> memorialNote,
       Value<String?> createdBy,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
@@ -3641,6 +3802,11 @@ class $$PetsTableFilterComposer extends Composer<_$AppDatabase, $PetsTable> {
 
   ColumnFilters<String> get name => $composableBuilder(
     column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get gender => $composableBuilder(
+    column: $table.gender,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3689,6 +3855,16 @@ class $$PetsTableFilterComposer extends Composer<_$AppDatabase, $PetsTable> {
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<DateTime> get passedAwayAt => $composableBuilder(
+    column: $table.passedAwayAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get memorialNote => $composableBuilder(
+    column: $table.memorialNote,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnFilters(column),
@@ -3730,6 +3906,11 @@ class $$PetsTableOrderingComposer extends Composer<_$AppDatabase, $PetsTable> {
 
   ColumnOrderings<String> get name => $composableBuilder(
     column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get gender => $composableBuilder(
+    column: $table.gender,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -3778,6 +3959,16 @@ class $$PetsTableOrderingComposer extends Composer<_$AppDatabase, $PetsTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<DateTime> get passedAwayAt => $composableBuilder(
+    column: $table.passedAwayAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get memorialNote => $composableBuilder(
+    column: $table.memorialNote,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnOrderings(column),
@@ -3819,6 +4010,9 @@ class $$PetsTableAnnotationComposer
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
 
+  GeneratedColumn<String> get gender =>
+      $composableBuilder(column: $table.gender, builder: (column) => column);
+
   GeneratedColumn<String> get species =>
       $composableBuilder(column: $table.species, builder: (column) => column);
 
@@ -3849,6 +4043,16 @@ class $$PetsTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get passedAwayAt => $composableBuilder(
+    column: $table.passedAwayAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get memorialNote => $composableBuilder(
+    column: $table.memorialNote,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
@@ -3894,6 +4098,7 @@ class $$PetsTableTableManager
                 Value<String> id = const Value.absent(),
                 Value<String> householdId = const Value.absent(),
                 Value<String> name = const Value.absent(),
+                Value<String?> gender = const Value.absent(),
                 Value<String> species = const Value.absent(),
                 Value<String?> breed = const Value.absent(),
                 Value<DateTime?> birthDate = const Value.absent(),
@@ -3903,6 +4108,8 @@ class $$PetsTableTableManager
                 Value<String?> microchip = const Value.absent(),
                 Value<String?> photoRef = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<DateTime?> passedAwayAt = const Value.absent(),
+                Value<String?> memorialNote = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -3912,6 +4119,7 @@ class $$PetsTableTableManager
                 id: id,
                 householdId: householdId,
                 name: name,
+                gender: gender,
                 species: species,
                 breed: breed,
                 birthDate: birthDate,
@@ -3921,6 +4129,8 @@ class $$PetsTableTableManager
                 microchip: microchip,
                 photoRef: photoRef,
                 notes: notes,
+                passedAwayAt: passedAwayAt,
+                memorialNote: memorialNote,
                 createdBy: createdBy,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -3932,6 +4142,7 @@ class $$PetsTableTableManager
                 required String id,
                 required String householdId,
                 required String name,
+                Value<String?> gender = const Value.absent(),
                 required String species,
                 Value<String?> breed = const Value.absent(),
                 Value<DateTime?> birthDate = const Value.absent(),
@@ -3941,6 +4152,8 @@ class $$PetsTableTableManager
                 Value<String?> microchip = const Value.absent(),
                 Value<String?> photoRef = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<DateTime?> passedAwayAt = const Value.absent(),
+                Value<String?> memorialNote = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
@@ -3950,6 +4163,7 @@ class $$PetsTableTableManager
                 id: id,
                 householdId: householdId,
                 name: name,
+                gender: gender,
                 species: species,
                 breed: breed,
                 birthDate: birthDate,
@@ -3959,6 +4173,8 @@ class $$PetsTableTableManager
                 microchip: microchip,
                 photoRef: photoRef,
                 notes: notes,
+                passedAwayAt: passedAwayAt,
+                memorialNote: memorialNote,
                 createdBy: createdBy,
                 createdAt: createdAt,
                 updatedAt: updatedAt,

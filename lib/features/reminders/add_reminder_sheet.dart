@@ -24,6 +24,8 @@ Future<String?> showAddReminderSheet(
   String? initialPetId,
   DateTime? initialDate,
   Reminder? existingReminder,
+  bool editThisOccurrenceOnly = false,
+  DateTime? occurrenceDate,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -34,6 +36,8 @@ Future<String?> showAddReminderSheet(
       initialPetId: initialPetId,
       initialDate: initialDate,
       existingReminder: existingReminder,
+      editThisOccurrenceOnly: editThisOccurrenceOnly,
+      occurrenceDate: occurrenceDate,
     ),
   );
 }
@@ -60,26 +64,9 @@ Future<void> showReminderDetailSheet(
         final isDark = theme.brightness == Brightness.dark;
         final onSurface = theme.colorScheme.onSurface;
         final subtextColor = theme.colorScheme.onSurfaceVariant;
-        final repeatText =
-            reminder.repeatEvery != null && reminder.repeatUnit != null
-                ? 'Every ${reminder.repeatEvery} ${reminder.repeatUnit}'
-                : s.repeatOnce;
-        const months = [
-          'Jan',
-          'Feb',
-          'Mar',
-          'Apr',
-          'May',
-          'Jun',
-          'Jul',
-          'Aug',
-          'Sep',
-          'Oct',
-          'Nov',
-          'Dec',
-        ];
+        final repeatText = s.repeatUnitLabel(reminder.repeatUnit);
         final dueText =
-            '${reminder.nextDue.day} ${months[reminder.nextDue.month - 1]} ${reminder.nextDue.year}';
+            '${reminder.nextDue.day} ${s.shortMonthName(reminder.nextDue.month)} ${reminder.nextDue.year}';
 
         return ClipRRect(
           borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
@@ -192,39 +179,70 @@ Future<void> showReminderDetailSheet(
                       children: [
                         Expanded(
                           child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
                             onPressed: () {
                               Navigator.of(sheetCtx).pop();
                               onDelete();
                             },
                             icon: const Icon(
                               Icons.delete_outline,
+                              size: 16,
                               color: AppColors.overdue,
                             ),
-                            label: Text(
-                              s.delete,
-                              style: const TextStyle(color: AppColors.overdue),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                s.delete,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: const TextStyle(color: AppColors.overdue),
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
                             onPressed: () {
                               Navigator.of(sheetCtx).pop();
                               onEdit();
                             },
-                            icon: Icon(Icons.edit_outlined, color: onSurface),
-                            label: Text(
-                              s.edit,
-                              style: TextStyle(color: onSurface),
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: 16,
+                              color: onSurface,
+                            ),
+                            label: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                s.edit,
+                                maxLines: 1,
+                                softWrap: false,
+                                style: TextStyle(color: onSurface),
+                              ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
                             onPressed: () => Navigator.of(sheetCtx).pop(),
-                            child: Text(s.close),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                s.close,
+                                maxLines: 1,
+                                softWrap: false,
+                              ),
+                            ),
                           ),
                         ),
                       ],
@@ -277,7 +295,7 @@ class _ReminderDetailRow extends StatelessWidget {
   }
 }
 
-enum _RepeatCadence { once, weekly, monthly, yearly }
+enum _RepeatCadence { once, daily, weekly, monthly, yearly }
 
 class _SuggestedTemplate {
   const _SuggestedTemplate({
@@ -298,11 +316,15 @@ class _AddReminderSheet extends ConsumerStatefulWidget {
     this.initialPetId,
     this.initialDate,
     this.existingReminder,
+    this.editThisOccurrenceOnly = false,
+    this.occurrenceDate,
   });
 
   final String? initialPetId;
   final DateTime? initialDate;
   final Reminder? existingReminder;
+  final bool editThisOccurrenceOnly;
+  final DateTime? occurrenceDate;
 
   @override
   ConsumerState<_AddReminderSheet> createState() => _AddReminderSheetState();
@@ -370,13 +392,25 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
       _titleController.text = existing.title;
       _eventType = existing.eventType;
       _subtype = existing.subtype;
-      _dueDate = existing.nextDue;
-      _cadence = switch (existing.repeatUnit) {
-        'week' => _RepeatCadence.weekly,
-        'month' => _RepeatCadence.monthly,
-        'year' => _RepeatCadence.yearly,
-        _ => _RepeatCadence.once,
-      };
+      final occ = widget.occurrenceDate;
+      _dueDate = occ != null
+          ? DateTime(
+              occ.year,
+              occ.month,
+              occ.day,
+              existing.nextDue.hour,
+              existing.nextDue.minute,
+            )
+          : existing.nextDue;
+      _cadence = widget.editThisOccurrenceOnly
+          ? _RepeatCadence.once
+          : switch (existing.repeatUnit) {
+              'day' => _RepeatCadence.daily,
+              'week' => _RepeatCadence.weekly,
+              'month' => _RepeatCadence.monthly,
+              'year' => _RepeatCadence.yearly,
+              _ => _RepeatCadence.once,
+            };
     } else {
       _selectedPetId = widget.initialPetId;
       final base = widget.initialDate ?? DateTime.now();
@@ -418,6 +452,7 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
 
     final (every, unit) = switch (_cadence) {
       _RepeatCadence.once => (null, null),
+      _RepeatCadence.daily => (1, 'day'),
       _RepeatCadence.weekly => (1, 'week'),
       _RepeatCadence.monthly => (1, 'month'),
       _RepeatCadence.yearly => (1, 'year'),
@@ -428,7 +463,23 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
       final db = ref.read(appDatabaseProvider);
       final existing = widget.existingReminder;
       late final String id;
-      if (existing != null) {
+      if (existing != null && widget.editThisOccurrenceOnly) {
+        await db.skipOccurrenceWithoutEvent(
+          existing,
+          occurrenceDate: widget.occurrenceDate,
+        );
+        id = await db.addReminder(
+          householdId: pet.householdId,
+          petId: pet.id,
+          title: title,
+          eventType: _eventType,
+          subtype: _subtype,
+          nextDue: _dueDate,
+          leadDays: existing.leadDays,
+          leadMinutes: existing.leadMinutes,
+          note: existing.note,
+        );
+      } else if (existing != null) {
         await db.updateReminder(
           id: existing.id,
           petId: pet.id,
@@ -773,19 +824,41 @@ class _AddReminderSheetState extends ConsumerState<_AddReminderSheet> {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 14),
-                          _ReminderLabel('Repeat', subtextColor),
-                          GlassSegmentedControl<_RepeatCadence>(
-                            options: _RepeatCadence.values,
-                            selected: _cadence,
-                            labelBuilder: (c) => switch (c) {
-                              _RepeatCadence.once => 'Once',
-                              _RepeatCadence.weekly => 'Weekly',
-                              _RepeatCadence.monthly => 'Monthly',
-                              _RepeatCadence.yearly => 'Yearly',
-                            },
-                            onChanged: (c) => setState(() => _cadence = c),
-                          ),
+                          if (!widget.editThisOccurrenceOnly) ...[
+                            const SizedBox(height: 14),
+                            _ReminderLabel(
+                              ref.watch(stringsProvider).repeatLabel,
+                              subtextColor,
+                            ),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final c in _RepeatCadence.values)
+                                  ChoiceChip(
+                                    label: Text(
+                                      switch (c) {
+                                        _RepeatCadence.once =>
+                                          ref.watch(stringsProvider).repeatNone,
+                                        _RepeatCadence.daily =>
+                                          ref.watch(stringsProvider).repeatDaily,
+                                        _RepeatCadence.weekly =>
+                                          ref.watch(stringsProvider).repeatWeekly,
+                                        _RepeatCadence.monthly =>
+                                          ref.watch(stringsProvider).repeatMonthly,
+                                        _RepeatCadence.yearly =>
+                                          ref.watch(stringsProvider).repeatYearly,
+                                      },
+                                    ),
+                                    selected: _cadence == c,
+                                    showCheckmark: false,
+                                    selectedColor: AppColors.peach,
+                                    onSelected: (_) =>
+                                        setState(() => _cadence = c),
+                                  ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),

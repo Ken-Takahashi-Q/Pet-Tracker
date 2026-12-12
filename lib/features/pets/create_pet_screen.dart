@@ -30,6 +30,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
       TextEditingController();
   final TextEditingController _breedController = TextEditingController();
 
+  String? _gender;
   String _species = 'dog';
   DateTime? _birthDate;
   DateTime? _adoptionDate;
@@ -84,7 +85,8 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
   }
 
   Future<void> _recropPhoto() async {
-    final bytes = _originalPhotoBytes ??
+    final bytes =
+        _originalPhotoBytes ??
         (_photoRef != null ? await readPetPhotoBytes(_photoRef!) : null);
     if (bytes == null || !mounted) return;
     final croppedDataUrl = await showPetPhotoCropper(
@@ -109,16 +111,26 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final minDate = DateTime(now.year - 30);
+    final adoptionDay = _adoptionDate == null
+        ? null
+        : DateTime(
+            _adoptionDate!.year,
+            _adoptionDate!.month,
+            _adoptionDate!.day,
+          );
+    final maxDate = (adoptionDay != null && adoptionDay.isBefore(today))
+        ? adoptionDay
+        : today;
     final initial = _clampDate(
-      _birthDate ?? DateTime(now.year - 2, now.month, now.day),
+      _birthDate ?? adoptionDay ?? DateTime(now.year - 2, now.month, now.day),
       minDate,
-      today,
+      maxDate,
     );
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
       firstDate: minDate,
-      lastDate: today,
+      lastDate: maxDate,
     );
     if (picked != null && mounted) {
       final normalized = DateTime(picked.year, picked.month, picked.day);
@@ -199,6 +211,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
       final petId = await db.addPet(
         householdId: householdId,
         name: name,
+        gender: _gender,
         species: resolvedSpecies,
         breed: breed.isEmpty ? null : breed,
         birthDate: _birthDate,
@@ -438,7 +451,8 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                                 ?.copyWith(
                                                   fontWeight: FontWeight.w800,
                                                   color: theme
-                                                      .colorScheme.onSurface,
+                                                      .colorScheme
+                                                      .onSurface,
                                                 ),
                                           ),
                                         ],
@@ -479,27 +493,51 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _FieldLabel(s.nameLabel),
-                          GlassSurface(
-                            borderRadius: 16,
-                            borderColor: _nameError != null
-                                ? AppColors.overdue
-                                : null,
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: TextField(
-                              controller: _nameController,
-                              textCapitalization: TextCapitalization.words,
-                              onChanged: (_) => setState(() {
-                                _nameError = null;
-                                _submitError = null;
-                              }),
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
+                          Row(
+                            children: [
+                              Expanded(child: _FieldLabel(s.nameLabel)),
+                              SizedBox(
+                                width: 92,
+                                child: _FieldLabel(s.genderLabel),
                               ),
-                              decoration: const InputDecoration(
-                                border: InputBorder.none,
+                            ],
+                          ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: GlassSurface(
+                                  borderRadius: 16,
+                                  borderColor: _nameError != null
+                                      ? AppColors.overdue
+                                      : null,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                  ),
+                                  child: TextField(
+                                    controller: _nameController,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    onChanged: (_) => setState(() {
+                                      _nameError = null;
+                                      _submitError = null;
+                                    }),
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                    decoration: const InputDecoration(
+                                      border: InputBorder.none,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              const SizedBox(width: 8),
+                              _GenderToggle(
+                                value: _gender,
+                                maleTooltip: s.genderMale,
+                                femaleTooltip: s.genderFemale,
+                                onChanged: (v) => setState(() => _gender = v),
+                              ),
+                            ],
                           ),
                           InlineFieldError(message: _nameError),
                         ],
@@ -835,6 +873,69 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _GenderToggle extends StatelessWidget {
+  const _GenderToggle({
+    required this.value,
+    required this.maleTooltip,
+    required this.femaleTooltip,
+    required this.onChanged,
+  });
+
+  final String? value;
+  final String maleTooltip;
+  final String femaleTooltip;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    Widget btn(String code, IconData icon, Color activeColor, String tip) {
+      final selected = value == code;
+      return Tooltip(
+        message: tip,
+        child: PressableScale(
+          onTap: () => onChanged(selected ? null : code),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 42,
+            height: 46,
+            decoration: BoxDecoration(
+              color: selected
+                  ? activeColor.withValues(alpha: isDark ? 0.35 : 0.28)
+                  : (isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.white.withValues(alpha: 0.60)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? activeColor
+                    : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              icon,
+              size: 20,
+              color: selected ? activeColor : onSurface.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        btn('male', Icons.male_rounded, AppColors.sexMale, maleTooltip),
+        const SizedBox(width: 6),
+        btn('female', Icons.female_rounded, AppColors.sexFemale, femaleTooltip),
+      ],
     );
   }
 }

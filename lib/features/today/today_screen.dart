@@ -10,6 +10,7 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/app_date_picker.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
@@ -17,6 +18,7 @@ import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
 import '../../domain/event_display.dart';
 import '../../domain/meal.dart';
+import '../events/add_event_form_sheet.dart';
 import '../reminders/add_reminder_sheet.dart';
 import 'log_weight_sheet.dart';
 
@@ -39,6 +41,8 @@ class TodayScreen extends ConsumerStatefulWidget {
 class _TodayScreenState extends ConsumerState<TodayScreen> {
   String? _activePetId;
   late DateTime _selectedDate;
+  final Set<String> _dismissedAnniversaries = <String>{};
+  final Set<String> _dismissedMemorials = <String>{};
 
   @override
   void initState() {
@@ -90,7 +94,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final today = _dateOnly(DateTime.now());
     final minDate = _minDateFor(pet, today);
     final initial = _clampDateForPet(_selectedDate, pet, today);
-    final picked = await showDatePicker(
+    final picked = await showAppDatePicker(
       context: context,
       initialDate: initial,
       firstDate: minDate ?? DateTime(today.year - 25),
@@ -178,74 +182,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     HapticFeedback.mediumImpact();
   }
 
-  Future<void> _snoozeReminder(Reminder reminder) async {
-    final s = ref.read(stringsProvider);
-    final now = DateTime.now();
-    final tonight = DateTime(now.year, now.month, now.day, 20, 0);
-    final tomorrow = DateTime(now.year, now.month, now.day + 1, 9, 0);
-    final nextWeek = DateTime(now.year, now.month, now.day + 7, 9, 0);
-
-    final chosen = await showModalBottomSheet<DateTime>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: AppColors.ink.withValues(alpha: 0.35),
-      builder: (sheetContext) {
-        final theme = Theme.of(sheetContext);
-        final onSurface = theme.colorScheme.onSurface;
-        final subtextColor = theme.colorScheme.onSurfaceVariant;
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          child: GlassSurface(
-            borderRadius: 28,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  s.snoozeTitle(localizedReminderTitle(reminder, s)),
-                  style: AppTheme.headingStyle(fontSize: 20, color: onSurface),
-                ),
-                const SizedBox(height: 8),
-                for (final (label, target) in [
-                  (s.snooze1Hour, now.add(const Duration(hours: 1))),
-                  (
-                    s.snoozeTonight,
-                    tonight.isAfter(now)
-                        ? tonight
-                        : now.add(const Duration(hours: 2)),
-                  ),
-                  (s.snoozeTomorrow, tomorrow),
-                  (s.snoozeNextWeek, nextWeek),
-                ])
-                  ListTile(
-                    leading: Icon(Icons.snooze_outlined, color: subtextColor),
-                    title: Text(
-                      label,
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        color: onSurface,
-                      ),
-                    ),
-                    onTap: () => Navigator.of(sheetContext).pop(target),
-                  ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-
-    if (chosen == null || !mounted) return;
-    await ref.read(appDatabaseProvider).snoozeReminder(reminder.id, chosen);
-    HapticFeedback.lightImpact();
-  }
-
-  Future<void> _skipReminder(Reminder reminder) async {
-    await ref.read(appDatabaseProvider).skipReminder(reminder);
-    HapticFeedback.lightImpact();
-  }
-
   void _openReminderDetail(Reminder reminder, Pet? pet) {
     showReminderDetailSheet(
       context,
@@ -274,9 +210,21 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         ref.watch(upcomingRemindersStreamProvider).valueOrNull ??
         const <Reminder>[];
 
-    final activePet = _resolveActivePet(pets);
+    final activePets = pets.where((p) => p.passedAwayAt == null).toList();
     final now = DateTime.now();
     final today = _dateOnly(now);
+    final recentMemorialPets = pets.where((p) {
+      final passed = p.passedAwayAt;
+      if (passed == null) return false;
+      final diff = today.difference(_dateOnly(passed)).inDays;
+      return diff >= 0 && diff <= 7 && !_dismissedMemorials.contains(p.id);
+    }).toList();
+    final anniversaries = _computeAnniversaries(
+      activePets,
+      today,
+      _dismissedAnniversaries,
+    );
+    final activePet = _resolveActivePet(activePets);
     final effectiveSelectedDate = _clampDateForPet(
       _selectedDate,
       activePet,
@@ -286,15 +234,25 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         ? _minDateFor(activePet, today)
         : null;
 
-    final filteredReminders = activePet == null
-        ? reminders
-        : reminders.where((r) => r.petId == activePet.id).toList();
+    final filteredReminders = reminders;
+    final horizon30 = now.add(const Duration(days: 30));
+    final upcoming30Count = filteredReminders
+        .where((r) => !r.nextDue.isAfter(horizon30))
+        .length;
+    final completedToday = todayEvents
+        .where((e) => e.reminderId != null && e.note != 'Skipped')
+        .toList();
 
-    final subtitle = pets.isEmpty
+    final todaySpecial = anniversaries
+        .where((a) => a.daysUntil == 0)
+        .firstOrNull;
+    final subtitle = activePets.isEmpty
         ? s.addFirstPetSubtitle
-        : filteredReminders.isEmpty
+        : todaySpecial != null
+        ? s.specialDayFor(todaySpecial.pet.name)
+        : upcoming30Count == 0
         ? s.everythingLooksGood
-        : s.comingUpCountSubtitle(filteredReminders.length);
+        : s.comingUpCountSubtitle(upcoming30Count);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(0, 10, 0, 112),
@@ -325,7 +283,37 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           ),
         ),
         const SizedBox(height: 14),
-        if (pets.isEmpty)
+        if (anniversaries.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+            child: _AnniversarySection(
+              items: anniversaries,
+              s: s,
+              onDismiss: (key) =>
+                  setState(() => _dismissedAnniversaries.add(key)),
+              onLogMilestone: (pet) => showAddEventFormSheet(
+                context,
+                type: EventType.milestone,
+                initialPetId: pet.id,
+              ),
+              onAddPhoto: (pet) => showAddEventFormSheet(
+                context,
+                type: EventType.photo,
+                initialPetId: pet.id,
+              ),
+            ),
+          ),
+        for (final memPet in recentMemorialPets)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+            child: _RememberingBanner(
+              pet: memPet,
+              s: s,
+              onDismiss: () =>
+                  setState(() => _dismissedMemorials.add(memPet.id)),
+            ),
+          ),
+        if (activePets.isEmpty)
           FadeSlideIn(
             delay: const Duration(milliseconds: 60),
             child: Padding(
@@ -397,7 +385,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
           FadeSlideIn(
             delay: const Duration(milliseconds: 50),
             child: _PetCoverFlow(
-              pets: pets,
+              pets: activePets,
               activePetId: activePet?.id,
               onSelect: (id) => setState(() => _activePetId = id),
             ),
@@ -410,7 +398,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                 child: _TodayCareCard(
                   s: s,
                   weightUnit: weightUnit,
-                  pets: pets,
+                  pets: activePets,
                   activePet: activePet,
                   today: today,
                   minDate: minDateForActive,
@@ -490,9 +478,17 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           ),
                           const SizedBox(width: 8),
                           PressableScale(
-                            onTap: () => showAddReminderSheet(
+                            onTap: () => showAddEventFormSheet(
                               context,
+                              type: EventType.vetVisit,
                               initialPetId: activePet?.id,
+                              initialDate: DateTime(
+                                now.year,
+                                now.month,
+                                now.day + 1,
+                                9,
+                                0,
+                              ),
                             ),
                             child: GlassSurface(
                               borderRadius: 14,
@@ -530,9 +526,17 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                             ),
                           ),
                           TextButton(
-                            onPressed: () => showAddReminderSheet(
+                            onPressed: () => showAddEventFormSheet(
                               context,
+                              type: EventType.vetVisit,
                               initialPetId: activePet?.id,
+                              initialDate: DateTime(
+                                now.year,
+                                now.month,
+                                now.day + 1,
+                                9,
+                                0,
+                              ),
                             ),
                             child: Text(s.add),
                           ),
@@ -543,97 +547,584 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     for (final reminder in filteredReminders.take(5))
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: Dismissible(
-                          key: ValueKey(reminder.id),
-                          background: Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.secondary.withValues(
-                                alpha: 0.25,
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
-                            alignment: Alignment.centerLeft,
-                            child: Row(
-                              children: [
-                                const Icon(
-                                  Icons.skip_next_rounded,
-                                  color: AppColors.secondary,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  s.skip,
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.secondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          secondaryBackground: Container(
-                            decoration: BoxDecoration(
-                              color: AppColors.peach.withValues(alpha: 0.35),
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            padding: const EdgeInsets.symmetric(horizontal: 18),
-                            alignment: Alignment.centerRight,
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                Text(
-                                  s.snooze,
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                                const SizedBox(width: 6),
-                                const Icon(
-                                  Icons.snooze_outlined,
-                                  color: AppColors.ink,
-                                ),
-                              ],
-                            ),
-                          ),
-                          confirmDismiss: (direction) async {
-                            if (direction == DismissDirection.endToStart) {
-                              await _snoozeReminder(reminder);
-                            } else if (direction ==
-                                DismissDirection.startToEnd) {
-                              await _skipReminder(reminder);
-                            }
-                            return false;
-                          },
-                          child: _ReminderRow(
-                            reminder: reminder,
-                            displayTitle: localizedReminderTitle(reminder, s),
-                            petName:
-                                pets
-                                    .where((p) => p.id == reminder.petId)
-                                    .map((p) => p.name)
-                                    .firstOrNull ??
-                                'Pet',
-                            dueLabel: s.relativeDueLabel(reminder.nextDue),
-                            isOverdue: reminder.nextDue.isBefore(
-                              DateTime(now.year, now.month, now.day),
-                            ),
-                            onComplete: () => _completeReminder(reminder),
-                            onTap: () => _openReminderDetail(
-                              reminder,
+                        child: _ReminderRow(
+                          reminder: reminder,
+                          displayTitle: localizedReminderTitle(reminder, s),
+                          petName:
                               pets
                                   .where((p) => p.id == reminder.petId)
-                                  .firstOrNull,
-                            ),
+                                  .map((p) => p.name)
+                                  .firstOrNull ??
+                              'Pet',
+                          dueLabel: s.relativeDueLabel(reminder.nextDue),
+                          isOverdue: reminder.nextDue.isBefore(
+                            DateTime(now.year, now.month, now.day),
+                          ),
+                          onComplete: () => _completeReminder(reminder),
+                          onTap: () => _openReminderDetail(
+                            reminder,
+                            pets
+                                .where((p) => p.id == reminder.petId)
+                                .firstOrNull,
                           ),
                         ),
                       ),
+                  if (completedToday.isNotEmpty) ...[
+                    for (final done in completedToday.take(5))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: _CompletedReminderRow(
+                          displayTitle: localizedEventTitle(done, s),
+                          petName:
+                              pets
+                                  .where((p) => p.id == done.petId)
+                                  .map((p) => p.name)
+                                  .firstOrNull ??
+                              'Pet',
+                          doneLabel: s.completedLabel,
+                          onUncomplete: () async {
+                            await ref
+                                .read(appDatabaseProvider)
+                                .uncompleteReminderEvent(done);
+                            HapticFeedback.lightImpact();
+                          },
+                        ),
+                      ),
+                  ],
                 ],
               ),
             ),
           ),
         ],
       ],
+    );
+  }
+}
+
+enum _AnniversaryKind { birthday, gotcha, hundredDays }
+
+class _AnniversaryItem {
+  const _AnniversaryItem({
+    required this.key,
+    required this.pet,
+    required this.kind,
+    required this.daysUntil,
+    required this.targetDate,
+    required this.countValue,
+    required this.originDate,
+  });
+
+  final String key;
+  final Pet pet;
+  final _AnniversaryKind kind;
+  final int daysUntil;
+  final DateTime targetDate;
+  final int countValue; // years for birthday/gotcha, days for hundredDays
+  final DateTime originDate;
+}
+
+List<_AnniversaryItem> _computeAnniversaries(
+  List<Pet> pets,
+  DateTime today,
+  Set<String> dismissedKeys,
+) {
+  final results = <_AnniversaryItem>[];
+
+  DateTime nextAnnual(DateTime origin) {
+    var candidate = DateTime(today.year, origin.month, origin.day);
+    if (candidate.isBefore(today)) {
+      candidate = DateTime(today.year + 1, origin.month, origin.day);
+    }
+    return candidate;
+  }
+
+  for (final pet in pets) {
+    if (pet.birthDate != null) {
+      final origin = DateTime(
+        pet.birthDate!.year,
+        pet.birthDate!.month,
+        pet.birthDate!.day,
+      );
+      final target = nextAnnual(origin);
+      final diff = target.difference(today).inDays;
+      final years = target.year - origin.year;
+      if (diff >= 0 && diff <= 7 && years >= 1) {
+        final key = 'bday:${pet.id}:${target.year}';
+        if (!dismissedKeys.contains(key)) {
+          results.add(
+            _AnniversaryItem(
+              key: key,
+              pet: pet,
+              kind: _AnniversaryKind.birthday,
+              daysUntil: diff,
+              targetDate: target,
+              countValue: years,
+              originDate: origin,
+            ),
+          );
+        }
+      }
+    }
+
+    if (pet.adoptionDate != null) {
+      final origin = DateTime(
+        pet.adoptionDate!.year,
+        pet.adoptionDate!.month,
+        pet.adoptionDate!.day,
+      );
+      final target = nextAnnual(origin);
+      final diff = target.difference(today).inDays;
+      final years = target.year - origin.year;
+      if (diff >= 0 && diff <= 7 && years >= 1) {
+        final key = 'gotcha:${pet.id}:${target.year}';
+        if (!dismissedKeys.contains(key)) {
+          results.add(
+            _AnniversaryItem(
+              key: key,
+              pet: pet,
+              kind: _AnniversaryKind.gotcha,
+              daysUntil: diff,
+              targetDate: target,
+              countValue: years,
+              originDate: origin,
+            ),
+          );
+        }
+      }
+    }
+
+    final anchor = pet.adoptionDate ?? pet.birthDate;
+    if (anchor != null) {
+      final origin = DateTime(anchor.year, anchor.month, anchor.day);
+      final elapsed = today.difference(origin).inDays;
+      if (elapsed >= 93) {
+        final nextHundred = ((elapsed + 99) ~/ 100) * 100;
+        final milestone = nextHundred == 0 ? 100 : nextHundred;
+        final diff = milestone - elapsed;
+        if (diff >= 0 && diff <= 7) {
+          final target = today.add(Duration(days: diff));
+          final key = '100d:${pet.id}:$milestone';
+          if (!dismissedKeys.contains(key)) {
+            results.add(
+              _AnniversaryItem(
+                key: key,
+                pet: pet,
+                kind: _AnniversaryKind.hundredDays,
+                daysUntil: diff,
+                targetDate: target,
+                countValue: milestone,
+                originDate: origin,
+              ),
+            );
+          }
+        }
+      }
+    }
+  }
+
+  results.sort((a, b) => a.daysUntil.compareTo(b.daysUntil));
+  return results;
+}
+
+class _AnniversarySection extends StatelessWidget {
+  const _AnniversarySection({
+    required this.items,
+    required this.s,
+    required this.onDismiss,
+    required this.onLogMilestone,
+    required this.onAddPhoto,
+  });
+
+  final List<_AnniversaryItem> items;
+  final AppStrings s;
+  final ValueChanged<String> onDismiss;
+  final ValueChanged<Pet> onLogMilestone;
+  final ValueChanged<Pet> onAddPhoto;
+
+  String _fullDate(DateTime d) =>
+      '${d.day} ${s.shortMonthName(d.month)} ${d.year}';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+
+    final todayItems = items.where((i) => i.daysUntil == 0).toList();
+    final upcomingItems = items.where((i) => i.daysUntil > 0).toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final item in todayItems) ...[
+          if (item.kind == _AnniversaryKind.birthday)
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: AppColors.peach.withValues(alpha: isDark ? 0.22 : 0.18),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: AppColors.peach.withValues(alpha: 0.45),
+                ),
+              ),
+              child: Column(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: AppColors.peach,
+                            width: 2.2,
+                          ),
+                        ),
+                        child: PetAvatarArt(
+                          species: item.pet.species,
+                          photoRef: item.pet.photoRef,
+                          size: 58,
+                          borderRadius: 29,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.anniversaryBirthdayBadge,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: AppColors.ctaEnd,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.7,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              s.turnsYearsToday(item.pet.name, item.countValue),
+                              style: AppTheme.headingStyle(
+                                fontSize: 20,
+                                color: onSurface,
+                              ),
+                            ),
+                            Text(
+                              s.bornOn(_fullDate(item.originDate)),
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: subtextColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => onDismiss(item.key),
+                        child: Container(
+                          width: 28,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: theme.colorScheme.surface.withValues(
+                              alpha: 0.75,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.close_rounded,
+                            size: 16,
+                            color: onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PressableScale(
+                          onTap: () => onLogMilestone(item.pet),
+                          child: Container(
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: AppColors.ctaEnd,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              s.logMilestoneAction,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: AppColors.ink,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: PressableScale(
+                          onTap: () => onAddPhoto(item.pet),
+                          child: Container(
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.surface.withValues(
+                                alpha: 0.85,
+                              ),
+                              borderRadius: BorderRadius.circular(20),
+                              border: Border.all(
+                                color: onSurface.withValues(alpha: 0.12),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              s.addPhotoAction,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                color: onSurface,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.secondary.withValues(
+                  alpha: isDark ? 0.22 : 0.12,
+                ),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: AppColors.secondary.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.secondary, width: 2),
+                    ),
+                    child: PetAvatarArt(
+                      species: item.pet.species,
+                      photoRef: item.pet.photoRef,
+                      size: 48,
+                      borderRadius: 24,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.kind == _AnniversaryKind.gotcha
+                              ? s.anniversaryGotchaBadge
+                              : s.anniversary100DaysBadge,
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: AppColors.secondary,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.6,
+                          ),
+                        ),
+                        Text(
+                          item.kind == _AnniversaryKind.gotcha
+                              ? s.yearsTogetherTitle(
+                                  item.pet.name,
+                                  item.countValue,
+                                )
+                              : s.daysTogetherTitle(
+                                  item.pet.name,
+                                  item.countValue,
+                                ),
+                          style: AppTheme.headingStyle(
+                            fontSize: 17,
+                            color: onSurface,
+                          ),
+                        ),
+                        Text(
+                          item.kind == _AnniversaryKind.gotcha
+                              ? s.adoptedOn(_fullDate(item.originDate))
+                              : _fullDate(item.targetDate),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: subtextColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => onLogMilestone(item.pet),
+                    child: Text(
+                      s.addMemoryAction,
+                      style: const TextStyle(
+                        color: AppColors.secondary,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          const SizedBox(height: 10),
+        ],
+        if (upcomingItems.isNotEmpty) ...[
+          Text(
+            s.anniversaryComingUpHeader,
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: subtextColor,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.7,
+            ),
+          ),
+          const SizedBox(height: 6),
+          for (final item in upcomingItems)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: GlassSurface(
+                borderRadius: 20,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: AppColors.peach.withValues(
+                          alpha: isDark ? 0.28 : 0.25,
+                        ),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            '${item.daysUntil}',
+                            style: AppTheme.headingStyle(
+                              fontSize: 16,
+                              color: onSurface,
+                            ),
+                          ),
+                          Text(
+                            s.daysUnit,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontSize: 9,
+                              color: subtextColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            switch (item.kind) {
+                              _AnniversaryKind.birthday => s.turnsYears(
+                                item.pet.name,
+                                item.countValue,
+                              ),
+                              _AnniversaryKind.gotcha => s.yearsTogetherTitle(
+                                item.pet.name,
+                                item.countValue,
+                              ),
+                              _AnniversaryKind.hundredDays =>
+                                s.daysTogetherTitle(
+                                  item.pet.name,
+                                  item.countValue,
+                                ),
+                            },
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: onSurface,
+                            ),
+                          ),
+                          Text(
+                            s.shortDate(item.targetDate),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: subtextColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
+class _RememberingBanner extends StatelessWidget {
+  const _RememberingBanner({
+    required this.pet,
+    required this.s,
+    required this.onDismiss,
+  });
+
+  final Pet pet;
+  final AppStrings s;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    const accent = Color(0xFF6B6580);
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: isDark ? 0.18 : 0.08),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: accent.withValues(alpha: 0.24)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.favorite_border_rounded, size: 18, color: accent),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  s.rememberingPetTitle(pet.name),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: onSurface,
+                  ),
+                ),
+                Text(
+                  s.rememberingPetSubtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: subtextColor,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1165,21 +1656,7 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
     );
     if (date == today) return s.navToday;
     if (date == yesterday) return s.yesterday;
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${date.day} ${months[date.month - 1]}';
+    return s.shortDate(date);
   }
 
   Widget _buildDayPage(BuildContext context, DateTime pageDate) {
@@ -1679,6 +2156,81 @@ class _ReminderRow extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CompletedReminderRow extends StatelessWidget {
+  const _CompletedReminderRow({
+    required this.displayTitle,
+    required this.petName,
+    required this.doneLabel,
+    required this.onUncomplete,
+  });
+
+  final String displayTitle;
+  final String petName;
+  final String doneLabel;
+  final VoidCallback onUncomplete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.65);
+    return Opacity(
+      opacity: 0.65,
+      child: GlassSurface(
+        borderRadius: 20,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
+          children: [
+            PressableScale(
+              onTap: onUncomplete,
+              child: Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: muted.withValues(alpha: 0.18),
+                  border: Border.all(
+                    color: muted.withValues(alpha: 0.45),
+                    width: 2,
+                  ),
+                ),
+                child: Icon(Icons.check_rounded, size: 18, color: muted),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    displayTitle,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: muted,
+                      decoration: TextDecoration.lineThrough,
+                      decorationColor: muted,
+                    ),
+                  ),
+                  Text(
+                    petName,
+                    style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              doneLabel,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: muted,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

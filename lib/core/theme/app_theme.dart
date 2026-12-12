@@ -30,6 +30,10 @@ abstract final class AppColors {
   static const Color secondary = Color(0xFF5A7D6C);
   static const Color overdue = Color(0xFFB83B3B);
 
+  // Soft pastel pet sex accents
+  static const Color sexMale = Color(0xFF7BAFD4);
+  static const Color sexFemale = Color(0xFFE394B4);
+
   // Pastel event tiles (AddEvent sheet)
   static const Color tileVetVisit = Color(0xFFF5D3B8);
   static const Color tileVaccine = Color(0xFFF5C2B5);
@@ -67,18 +71,20 @@ abstract final class AppTheme {
     FontWeight fontWeight = FontWeight.w600,
     Color? color,
   }) {
+    final thaiFamily = GoogleFonts.notoSansThai().fontFamily;
+    final fredokaFamily = GoogleFonts.fredoka().fontFamily;
     if (_isThai) {
       return GoogleFonts.notoSansThai(
         fontSize: fontSize,
         fontWeight: fontWeight,
         color: color,
-      );
+      ).copyWith(fontFamilyFallback: [?fredokaFamily]);
     }
     return GoogleFonts.fredoka(
       fontSize: fontSize,
       fontWeight: fontWeight,
       color: color,
-    );
+    ).copyWith(fontFamilyFallback: [?thaiFamily]);
   }
 
   static ThemeData get light => lightTheme();
@@ -87,7 +93,11 @@ abstract final class AppTheme {
   static ThemeData lightTheme({bool isThai = false}) {
     _isThai = isThai;
     final base = ThemeData.light(useMaterial3: true);
-    final textTheme = _applyFonts(base.textTheme, AppColors.ink, isThai: isThai);
+    final textTheme = _applyFonts(
+      base.textTheme,
+      AppColors.ink,
+      isThai: isThai,
+    );
     return _buildTheme(
       brightness: Brightness.light,
       isThai: isThai,
@@ -143,68 +153,165 @@ abstract final class AppTheme {
       bodyColor: defaultColor,
       displayColor: defaultColor,
     );
+    final thaiFamily = GoogleFonts.notoSansThai().fontFamily;
+    final fredokaFamily = GoogleFonts.fredoka().fontFamily;
+    final nunitoFamily = GoogleFonts.nunito().fontFamily;
+
+    TextStyle withFallback(TextStyle style, String? fallback) {
+      if (fallback == null) return style;
+      return style.copyWith(fontFamilyFallback: [fallback]);
+    }
 
     if (isThai) {
       return colored.copyWith(
-        displayLarge: GoogleFonts.notoSansThai(textStyle: colored.displayLarge),
-        displayMedium:
-            GoogleFonts.notoSansThai(textStyle: colored.displayMedium),
-        displaySmall: GoogleFonts.notoSansThai(textStyle: colored.displaySmall),
-        headlineLarge: GoogleFonts.notoSansThai(
-          textStyle: colored.headlineLarge,
-          fontWeight: FontWeight.w600,
+        displayLarge: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.displayLarge),
+          fredokaFamily,
         ),
-        headlineMedium: GoogleFonts.notoSansThai(
-          textStyle: colored.headlineMedium,
-          fontWeight: FontWeight.w600,
+        displayMedium: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.displayMedium),
+          fredokaFamily,
         ),
-        headlineSmall: GoogleFonts.notoSansThai(
-          textStyle: colored.headlineSmall,
-          fontWeight: FontWeight.w600,
+        displaySmall: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.displaySmall),
+          fredokaFamily,
         ),
-        titleLarge: GoogleFonts.notoSansThai(
-          textStyle: colored.titleLarge,
-          fontWeight: FontWeight.w600,
+        headlineLarge: withFallback(
+          GoogleFonts.notoSansThai(
+            textStyle: colored.headlineLarge,
+            fontWeight: FontWeight.w600,
+          ),
+          fredokaFamily,
         ),
-        titleMedium: GoogleFonts.notoSansThai(textStyle: colored.titleMedium),
-        titleSmall: GoogleFonts.notoSansThai(textStyle: colored.titleSmall),
-        bodyLarge: GoogleFonts.notoSansThai(textStyle: colored.bodyLarge),
-        bodyMedium: GoogleFonts.notoSansThai(textStyle: colored.bodyMedium),
-        bodySmall: GoogleFonts.notoSansThai(textStyle: colored.bodySmall),
-        labelLarge: GoogleFonts.notoSansThai(textStyle: colored.labelLarge),
-        labelMedium: GoogleFonts.notoSansThai(textStyle: colored.labelMedium),
-        labelSmall: GoogleFonts.notoSansThai(textStyle: colored.labelSmall),
+        headlineMedium: withFallback(
+          GoogleFonts.notoSansThai(
+            textStyle: colored.headlineMedium,
+            fontWeight: FontWeight.w600,
+          ),
+          fredokaFamily,
+        ),
+        headlineSmall: withFallback(
+          GoogleFonts.notoSansThai(
+            textStyle: colored.headlineSmall,
+            fontWeight: FontWeight.w600,
+          ),
+          fredokaFamily,
+        ),
+        titleLarge: withFallback(
+          GoogleFonts.notoSansThai(
+            textStyle: colored.titleLarge,
+            fontWeight: FontWeight.w600,
+          ),
+          fredokaFamily,
+        ),
+        titleMedium: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.titleMedium),
+          nunitoFamily,
+        ),
+        titleSmall: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.titleSmall),
+          nunitoFamily,
+        ),
+        bodyLarge: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.bodyLarge),
+          nunitoFamily,
+        ),
+        bodyMedium: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.bodyMedium),
+          nunitoFamily,
+        ),
+        bodySmall: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.bodySmall),
+          nunitoFamily,
+        ),
+        labelLarge: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.labelLarge),
+          nunitoFamily,
+        ),
+        labelMedium: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.labelMedium),
+          nunitoFamily,
+        ),
+        labelSmall: withFallback(
+          GoogleFonts.notoSansThai(textStyle: colored.labelSmall),
+          nunitoFamily,
+        ),
       );
     }
 
     return colored.copyWith(
-      displayLarge: GoogleFonts.fredoka(textStyle: colored.displayLarge),
-      displayMedium: GoogleFonts.fredoka(textStyle: colored.displayMedium),
-      displaySmall: GoogleFonts.fredoka(textStyle: colored.displaySmall),
-      headlineLarge: GoogleFonts.fredoka(
-        textStyle: colored.headlineLarge,
-        fontWeight: FontWeight.w600,
+      displayLarge: withFallback(
+        GoogleFonts.fredoka(textStyle: colored.displayLarge),
+        thaiFamily,
       ),
-      headlineMedium: GoogleFonts.fredoka(
-        textStyle: colored.headlineMedium,
-        fontWeight: FontWeight.w600,
+      displayMedium: withFallback(
+        GoogleFonts.fredoka(textStyle: colored.displayMedium),
+        thaiFamily,
       ),
-      headlineSmall: GoogleFonts.fredoka(
-        textStyle: colored.headlineSmall,
-        fontWeight: FontWeight.w600,
+      displaySmall: withFallback(
+        GoogleFonts.fredoka(textStyle: colored.displaySmall),
+        thaiFamily,
       ),
-      titleLarge: GoogleFonts.fredoka(
-        textStyle: colored.titleLarge,
-        fontWeight: FontWeight.w600,
+      headlineLarge: withFallback(
+        GoogleFonts.fredoka(
+          textStyle: colored.headlineLarge,
+          fontWeight: FontWeight.w600,
+        ),
+        thaiFamily,
       ),
-      titleMedium: GoogleFonts.nunito(textStyle: colored.titleMedium),
-      titleSmall: GoogleFonts.nunito(textStyle: colored.titleSmall),
-      bodyLarge: GoogleFonts.nunito(textStyle: colored.bodyLarge),
-      bodyMedium: GoogleFonts.nunito(textStyle: colored.bodyMedium),
-      bodySmall: GoogleFonts.nunito(textStyle: colored.bodySmall),
-      labelLarge: GoogleFonts.nunito(textStyle: colored.labelLarge),
-      labelMedium: GoogleFonts.nunito(textStyle: colored.labelMedium),
-      labelSmall: GoogleFonts.nunito(textStyle: colored.labelSmall),
+      headlineMedium: withFallback(
+        GoogleFonts.fredoka(
+          textStyle: colored.headlineMedium,
+          fontWeight: FontWeight.w600,
+        ),
+        thaiFamily,
+      ),
+      headlineSmall: withFallback(
+        GoogleFonts.fredoka(
+          textStyle: colored.headlineSmall,
+          fontWeight: FontWeight.w600,
+        ),
+        thaiFamily,
+      ),
+      titleLarge: withFallback(
+        GoogleFonts.fredoka(
+          textStyle: colored.titleLarge,
+          fontWeight: FontWeight.w600,
+        ),
+        thaiFamily,
+      ),
+      titleMedium: withFallback(
+        GoogleFonts.nunito(textStyle: colored.titleMedium),
+        thaiFamily,
+      ),
+      titleSmall: withFallback(
+        GoogleFonts.nunito(textStyle: colored.titleSmall),
+        thaiFamily,
+      ),
+      bodyLarge: withFallback(
+        GoogleFonts.nunito(textStyle: colored.bodyLarge),
+        thaiFamily,
+      ),
+      bodyMedium: withFallback(
+        GoogleFonts.nunito(textStyle: colored.bodyMedium),
+        thaiFamily,
+      ),
+      bodySmall: withFallback(
+        GoogleFonts.nunito(textStyle: colored.bodySmall),
+        thaiFamily,
+      ),
+      labelLarge: withFallback(
+        GoogleFonts.nunito(textStyle: colored.labelLarge),
+        thaiFamily,
+      ),
+      labelMedium: withFallback(
+        GoogleFonts.nunito(textStyle: colored.labelMedium),
+        thaiFamily,
+      ),
+      labelSmall: withFallback(
+        GoogleFonts.nunito(textStyle: colored.labelSmall),
+        thaiFamily,
+      ),
     );
   }
 
@@ -215,14 +322,16 @@ abstract final class AppTheme {
     required Color scaffoldBackground,
     required TextTheme textTheme,
   }) {
-    final globalFontFamily = isThai
-        ? GoogleFonts.notoSansThai().fontFamily
-        : GoogleFonts.nunito().fontFamily;
+    final thaiFamily = GoogleFonts.notoSansThai().fontFamily;
+    final nunitoFamily = GoogleFonts.nunito().fontFamily;
+    final globalFontFamily = isThai ? thaiFamily : nunitoFamily;
+    final globalFallback = isThai ? [?nunitoFamily] : [?thaiFamily];
 
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
       fontFamily: globalFontFamily,
+      fontFamilyFallback: globalFallback,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: scaffoldBackground,
       textTheme: textTheme,
@@ -235,9 +344,7 @@ abstract final class AppTheme {
       cardTheme: CardThemeData(
         color: colorScheme.surface.withValues(alpha: 0.45),
         elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
         margin: EdgeInsets.zero,
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
@@ -246,7 +353,9 @@ abstract final class AppTheme {
           elevation: 0,
           backgroundColor: AppColors.ctaEnd,
           foregroundColor: AppColors.ink,
-          textStyle: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          textStyle: textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(26),
           ),
@@ -257,7 +366,9 @@ abstract final class AppTheme {
           minimumSize: const Size(48, 48),
           backgroundColor: AppColors.ctaEnd,
           foregroundColor: AppColors.ink,
-          textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(26),
           ),
@@ -268,7 +379,9 @@ abstract final class AppTheme {
           minimumSize: const Size(48, 48),
           foregroundColor: colorScheme.onSurface,
           side: BorderSide(color: colorScheme.outlineVariant),
-          textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(26),
           ),
@@ -277,7 +390,9 @@ abstract final class AppTheme {
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
           foregroundColor: colorScheme.primary,
-          textStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+          textStyle: textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
         ),
       ),
       switchTheme: SwitchThemeData(
@@ -295,16 +410,12 @@ abstract final class AppTheme {
         }),
       ),
       chipTheme: ChipThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         selectedColor: AppColors.peach,
         labelStyle: textTheme.labelLarge?.copyWith(fontWeight: FontWeight.w700),
       ),
       dialogTheme: DialogThemeData(
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(28),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         titleTextStyle: textTheme.titleLarge,
         contentTextStyle: textTheme.bodyMedium,
       ),
@@ -315,9 +426,7 @@ abstract final class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
         contentTextStyle: textTheme.bodyMedium?.copyWith(color: Colors.white),
       ),
     );

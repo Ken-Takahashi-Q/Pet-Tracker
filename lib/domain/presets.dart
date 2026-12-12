@@ -248,14 +248,6 @@ const presets = <Preset>[
   // Milestones
   Preset(
     EventType.milestone,
-    'new_home',
-    'New home',
-    'วันแรกที่มาอยู่ด้วยกัน',
-    ['adoption', 'home'],
-    ['รับเลี้ยง', 'วันแรก'],
-  ),
-  Preset(
-    EventType.milestone,
     'learned_trick',
     'Learned a new trick',
     'ทำท่าใหม่ได้แล้ว',

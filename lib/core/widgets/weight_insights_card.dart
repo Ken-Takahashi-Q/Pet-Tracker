@@ -39,6 +39,7 @@ class WeightInsightsCard extends ConsumerStatefulWidget {
 class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
   WeightRangeFilter _range = WeightRangeFilter.allTime;
   bool _showDots = true;
+  int? _scrubIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -159,7 +160,10 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                   label: label,
                   selected: _range == filter,
                   isDark: isDark,
-                  onTap: () => setState(() => _range = filter),
+                  onTap: () => setState(() {
+                    _range = filter;
+                    _scrubIndex = null;
+                  }),
                 ),
                 if (filter != WeightRangeFilter.allTime)
                   const SizedBox(width: 8),
@@ -215,7 +219,7 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
           ],
           const SizedBox(height: 14),
           SizedBox(
-            height: 196,
+            height: 212,
             child: filteredPoints.isEmpty
                 ? Center(
                     child: Text(
@@ -235,43 +239,97 @@ class _WeightInsightsCardState extends ConsumerState<WeightInsightsCard> {
                       final geometry = _computeChartGeometry(
                         size: chartSize,
                         points: filteredPoints,
+                        pet: widget.pet,
+                        weightUnit: widget.weightUnit,
                       );
+                      final activeScrubIndex =
+                          _scrubIndex != null &&
+                              _scrubIndex! >= 0 &&
+                              _scrubIndex! < filteredPoints.length
+                          ? _scrubIndex
+                          : null;
+
+                      int nearestByX(double dx) {
+                        var bestIdx = 0;
+                        var bestDist = double.infinity;
+                        for (var i = 0; i < geometry.coords.length; i++) {
+                          final dist = (geometry.coords[i].dx - dx).abs();
+                          if (dist < bestDist) {
+                            bestDist = dist;
+                            bestIdx = i;
+                          }
+                        }
+                        return bestIdx;
+                      }
+
+                      void updateScrub(Offset localPos) {
+                        if (geometry.coords.isEmpty) return;
+                        final idx = nearestByX(localPos.dx);
+                        if (idx != _scrubIndex) {
+                          HapticFeedback.selectionClick();
+                          setState(() => _scrubIndex = idx);
+                        }
+                      }
+
                       return GestureDetector(
                         behavior: HitTestBehavior.opaque,
-                        onTapUp: widget.onTapPoint == null
-                            ? null
-                            : (details) {
-                                final tap = details.localPosition;
-                                int? bestIdx;
-                                double bestDist = 24.0;
-                                for (
-                                  var i = 0;
-                                  i < geometry.coords.length;
-                                  i++
-                                ) {
-                                  final dist =
-                                      (geometry.coords[i] - tap).distance;
-                                  if (dist <= bestDist) {
-                                    bestDist = dist;
-                                    bestIdx = i;
-                                  }
-                                }
-                                if (bestIdx != null) {
-                                  HapticFeedback.selectionClick();
-                                  widget.onTapPoint!(
-                                    filteredPoints[bestIdx].$1,
-                                  );
-                                }
-                              },
+                        onHorizontalDragStart: (details) =>
+                            updateScrub(details.localPosition),
+                        onHorizontalDragUpdate: (details) =>
+                            updateScrub(details.localPosition),
+                        onLongPressStart: (details) =>
+                            updateScrub(details.localPosition),
+                        onLongPressMoveUpdate: (details) =>
+                            updateScrub(details.localPosition),
+                        onTapUp: (details) {
+                          final tap = details.localPosition;
+                          int? directDotIdx;
+                          double bestDist = 24.0;
+                          for (var i = 0; i < geometry.coords.length; i++) {
+                            final dist = (geometry.coords[i] - tap).distance;
+                            if (dist <= bestDist) {
+                              bestDist = dist;
+                              directDotIdx = i;
+                            }
+                          }
+                          if (directDotIdx != null) {
+                            HapticFeedback.selectionClick();
+                            if (widget.onTapPoint != null &&
+                                (_scrubIndex == null ||
+                                    _scrubIndex == directDotIdx)) {
+                              setState(() => _scrubIndex = directDotIdx);
+                              widget.onTapPoint!(
+                                filteredPoints[directDotIdx].$1,
+                              );
+                            } else {
+                              setState(() => _scrubIndex = directDotIdx);
+                            }
+                          } else {
+                            final nearest = nearestByX(tap.dx);
+                            HapticFeedback.selectionClick();
+                            setState(() {
+                              _scrubIndex = _scrubIndex == nearest
+                                  ? null
+                                  : nearest;
+                            });
+                          }
+                        },
                         child: CustomPaint(
                           size: chartSize,
                           painter: _WeightChartPainter(
                             points: filteredPoints,
                             geometry: geometry,
                             showDots: _showDots,
+                            selectedIndex: activeScrubIndex,
+                            weightUnit: widget.weightUnit,
+                            formatDate: s.shortDate,
                             lineColor: AppColors.peach,
                             labelColor: subtextColor,
                             gridColor: onSurface.withValues(alpha: 0.12),
+                            tooltipBgColor: isDark
+                                ? const Color(0xFF2E2A26)
+                                : Colors.white,
+                            tooltipTextColor: onSurface,
                           ),
                         ),
                       );
@@ -394,6 +452,99 @@ class _DotsToggleChip extends StatelessWidget {
   }
 }
 
+class _SensibleAxisScale {
+  const _SensibleAxisScale({
+    required this.min,
+    required this.max,
+    required this.ticks,
+  });
+
+  final double min;
+  final double max;
+  final List<double> ticks;
+}
+
+_SensibleAxisScale _computeSensibleWeightAxis(
+  List<double> values, {
+  required Pet? pet,
+  required String weightUnit,
+}) {
+  if (values.isEmpty) {
+    return const _SensibleAxisScale(min: 0, max: 5, ticks: [0, 1, 2, 3, 4, 5]);
+  }
+
+  final isLb = weightUnit == 'lb';
+  final dataMin = values.reduce(math.min);
+  final dataMax = values.reduce(math.max);
+  final maxKg = isLb ? dataMax / 2.20462 : dataMax;
+  final species = (pet?.species ?? '').trim().toLowerCase();
+
+  // Choose a sensible minimum Y-axis span so small daily fluctuations do not
+  // look exaggerated (e.g. a small cat displays a 4 kg range such as 1–5 kg).
+  double minSpanKg;
+  if (species == 'hamster' ||
+      species == 'bird' ||
+      species == 'fish' ||
+      maxKg < 1.2) {
+    minSpanKg = 1.0;
+  } else if (species == 'cat' || species == 'rabbit' || maxKg <= 7.0) {
+    minSpanKg = 4.0;
+  } else if (maxKg <= 20.0) {
+    minSpanKg = 8.0;
+  } else {
+    minSpanKg = 12.0;
+  }
+
+  final minSpan = isLb ? minSpanKg * 2.0 : minSpanKg;
+  final dataSpan = dataMax - dataMin;
+  final targetSpan = math.max(dataSpan * 1.35, minSpan);
+
+  const steps = <double>[0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0];
+  var step = steps.last;
+  for (final candidate in steps) {
+    if (targetSpan / candidate <= 4.5) {
+      step = candidate;
+      break;
+    }
+  }
+
+  final mid = (dataMin + dataMax) / 2;
+  final centerTick = (mid / step).round() * step;
+  var axisMin = math.max(0.0, centerTick - 2 * step);
+  var axisMax = axisMin + 4 * step;
+
+  // Ensure all data points sit comfortably inside the axis bounds.
+  while (dataMin < axisMin && axisMin > 0) {
+    axisMin = math.max(0.0, axisMin - step);
+  }
+  while (dataMax > axisMax) {
+    axisMax += step;
+  }
+  if (axisMax - axisMin < 4 * step) {
+    axisMax = axisMin + 4 * step;
+  }
+
+  // Keep tick count compact (max 6 ticks) if data grew very widely.
+  while (((axisMax - axisMin) / step).round() > 5) {
+    final nextIdx = steps.indexOf(step) + 1;
+    if (nextIdx >= steps.length) break;
+    step = steps[nextIdx];
+    axisMin = math.max(0.0, (dataMin / step).floor() * step);
+    axisMax = (dataMax / step).ceil() * step;
+    if (axisMax - axisMin < 4 * step) {
+      axisMax = axisMin + 4 * step;
+    }
+  }
+
+  final tickCount = ((axisMax - axisMin) / step).round();
+  final ticks = <double>[
+    for (var i = 0; i <= tickCount; i++)
+      double.parse((axisMin + i * step).toStringAsFixed(2)),
+  ];
+
+  return _SensibleAxisScale(min: ticks.first, max: ticks.last, ticks: ticks);
+}
+
 class _ChartGeometry {
   const _ChartGeometry({
     required this.leftPad,
@@ -408,7 +559,7 @@ class _ChartGeometry {
   final double topPad;
   final double chartWidth;
   final double chartHeight;
-  final WeightAxisScale axis;
+  final _SensibleAxisScale axis;
   final List<Offset> coords;
 
   double get yMin => axis.min;
@@ -423,16 +574,22 @@ class _ChartGeometry {
 _ChartGeometry _computeChartGeometry({
   required Size size,
   required List<(Event, double)> points,
+  required Pet? pet,
+  required String weightUnit,
 }) {
   const leftPad = 38.0;
   const rightPad = 12.0;
-  const topPad = 12.0;
+  const topPad = 28.0;
   const bottomPad = 24.0;
 
   final chartWidth = math.max(1.0, size.width - leftPad - rightPad);
   final chartHeight = math.max(1.0, size.height - topPad - bottomPad);
 
-  final axis = computeNiceWeightAxis([for (final p in points) p.$2]);
+  final axis = _computeSensibleWeightAxis(
+    [for (final p in points) p.$2],
+    pet: pet,
+    weightUnit: weightUnit,
+  );
   final yMin = axis.min;
   final yRange = math.max(0.1, axis.max - axis.min);
 
@@ -473,17 +630,27 @@ class _WeightChartPainter extends CustomPainter {
     required this.points,
     required this.geometry,
     required this.showDots,
+    required this.selectedIndex,
+    required this.weightUnit,
+    required this.formatDate,
     required this.lineColor,
     required this.labelColor,
     required this.gridColor,
+    required this.tooltipBgColor,
+    required this.tooltipTextColor,
   });
 
   final List<(Event, double)> points;
   final _ChartGeometry geometry;
   final bool showDots;
+  final int? selectedIndex;
+  final String weightUnit;
+  final String Function(DateTime date) formatDate;
   final Color lineColor;
   final Color labelColor;
   final Color gridColor;
+  final Color tooltipBgColor;
+  final Color tooltipTextColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -567,9 +734,81 @@ class _WeightChartPainter extends CustomPainter {
       }
     }
 
+    if (selectedIndex != null &&
+        selectedIndex! >= 0 &&
+        selectedIndex! < coords.length) {
+      final idx = selectedIndex!;
+      final c = coords[idx];
+      final ev = points[idx].$1;
+
+      final guidePaint = Paint()
+        ..color = lineColor.withValues(alpha: 0.55)
+        ..strokeWidth = 1.5;
+      canvas.drawLine(
+        Offset(c.dx, topPad),
+        Offset(c.dx, topPad + chartHeight),
+        guidePaint,
+      );
+
+      canvas.drawCircle(
+        c,
+        10,
+        Paint()..color = lineColor.withValues(alpha: 0.25),
+      );
+      canvas.drawCircle(c, 6, Paint()..color = lineColor);
+      canvas.drawCircle(
+        c,
+        6,
+        Paint()
+          ..color = Colors.white
+          ..strokeWidth = 2.2
+          ..style = PaintingStyle.stroke,
+      );
+
+      final tooltipLabel =
+          '${formatWeightValue(ev.value!, weightUnit)} • ${formatDate(ev.occurredAt)}';
+      final tp = TextPainter(
+        text: TextSpan(
+          text: tooltipLabel,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w800,
+            color: tooltipTextColor,
+          ),
+        ),
+        textDirection: ui.TextDirection.ltr,
+      )..layout();
+
+      const padH = 9.0;
+      const padV = 4.0;
+      final pillW = tp.width + padH * 2;
+      final pillH = tp.height + padV * 2;
+      final pillX = (c.dx - pillW / 2)
+          .clamp(leftPad, math.max(leftPad, leftPad + chartWidth - pillW))
+          .toDouble();
+      final pillY = math.max(0.0, topPad - pillH - 4);
+      final pillRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(pillX, pillY, pillW, pillH),
+        const Radius.circular(10),
+      );
+
+      canvas.drawRRect(
+        pillRect,
+        Paint()..color = tooltipBgColor.withValues(alpha: 0.94),
+      );
+      canvas.drawRRect(
+        pillRect,
+        Paint()
+          ..color = lineColor.withValues(alpha: 0.7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2,
+      );
+      tp.paint(canvas, Offset(pillX + padH, pillY + padV));
+    }
+
     final dateIndices = coords.length == 1 ? [0] : [0, coords.length - 1];
     for (final idx in dateIndices) {
-      final label = _shortDate(points[idx].$1.occurredAt);
+      final label = formatDate(points[idx].$1.occurredAt);
       final tp = TextPainter(
         text: TextSpan(
           text: label,
@@ -593,26 +832,10 @@ class _WeightChartPainter extends CustomPainter {
   bool shouldRepaint(covariant _WeightChartPainter oldDelegate) {
     return oldDelegate.points != points ||
         oldDelegate.showDots != showDots ||
+        oldDelegate.selectedIndex != selectedIndex ||
+        oldDelegate.weightUnit != weightUnit ||
         oldDelegate.lineColor != lineColor ||
         oldDelegate.labelColor != labelColor ||
         oldDelegate.gridColor != gridColor;
   }
-}
-
-String _shortDate(DateTime date) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return '${date.day} ${months[date.month - 1]}';
 }

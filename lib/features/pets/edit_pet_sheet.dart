@@ -44,7 +44,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
   late final TextEditingController _breedController;
   late final TextEditingController _microchipController;
   late final TextEditingController _notesController;
+  late final TextEditingController _memorialNoteController;
 
+  String? _gender;
   DateTime? _birthDate;
   DateTime? _adoptionDate;
   late String _sizeClass;
@@ -54,6 +56,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
   String? _nameError;
   String? _speciesError;
   String? _adoptionError;
+  String? _submitError;
 
   static const List<(String, String)> _speciesPresets = [
     ('dog', 'Dog'),
@@ -62,6 +65,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
     ('bird', 'Bird'),
     ('hamster', 'Hamster'),
     ('fish', 'Fish'),
+    ('other', 'Other'),
   ];
 
   @override
@@ -74,6 +78,10 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
       text: widget.pet.microchip ?? '',
     );
     _notesController = TextEditingController(text: widget.pet.notes ?? '');
+    _memorialNoteController = TextEditingController(
+      text: widget.pet.memorialNote ?? '',
+    );
+    _gender = widget.pet.gender;
     _birthDate = widget.pet.birthDate;
     _adoptionDate = widget.pet.adoptionDate;
     _sizeClass = widget.pet.sizeClass ?? 'medium';
@@ -87,6 +95,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
     _breedController.dispose();
     _microchipController.dispose();
     _notesController.dispose();
+    _memorialNoteController.dispose();
     super.dispose();
   }
 
@@ -138,16 +147,26 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final minDate = DateTime(now.year - 30);
+    final adoptionDay = _adoptionDate == null
+        ? null
+        : DateTime(
+            _adoptionDate!.year,
+            _adoptionDate!.month,
+            _adoptionDate!.day,
+          );
+    final maxDate = (adoptionDay != null && adoptionDay.isBefore(today))
+        ? adoptionDay
+        : today;
     final initial = _clampDate(
-      _birthDate ?? DateTime(now.year - 1, now.month, now.day),
+      _birthDate ?? adoptionDay ?? DateTime(now.year - 1, now.month, now.day),
       minDate,
-      today,
+      maxDate,
     );
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
       firstDate: minDate,
-      lastDate: today,
+      lastDate: maxDate,
     );
     if (picked != null && mounted) {
       final normalized = DateTime(picked.year, picked.month, picked.day);
@@ -220,13 +239,17 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
       return;
     }
 
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _submitError = null;
+    });
     try {
       await ref
           .read(appDatabaseProvider)
           .updatePet(
             id: widget.pet.id,
             name: name,
+            gender: _gender,
             species: species.toLowerCase(),
             breed: _nullIfEmpty(_breedController.text),
             birthDate: _birthDate,
@@ -234,28 +257,52 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
             sizeClass: _sizeClass,
             microchip: _nullIfEmpty(_microchipController.text),
             notes: _nullIfEmpty(_notesController.text),
+            memorialNote: _nullIfEmpty(_memorialNoteController.text),
+            updateMemorialNote: widget.pet.passedAwayAt != null,
             photoRef: _photoRef,
             updatePhoto: true,
           );
       HapticFeedback.mediumImpact();
       if (mounted) Navigator.of(context).pop('saved');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _submitError = '$e');
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
+  Future<void> _openMarkPassedAway() async {
+    final result = await showModalBottomSheet<bool>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.ink.withValues(alpha: 0.35),
+      isScrollControlled: true,
+      builder: (_) => _MarkPassedAwaySheet(pet: widget.pet),
+    );
+    if (result == true && mounted) {
+      Navigator.of(context).pop('saved');
+    }
+  }
+
+  Future<void> _restoreFromMemorial() async {
+    await ref.read(appDatabaseProvider).restorePetFromMemorial(widget.pet.id);
+    HapticFeedback.mediumImpact();
+    if (mounted) Navigator.of(context).pop('saved');
+  }
+
   Future<void> _confirmDelete() async {
+    final s = ref.read(stringsProvider);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text('Remove ${widget.pet.name}?'),
-        content: const Text(
-          'This removes the pet profile and pauses their active reminders.',
-        ),
+        title: Text(s.removePetConfirmTitle(widget.pet.name)),
+        content: Text(s.removePetConfirmBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
@@ -263,7 +310,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
               backgroundColor: AppColors.overdue,
               foregroundColor: Colors.white,
             ),
-            child: const Text('Remove'),
+            child: Text(s.delete),
           ),
         ],
       ),
@@ -279,23 +326,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  String _formatDate(DateTime? date) {
-    if (date == null) return 'Not set';
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${date.day} ${months[date.month - 1]} ${date.year}';
+  String _formatDate(DateTime? date, AppStrings s) {
+    if (date == null) return s.notSet;
+    return '${date.day} ${s.shortMonthName(date.month)} ${date.year}';
   }
 
   @override
@@ -351,29 +384,15 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Edit ${widget.pet.name}',
-                          style: AppTheme.headingStyle(
-                            fontSize: 22,
-                            color: onSurface,
-                          ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        s.editPetTitle(widget.pet.name),
+                        style: AppTheme.headingStyle(
+                          fontSize: 22,
+                          color: onSurface,
                         ),
-                        TextButton.icon(
-                          onPressed: _confirmDelete,
-                          icon: const Icon(
-                            Icons.delete_outline,
-                            size: 18,
-                            color: AppColors.overdue,
-                          ),
-                          label: const Text(
-                            'Delete',
-                            style: TextStyle(color: AppColors.overdue),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                   Flexible(
@@ -480,32 +499,63 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          _EditLabel('Name', subtextColor),
-                          GlassSurface(
-                            borderRadius: 16,
-                            borderColor: _nameError != null
-                                ? AppColors.overdue
-                                : null,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: TextField(
-                              controller: _nameController,
-                              textCapitalization: TextCapitalization.words,
-                              onChanged: (_) =>
-                                  setState(() => _nameError = null),
-                              decoration: const InputDecoration(
-                                border: InputBorder.none,
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _EditLabel(s.nameLabel, subtextColor),
                               ),
-                            ),
+                              SizedBox(
+                                width: 92,
+                                child: _EditLabel(s.genderLabel, subtextColor),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: GlassSurface(
+                                  borderRadius: 16,
+                                  borderColor: _nameError != null
+                                      ? AppColors.overdue
+                                      : null,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
+                                  child: TextField(
+                                    controller: _nameController,
+                                    textCapitalization:
+                                        TextCapitalization.words,
+                                    onChanged: (_) =>
+                                        setState(() => _nameError = null),
+                                    decoration: const InputDecoration(
+                                      border: InputBorder.none,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              _EditGenderToggle(
+                                value: _gender,
+                                maleTooltip: s.genderMale,
+                                femaleTooltip: s.genderFemale,
+                                onChanged: (v) => setState(() => _gender = v),
+                              ),
+                            ],
                           ),
                           InlineFieldError(message: _nameError),
                           const SizedBox(height: 12),
-                          _EditLabel('Species', subtextColor),
+                          _EditLabel(s.speciesLabel, subtextColor),
                           Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
+                            spacing: 6,
+                            runSpacing: 4,
                             children: [
                               for (final (value, _) in _speciesPresets)
                                 ChoiceChip(
+                                  visualDensity: VisualDensity.compact,
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  showCheckmark: false,
                                   label: Text(s.speciesName(value)),
                                   selected:
                                       _speciesController.text
@@ -526,23 +576,29 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                 ),
                             ],
                           ),
-                          const SizedBox(height: 8),
-                          GlassSurface(
-                            borderRadius: 16,
-                            borderColor: _speciesError != null
-                                ? AppColors.overdue
-                                : null,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            child: TextField(
-                              controller: _speciesController,
-                              onChanged: (_) =>
-                                  setState(() => _speciesError = null),
-                              decoration: InputDecoration(
-                                border: InputBorder.none,
-                                // hintText: s.speciesCustomHint,
+                          if (_speciesController.text
+                                  .trim()
+                                  .toLowerCase() ==
+                              'other') ...[
+                            const SizedBox(height: 8),
+                            GlassSurface(
+                              borderRadius: 16,
+                              borderColor: _speciesError != null
+                                  ? AppColors.overdue
+                                  : null,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              child: TextField(
+                                controller: _speciesController,
+                                onChanged: (_) =>
+                                    setState(() => _speciesError = null),
+                                decoration: const InputDecoration(
+                                  border: InputBorder.none,
+                                ),
                               ),
                             ),
-                          ),
+                          ],
                           InlineFieldError(message: _speciesError),
                           const SizedBox(height: 12),
                           _EditLabel(s.breedLabel, subtextColor),
@@ -552,94 +608,76 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                             isThai: s.isThai,
                           ),
                           const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _EditLabel('Birthday', subtextColor),
-                                    PressableScale(
-                                      onTap: _pickBirthDate,
-                                      child: GlassSurface(
-                                        borderRadius: 16,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 12,
-                                        ),
-                                        child: Text(
-                                          _formatDate(_birthDate),
-                                          style: theme.textTheme.bodyMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w700,
-                                                color: onSurface,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                          _EditLabel(s.birthdayLabel, subtextColor),
+                          SizedBox(
+                            width: double.infinity,
+                            child: PressableScale(
+                              onTap: _pickBirthDate,
+                              child: GlassSurface(
+                                borderRadius: 16,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                child: Text(
+                                  _formatDate(_birthDate, s),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: onSurface,
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    _EditLabel('Adoption date', subtextColor),
-                                    PressableScale(
-                                      onTap: _pickAdoptionDate,
-                                      child: GlassSurface(
-                                        borderRadius: 16,
-                                        borderColor: _adoptionError != null
-                                            ? AppColors.overdue
-                                            : null,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 12,
-                                        ),
-                                        child: Text(
-                                          _formatDate(_adoptionDate),
-                                          style: theme.textTheme.bodyMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w700,
-                                                color: onSurface,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          _EditLabel(s.adoptionDateLabel, subtextColor),
+                          SizedBox(
+                            width: double.infinity,
+                            child: PressableScale(
+                              onTap: _pickAdoptionDate,
+                              child: GlassSurface(
+                                borderRadius: 16,
+                                borderColor: _adoptionError != null
+                                    ? AppColors.overdue
+                                    : null,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                child: Text(
+                                  _formatDate(_adoptionDate, s),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: onSurface,
+                                  ),
                                 ),
                               ),
-                            ],
+                            ),
                           ),
                           InlineFieldError(message: _adoptionError),
                           const SizedBox(height: 12),
-                          _EditLabel('Size', subtextColor),
+                          _EditLabel(s.sizeLabelTitle, subtextColor),
                           GlassSegmentedControl<String>(
                             options: const ['small', 'medium', 'large'],
                             selected: _sizeClass,
-                            labelBuilder: (s) => switch (s) {
-                              'small' => 'Small',
-                              'large' => 'Large',
-                              _ => 'Medium',
-                            },
-                            onChanged: (s) => setState(() => _sizeClass = s),
+                            labelBuilder: s.sizeLabel,
+                            onChanged: (v) => setState(() => _sizeClass = v),
                           ),
                           const SizedBox(height: 12),
-                          _EditLabel('Microchip', subtextColor),
+                          _EditLabel(s.microchipLabel, subtextColor),
                           GlassSurface(
                             borderRadius: 16,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
                             child: TextField(
                               controller: _microchipController,
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 border: InputBorder.none,
-                                hintText: 'Optional ID',
+                                hintText: s.microchipHint,
                               ),
                             ),
                           ),
                           const SizedBox(height: 12),
-                          _EditLabel('Notes', subtextColor),
+                          _EditLabel(s.notesLabel, subtextColor),
                           GlassSurface(
                             borderRadius: 16,
                             padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -647,41 +685,532 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                               controller: _notesController,
                               maxLines: 3,
                               textCapitalization: TextCapitalization.sentences,
-                              decoration: const InputDecoration(
+                              decoration: InputDecoration(
                                 border: InputBorder.none,
-                                hintText:
-                                    'Allergies, vet contact, preferences...',
+                                hintText: s.petNotesHint,
                               ),
+                            ),
+                          ),
+                          if (widget.pet.passedAwayAt != null) ...[
+                            const SizedBox(height: 12),
+                            _EditLabel(s.memorialNoteLabel, subtextColor),
+                            GlassSurface(
+                              borderRadius: 16,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              child: TextField(
+                                controller: _memorialNoteController,
+                                maxLines: 3,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                decoration: InputDecoration(
+                                  border: InputBorder.none,
+                                  hintText: s.memorialNoteHint(
+                                    widget.pet.name,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          if (_submitError != null) ...[
+                            InlineFieldError(message: _submitError),
+                            const SizedBox(height: 8),
+                          ],
+                          PressableScale(
+                            onTap: _saving ? null : _save,
+                            child: Container(
+                              height: 54,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(27),
+                                gradient: const LinearGradient(
+                                  colors: [AppColors.ctaStart, AppColors.ctaEnd],
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                s.saveChangesButton,
+                                style: AppTheme.headingStyle(
+                                  fontSize: 18,
+                                  color: AppColors.ink,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          Divider(
+                            height: 1,
+                            color: onSurface.withValues(alpha: 0.12),
+                          ),
+                          const SizedBox(height: 16),
+                          Text(
+                            s.lifeEventsHeader,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.8,
+                              color: subtextColor,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          PressableScale(
+                            onTap: widget.pet.passedAwayAt == null
+                                ? _openMarkPassedAway
+                                : _restoreFromMemorial,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF6B6580).withValues(
+                                  alpha: isDark ? 0.18 : 0.08,
+                                ),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: const Color(0xFF6B6580).withValues(
+                                    alpha: isDark ? 0.35 : 0.25,
+                                  ),
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Container(
+                                    width: 36,
+                                    height: 36,
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color: const Color(0xFF6B6580).withValues(
+                                        alpha: isDark ? 0.28 : 0.14,
+                                      ),
+                                    ),
+                                    child: const Icon(
+                                      Icons.favorite_border_rounded,
+                                      size: 18,
+                                      color: Color(0xFF6B6580),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Text(
+                                      widget.pet.passedAwayAt == null
+                                          ? s.markAsPassedAway
+                                          : s.restoreFromMemorial,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            color: onSurface,
+                                          ),
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: subtextColor,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (widget.pet.passedAwayAt == null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              s.markAsPassedAwayHint,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: subtextColor,
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 22),
+                          Center(
+                            child: Column(
+                              children: [
+                                TextButton.icon(
+                                  onPressed: _confirmDelete,
+                                  icon: const Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: AppColors.overdue,
+                                  ),
+                                  label: Text(
+                                    s.deletePetAction,
+                                    style: const TextStyle(
+                                      color: AppColors.overdue,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  s.deletePetHint,
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: subtextColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EditGenderToggle extends StatelessWidget {
+  const _EditGenderToggle({
+    required this.value,
+    required this.maleTooltip,
+    required this.femaleTooltip,
+    required this.onChanged,
+  });
+
+  final String? value;
+  final String maleTooltip;
+  final String femaleTooltip;
+  final ValueChanged<String?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final onSurface = Theme.of(context).colorScheme.onSurface;
+    Widget btn(String code, IconData icon, Color activeColor, String tip) {
+      final selected = value == code;
+      return Tooltip(
+        message: tip,
+        child: PressableScale(
+          onTap: () => onChanged(selected ? null : code),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 42,
+            height: 46,
+            decoration: BoxDecoration(
+              color: selected
+                  ? activeColor.withValues(alpha: isDark ? 0.35 : 0.28)
+                  : (isDark
+                        ? Colors.white.withValues(alpha: 0.10)
+                        : Colors.white.withValues(alpha: 0.60)),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: selected
+                    ? activeColor
+                    : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              icon,
+              size: 20,
+              color: selected ? activeColor : onSurface.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        btn('male', Icons.male_rounded, AppColors.sexMale, maleTooltip),
+        const SizedBox(width: 6),
+        btn('female', Icons.female_rounded, AppColors.sexFemale, femaleTooltip),
+      ],
+    );
+  }
+}
+
+class _MarkPassedAwaySheet extends ConsumerStatefulWidget {
+  const _MarkPassedAwaySheet({required this.pet});
+
+  final Pet pet;
+
+  @override
+  ConsumerState<_MarkPassedAwaySheet> createState() =>
+      _MarkPassedAwaySheetState();
+}
+
+class _MarkPassedAwaySheetState extends ConsumerState<_MarkPassedAwaySheet> {
+  static const Color _memorialAccent = Color(0xFF6B6580);
+
+  late DateTime _passedAwayAt;
+  final TextEditingController _noteController = TextEditingController();
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final now = DateTime.now();
+    _passedAwayAt = DateTime(now.year, now.month, now.day);
+  }
+
+  @override
+  void dispose() {
+    _noteController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final minDate = widget.pet.birthDate ?? DateTime(now.year - 30);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _passedAwayAt.isBefore(minDate) ? minDate : _passedAwayAt,
+      firstDate: minDate,
+      lastDate: today,
+    );
+    if (picked != null && mounted) {
+      setState(
+        () => _passedAwayAt = DateTime(picked.year, picked.month, picked.day),
+      );
+    }
+  }
+
+  Future<void> _confirm() async {
+    setState(() => _saving = true);
+    try {
+      final note = _noteController.text.trim();
+      await ref
+          .read(appDatabaseProvider)
+          .markPetPassedAway(
+            petId: widget.pet.id,
+            passedAwayAt: _passedAwayAt,
+            memorialNote: note.isEmpty ? null : note,
+          );
+      HapticFeedback.mediumImpact();
+      if (mounted) Navigator.of(context).pop(true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = ref.watch(stringsProvider);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final dateText =
+        '${_passedAwayAt.day} ${s.shortMonthName(_passedAwayAt.month)} ${_passedAwayAt.year}';
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF221F1C).withValues(alpha: 0.92)
+                  : Colors.white.withValues(alpha: 0.92),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(32),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
+            child: SafeArea(
+              top: false,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: onSurface.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _memorialAccent.withValues(alpha: 0.14),
+                      ),
+                      child: const Icon(
+                        Icons.favorite_border_rounded,
+                        color: _memorialAccent,
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      s.markPassedAwayTitle(widget.pet.name),
+                      style: AppTheme.headingStyle(
+                        fontSize: 24,
+                        color: onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      s.markPassedAwayBody(widget.pet.name),
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: subtextColor,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    PressableScale(
+                      onTap: _pickDate,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: onSurface.withValues(alpha: 0.15),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.eventDetailDate.toUpperCase(),
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: subtextColor,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              dateText,
+                              style: theme.textTheme.bodyLarge?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: onSurface,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: onSurface.withValues(alpha: 0.15),
+                        ),
+                      ),
+                      child: TextField(
+                        controller: _noteController,
+                        maxLines: 2,
+                        textCapitalization: TextCapitalization.sentences,
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          hintText: s.memorialNoteHint(widget.pet.name),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: _memorialAccent.withValues(
+                          alpha: isDark ? 0.18 : 0.08,
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: _memorialAccent.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            s.whatChangesTitle,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: onSurface,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            s.whatChangesRemindersStop,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: subtextColor,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            s.whatChangesMemorialCard(widget.pet.name),
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: subtextColor,
+                            ),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            s.whatChangesCanUndo,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: subtextColor,
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                    child: PressableScale(
-                      onTap: _saving ? null : _save,
+                    const SizedBox(height: 20),
+                    PressableScale(
+                      onTap: _saving ? null : _confirm,
                       child: Container(
-                        height: 54,
+                        height: 52,
+                        width: double.infinity,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(27),
-                          gradient: const LinearGradient(
-                            colors: [AppColors.ctaStart, AppColors.ctaEnd],
-                          ),
+                          color: _memorialAccent,
+                          borderRadius: BorderRadius.circular(26),
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          'Save changes',
+                          s.markAsPassedAway,
                           style: AppTheme.headingStyle(
-                            fontSize: 18,
-                            color: AppColors.ink,
+                            fontSize: 17,
+                            color: Colors.white,
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    const SizedBox(height: 8),
+                    Center(
+                      child: TextButton(
+                        onPressed: () => Navigator.of(context).pop(false),
+                        child: Text(
+                          s.cancel,
+                          style: TextStyle(
+                            color: subtextColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

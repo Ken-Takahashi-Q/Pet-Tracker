@@ -698,9 +698,24 @@ class _AppShellState extends ConsumerState<AppShell>
                         ),
                       ),
                       _KeepAliveTab(
-                        child: CostsScreen(
-                          selectedPetId: _selectedPetByTab[2],
-                          onAddExpense: _openAddEvent,
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 6),
+                            PetFilterBar(
+                              pets: pets,
+                              allPetsLabel: s.allPets,
+                              selectedPetId: _selectedPetByTab[2],
+                              onSelected: (petId) {
+                                setState(() => _selectedPetByTab[2] = petId);
+                              },
+                            ),
+                            Expanded(
+                              child: CostsScreen(
+                                selectedPetId: _selectedPetByTab[2],
+                                onAddExpense: _openAddEvent,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       _KeepAliveTab(child: PetsScreen(onAddPet: _promptAddPet)),

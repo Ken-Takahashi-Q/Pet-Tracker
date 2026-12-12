@@ -93,6 +93,7 @@ class Pets extends Table {
   TextColumn get id => text()();
   TextColumn get householdId => text().references(Households, #id)();
   TextColumn get name => text()();
+  TextColumn get gender => text().nullable()(); // 'male', 'female', or null
   TextColumn get species => text()(); // dog, cat, rabbit, bird, ... free text
   TextColumn get breed => text().nullable()();
   DateTimeColumn get birthDate => dateTime().nullable()();
@@ -105,6 +106,8 @@ class Pets extends Table {
   TextColumn get microchip => text().nullable()();
   TextColumn get photoRef => text().nullable()(); // local photo identifier
   TextColumn get notes => text().nullable()();
+  DateTimeColumn get passedAwayAt => dateTime().nullable()();
+  TextColumn get memorialNote => text().nullable()();
   TextColumn get createdBy => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
@@ -158,7 +161,8 @@ class Reminders extends Table {
   IntColumn get leadDays => integer().withDefault(const Constant(0))();
   IntColumn get leadMinutes =>
       integer().nullable()(); // notify-before in minutes; null = use leadDays
-  TextColumn get note => text().nullable()(); // copied to the event on completion
+  TextColumn get note =>
+      text().nullable()(); // copied to the event on completion
   TextColumn get status => textEnum<ReminderStatus>()();
   TextColumn get createdBy => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();

@@ -88,7 +88,14 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
 
     try {
       final userRef = fs.collection('users').doc(userId);
-      final writes = <({DocumentReference<Map<String, dynamic>> ref, Map<String, dynamic> data, bool merge})>[];
+      final writes =
+          <
+            ({
+              DocumentReference<Map<String, dynamic>> ref,
+              Map<String, dynamic> data,
+              bool merge,
+            })
+          >[];
 
       for (final h in snapshot.households) {
         writes.add((
@@ -123,8 +130,9 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
 
       for (var i = 0; i < writes.length; i += _batchLimit) {
         final batch = fs.batch();
-        final end =
-            (i + _batchLimit < writes.length) ? i + _batchLimit : writes.length;
+        final end = (i + _batchLimit < writes.length)
+            ? i + _batchLimit
+            : writes.length;
         for (var j = i; j < end; j++) {
           final w = writes[j];
           if (w.merge) {
@@ -165,14 +173,13 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
   }
 
   static Map<String, dynamic> _householdToMap(Household h, String userId) => {
-        'id': h.id,
-        'name': h.name,
-        'createdBy': h.createdBy ?? userId,
-        'createdAt': Timestamp.fromDate(h.createdAt),
-        'updatedAt': Timestamp.fromDate(h.updatedAt),
-        'deletedAt':
-            h.deletedAt != null ? Timestamp.fromDate(h.deletedAt!) : null,
-      };
+    'id': h.id,
+    'name': h.name,
+    'createdBy': h.createdBy ?? userId,
+    'createdAt': Timestamp.fromDate(h.createdAt),
+    'updatedAt': Timestamp.fromDate(h.updatedAt),
+    'deletedAt': h.deletedAt != null ? Timestamp.fromDate(h.deletedAt!) : null,
+  };
 
   static Household _householdFromMap(
     String id,
@@ -194,28 +201,31 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     Pet p,
     String userId, {
     required bool omitPhotoRef,
-  }) =>
-      {
-        'id': p.id,
-        'householdId': p.householdId,
-        'name': p.name,
-        'species': p.species,
-        'breed': p.breed,
-        'birthDate':
-            p.birthDate != null ? Timestamp.fromDate(p.birthDate!) : null,
-        'adoptionDate':
-            p.adoptionDate != null ? Timestamp.fromDate(p.adoptionDate!) : null,
-        'sizeClass': p.sizeClass,
-        'foodPortion': p.foodPortion,
-        'microchip': p.microchip,
-        if (!omitPhotoRef) 'photoRef': p.photoRef,
-        'notes': p.notes,
-        'createdBy': p.createdBy ?? userId,
-        'createdAt': Timestamp.fromDate(p.createdAt),
-        'updatedAt': Timestamp.fromDate(p.updatedAt),
-        'deletedAt':
-            p.deletedAt != null ? Timestamp.fromDate(p.deletedAt!) : null,
-      };
+  }) => {
+    'id': p.id,
+    'householdId': p.householdId,
+    'name': p.name,
+    'gender': p.gender,
+    'species': p.species,
+    'breed': p.breed,
+    'birthDate': p.birthDate != null ? Timestamp.fromDate(p.birthDate!) : null,
+    'adoptionDate': p.adoptionDate != null
+        ? Timestamp.fromDate(p.adoptionDate!)
+        : null,
+    'sizeClass': p.sizeClass,
+    'foodPortion': p.foodPortion,
+    'microchip': p.microchip,
+    if (!omitPhotoRef) 'photoRef': p.photoRef,
+    'notes': p.notes,
+    'passedAwayAt': p.passedAwayAt != null
+        ? Timestamp.fromDate(p.passedAwayAt!)
+        : null,
+    'memorialNote': p.memorialNote,
+    'createdBy': p.createdBy ?? userId,
+    'createdAt': Timestamp.fromDate(p.createdAt),
+    'updatedAt': Timestamp.fromDate(p.updatedAt),
+    'deletedAt': p.deletedAt != null ? Timestamp.fromDate(p.deletedAt!) : null,
+  };
 
   static Pet _petFromMap(
     String id,
@@ -227,6 +237,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
       id: data['id'] as String? ?? id,
       householdId: data['householdId'] as String? ?? '',
       name: data['name'] as String? ?? '',
+      gender: data['gender'] as String?,
       species: data['species'] as String? ?? 'dog',
       breed: data['breed'] as String?,
       birthDate: _parseNullableDateTime(data['birthDate']),
@@ -236,6 +247,8 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
       microchip: data['microchip'] as String?,
       photoRef: data['photoRef'] as String?,
       notes: data['notes'] as String?,
+      passedAwayAt: _parseNullableDateTime(data['passedAwayAt']),
+      memorialNote: data['memorialNote'] as String?,
       createdBy: data['createdBy'] as String? ?? fallbackUserId,
       createdAt: _parseDateTime(data['createdAt'], fallback: now),
       updatedAt: _parseDateTime(data['updatedAt'], fallback: now),
@@ -247,28 +260,26 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     Event e,
     String userId, {
     required bool omitMediaRef,
-  }) =>
-      {
-        'id': e.id,
-        'householdId': e.householdId,
-        'petId': e.petId,
-        'type': e.type.name,
-        'subtype': e.subtype,
-        'occurredAt': Timestamp.fromDate(e.occurredAt),
-        'title': e.title,
-        'note': e.note,
-        'value': e.value,
-        'amountMinor': e.amountMinor,
-        'currency': e.currency,
-        if (!omitMediaRef) 'mediaRef': e.mediaRef,
-        'reminderId': e.reminderId,
-        'groupId': e.groupId,
-        'createdBy': e.createdBy ?? userId,
-        'createdAt': Timestamp.fromDate(e.createdAt),
-        'updatedAt': Timestamp.fromDate(e.updatedAt),
-        'deletedAt':
-            e.deletedAt != null ? Timestamp.fromDate(e.deletedAt!) : null,
-      };
+  }) => {
+    'id': e.id,
+    'householdId': e.householdId,
+    'petId': e.petId,
+    'type': e.type.name,
+    'subtype': e.subtype,
+    'occurredAt': Timestamp.fromDate(e.occurredAt),
+    'title': e.title,
+    'note': e.note,
+    'value': e.value,
+    'amountMinor': e.amountMinor,
+    'currency': e.currency,
+    if (!omitMediaRef) 'mediaRef': e.mediaRef,
+    'reminderId': e.reminderId,
+    'groupId': e.groupId,
+    'createdBy': e.createdBy ?? userId,
+    'createdAt': Timestamp.fromDate(e.createdAt),
+    'updatedAt': Timestamp.fromDate(e.updatedAt),
+    'deletedAt': e.deletedAt != null ? Timestamp.fromDate(e.deletedAt!) : null,
+  };
 
   static Event _eventFromMap(
     String id,
@@ -304,26 +315,25 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
   }
 
   static Map<String, dynamic> _reminderToMap(Reminder r, String userId) => {
-        'id': r.id,
-        'householdId': r.householdId,
-        'petId': r.petId,
-        'title': r.title,
-        'eventType': r.eventType.name,
-        'subtype': r.subtype,
-        'anchor': Timestamp.fromDate(r.anchor),
-        'repeatEvery': r.repeatEvery,
-        'repeatUnit': r.repeatUnit,
-        'nextDue': Timestamp.fromDate(r.nextDue),
-        'leadDays': r.leadDays,
-        'leadMinutes': r.leadMinutes,
-        'note': r.note,
-        'status': r.status.name,
-        'createdBy': r.createdBy ?? userId,
-        'createdAt': Timestamp.fromDate(r.createdAt),
-        'updatedAt': Timestamp.fromDate(r.updatedAt),
-        'deletedAt':
-            r.deletedAt != null ? Timestamp.fromDate(r.deletedAt!) : null,
-      };
+    'id': r.id,
+    'householdId': r.householdId,
+    'petId': r.petId,
+    'title': r.title,
+    'eventType': r.eventType.name,
+    'subtype': r.subtype,
+    'anchor': Timestamp.fromDate(r.anchor),
+    'repeatEvery': r.repeatEvery,
+    'repeatUnit': r.repeatUnit,
+    'nextDue': Timestamp.fromDate(r.nextDue),
+    'leadDays': r.leadDays,
+    'leadMinutes': r.leadMinutes,
+    'note': r.note,
+    'status': r.status.name,
+    'createdBy': r.createdBy ?? userId,
+    'createdAt': Timestamp.fromDate(r.createdAt),
+    'updatedAt': Timestamp.fromDate(r.updatedAt),
+    'deletedAt': r.deletedAt != null ? Timestamp.fromDate(r.deletedAt!) : null,
+  };
 
   static Reminder _reminderFromMap(
     String id,

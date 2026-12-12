@@ -12,8 +12,10 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
+import '../../data/local/tables.dart';
 import '../../domain/event_display.dart';
 import '../../domain/reminder_schedule.dart';
+import '../events/add_event_form_sheet.dart';
 import 'add_reminder_sheet.dart';
 
 /// Screen 7: Reminders Calendar view with per-pet colored dots, day list,
@@ -26,6 +28,10 @@ class RemindersScreen extends ConsumerStatefulWidget {
 }
 
 class _RemindersScreenState extends ConsumerState<RemindersScreen> {
+  static const int _initialPage = 1200;
+
+  late final DateTime _baseMonth;
+  late final PageController _pageController;
   late DateTime _focusedMonth;
   late DateTime _selectedDay;
 
@@ -33,20 +39,158 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _focusedMonth = DateTime(now.year, now.month, 1);
+    _baseMonth = DateTime(now.year, now.month, 1);
+    _focusedMonth = _baseMonth;
     _selectedDay = DateTime(now.year, now.month, now.day);
+    _pageController = PageController(initialPage: _initialPage);
   }
 
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  DateTime _monthForPage(int page) =>
+      DateTime(_baseMonth.year, _baseMonth.month + (page - _initialPage), 1);
+
   void _shiftMonth(int delta) {
-    setState(() {
-      _focusedMonth = DateTime(_focusedMonth.year, _focusedMonth.month + delta, 1);
-    });
+    if (_pageController.hasClients) {
+      final current = _pageController.page?.round() ?? _initialPage;
+      _pageController.animateToPage(
+        current + delta,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      setState(() {
+        _focusedMonth = DateTime(
+          _focusedMonth.year,
+          _focusedMonth.month + delta,
+          1,
+        );
+      });
+    }
   }
 
   bool _sameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  void _openReminderDetail(Reminder reminder, Pet? pet) {
+  bool _isRepeating(Reminder reminder) =>
+      reminder.repeatEvery != null &&
+      reminder.repeatEvery! > 0 &&
+      reminder.repeatUnit != null;
+
+  Future<_RecurringScope?> _confirmRecurringScope({
+    required bool isDelete,
+  }) {
+    final s = ref.read(stringsProvider);
+    return showDialog<_RecurringScope>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(isDelete ? s.recurringDeleteTitle : s.recurringEditTitle),
+        content: Text(isDelete ? s.recurringDeleteBody : s.recurringEditBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: Text(s.cancel),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.of(dialogCtx).pop(_RecurringScope.thisOnly),
+            child: Text(s.thisOccurrenceOnly),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(dialogCtx).pop(_RecurringScope.thisAndFollowing),
+            child: Text(s.thisAndFollowing),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleEditReminder(
+    Reminder reminder, {
+    DateTime? occurrenceDate,
+  }) async {
+    if (_isRepeating(reminder)) {
+      final scope = await _confirmRecurringScope(isDelete: false);
+      if (scope == null || !mounted) return;
+      await showAddReminderSheet(
+        context,
+        existingReminder: reminder,
+        editThisOccurrenceOnly: scope == _RecurringScope.thisOnly,
+        occurrenceDate: occurrenceDate,
+      );
+      return;
+    }
+    await showAddReminderSheet(
+      context,
+      existingReminder: reminder,
+    );
+  }
+
+  Future<void> _openAddForDay(DateTime day) async {
+    final now = DateTime.now();
+    final isToday = _sameDay(day, now);
+    final initialDate = isToday
+        ? now.add(const Duration(hours: 1))
+        : DateTime(day.year, day.month, day.day, 9, 0);
+    await showAddEventFormSheet(
+      context,
+      type: EventType.vetVisit,
+      initialDate: initialDate,
+    );
+  }
+
+  Future<void> _handleDeleteReminder(
+    Reminder reminder, {
+    DateTime? occurrenceDate,
+  }) async {
+    if (_isRepeating(reminder)) {
+      final scope = await _confirmRecurringScope(isDelete: true);
+      if (scope == null || !mounted) return;
+      if (scope == _RecurringScope.thisOnly) {
+        await ref.read(appDatabaseProvider).skipOccurrenceWithoutEvent(
+              reminder,
+              occurrenceDate: occurrenceDate,
+            );
+      } else {
+        await ref.read(appDatabaseProvider).softDeleteReminder(reminder.id);
+      }
+      HapticFeedback.lightImpact();
+      return;
+    }
+    final s = ref.read(stringsProvider);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(s.deleteReminderConfirmTitle),
+        content: Text(s.deleteReminderConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.overdue),
+            onPressed: () => Navigator.of(dialogCtx).pop(true),
+            child: Text(s.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await ref.read(appDatabaseProvider).softDeleteReminder(reminder.id);
+    HapticFeedback.lightImpact();
+  }
+
+  void _openReminderDetail(
+    Reminder reminder,
+    Pet? pet, {
+    DateTime? occurrenceDate,
+  }) {
     showReminderDetailSheet(
       context,
       reminder: reminder,
@@ -55,14 +199,14 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
         ref.read(appDatabaseProvider).completeReminder(reminder);
         HapticFeedback.mediumImpact();
       },
-      onEdit: () => showAddReminderSheet(
-        context,
-        existingReminder: reminder,
+      onEdit: () => _handleEditReminder(
+        reminder,
+        occurrenceDate: occurrenceDate,
       ),
-      onDelete: () {
-        ref.read(appDatabaseProvider).softDeleteReminder(reminder.id);
-        HapticFeedback.lightImpact();
-      },
+      onDelete: () => _handleDeleteReminder(
+        reminder,
+        occurrenceDate: occurrenceDate,
+      ),
     );
   }
 
@@ -123,10 +267,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     ),
                   ),
                   PressableScale(
-                    onTap: () => showAddReminderSheet(
-                      context,
-                      initialDate: _selectedDay,
-                    ),
+                    onTap: () => _openAddForDay(_selectedDay),
                     child: GlassSurface(
                       borderRadius: 22,
                       child: SizedBox(
@@ -156,7 +297,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                         Expanded(
                           child: Center(
                             child: Text(
-                              _monthYearLabel(_focusedMonth),
+                              s.monthYearLabel(_focusedMonth),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: AppTheme.headingStyle(
@@ -190,16 +331,37 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    _MonthGrid(
-                      month: _focusedMonth,
-                      selectedDay: _selectedDay,
-                      startOnSunday: startOnSunday,
-                      reminders: reminders,
-                      petIndexById: petIndexById,
-                      onSelectDay: (d) => setState(() => _selectedDay = d),
-                      onLongPressDay: (d) {
-                        setState(() => _selectedDay = d);
-                        showAddReminderSheet(context, initialDate: d);
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cellWidth = (constraints.maxWidth - 24) / 7;
+                        final cellHeight = cellWidth / 0.95;
+                        final calendarHeight = cellHeight * 6 + 20;
+                        return SizedBox(
+                          height: calendarHeight,
+                          child: PageView.builder(
+                            controller: _pageController,
+                            onPageChanged: (page) {
+                              setState(
+                                () => _focusedMonth = _monthForPage(page),
+                              );
+                            },
+                            itemBuilder: (context, page) {
+                              return _MonthGrid(
+                                month: _monthForPage(page),
+                                selectedDay: _selectedDay,
+                                startOnSunday: startOnSunday,
+                                reminders: reminders,
+                                petIndexById: petIndexById,
+                                onSelectDay: (d) =>
+                                    setState(() => _selectedDay = d),
+                                onLongPressDay: (d) {
+                                  setState(() => _selectedDay = d);
+                                  _openAddForDay(d);
+                                },
+                              );
+                            },
+                          ),
+                        );
                       },
                     ),
                   ],
@@ -210,14 +372,13 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    _dayHeader(_selectedDay),
+                    _sameDay(_selectedDay, DateTime.now())
+                        ? s.navToday
+                        : s.shortDate(_selectedDay),
                     style: AppTheme.headingStyle(fontSize: 18, color: onSurface),
                   ),
                   TextButton(
-                    onPressed: () => showAddReminderSheet(
-                      context,
-                      initialDate: _selectedDay,
-                    ),
+                    onPressed: () => _openAddForDay(_selectedDay),
                     child: Text(s.addForDay),
                   ),
                 ],
@@ -228,7 +389,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                   borderRadius: 20,
                   padding: const EdgeInsets.all(14),
                   child: Text(
-                    'No reminders on this day. Long-press any date to schedule one.',
+                    s.noRemindersOnDay,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: subtextColor,
                     ),
@@ -245,15 +406,16 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                       onTap: () => _openReminderDetail(
                         r,
                         pets.where((p) => p.id == r.petId).firstOrNull,
+                        occurrenceDate: _selectedDay,
                       ),
                       onComplete: () {
                         ref.read(appDatabaseProvider).completeReminder(r);
                         HapticFeedback.mediumImpact();
                       },
-                      onDelete: () {
-                        ref.read(appDatabaseProvider).softDeleteReminder(r.id);
-                        HapticFeedback.lightImpact();
-                      },
+                      onDelete: () => _handleDeleteReminder(
+                        r,
+                        occurrenceDate: _selectedDay,
+                      ),
                     ),
                   ),
               const SizedBox(height: 16),
@@ -271,7 +433,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                   borderRadius: 20,
                   padding: const EdgeInsets.all(14),
                   child: Text(
-                    'No active reminders yet.',
+                    s.noActiveRemindersYet,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: subtextColor,
                     ),
@@ -289,15 +451,16 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                       onTap: () => _openReminderDetail(
                         r,
                         pets.where((p) => p.id == r.petId).firstOrNull,
+                        occurrenceDate: r.nextDue,
                       ),
                       onComplete: () {
                         ref.read(appDatabaseProvider).completeReminder(r);
                         HapticFeedback.mediumImpact();
                       },
-                      onDelete: () {
-                        ref.read(appDatabaseProvider).softDeleteReminder(r.id);
-                        HapticFeedback.lightImpact();
-                      },
+                      onDelete: () => _handleDeleteReminder(
+                        r,
+                        occurrenceDate: r.nextDue,
+                      ),
                     ),
                   ),
             ],
@@ -307,43 +470,6 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
     );
   }
 
-  String _monthYearLabel(DateTime month) {
-    const months = [
-      'January',
-      'February',
-      'March',
-      'April',
-      'May',
-      'June',
-      'July',
-      'August',
-      'September',
-      'October',
-      'November',
-      'December',
-    ];
-    return '${months[month.month - 1]} ${month.year}';
-  }
-
-  String _dayHeader(DateTime day) {
-    final now = DateTime.now();
-    if (_sameDay(day, now)) return 'Today';
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${day.day} ${months[day.month - 1]}';
-  }
 }
 
 class _MonthGrid extends StatelessWidget {
@@ -487,10 +613,8 @@ class _CalendarReminderRow extends ConsumerWidget {
     final s = ref.watch(stringsProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
-    final repeatLabel = reminder.repeatEvery != null && reminder.repeatUnit != null
-        ? 'Every ${reminder.repeatEvery} ${reminder.repeatUnit}'
-        : 'Once';
-    final dateText = showDate ? '${_shortDate(reminder.nextDue)} • ' : '';
+    final repeatLabel = s.repeatUnitLabel(reminder.repeatUnit);
+    final dateText = showDate ? '${s.shortDate(reminder.nextDue)} • ' : '';
 
     return GlassSurface(
       borderRadius: 20,
@@ -564,21 +688,6 @@ class _CalendarReminderRow extends ConsumerWidget {
     );
   }
 
-  String _shortDate(DateTime date) {
-    const months = [
-      'Jan',
-      'Feb',
-      'Mar',
-      'Apr',
-      'May',
-      'Jun',
-      'Jul',
-      'Aug',
-      'Sep',
-      'Oct',
-      'Nov',
-      'Dec',
-    ];
-    return '${date.day} ${months[date.month - 1]}';
-  }
 }
+
+enum _RecurringScope { thisOnly, thisAndFollowing }

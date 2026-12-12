@@ -36,10 +36,10 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
   String _query = '';
 
   static const List<Preset> _popularPresets = [
-    Preset(EventType.vaccine, 'rabies', 'Rabies', 'วัคซีนพิษสุนัขบ้า'),
-    Preset(EventType.medication, 'flea_tick', 'Flea & tick', 'ป้องกันเห็บหมัด'),
+    Preset(EventType.grooming, 'bath', 'Bath & blow dry', 'อาบน้ำเป่าขน'),
     Preset(EventType.grooming, 'nail_trim', 'Nail trim', 'ตัดเล็บ'),
-    Preset(EventType.expense, 'food_bag', 'Pet food & treats', 'ค่าอาหารและขนม'),
+    Preset(EventType.symptom, 'stomach', 'Vomiting / diarrhea', 'อาเจียน / ท้องเสีย'),
+    Preset(EventType.document, 'vaccine_book', 'Vaccine booklet', 'สมุดวัคซีน'),
   ];
 
   @override
@@ -183,20 +183,18 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                 const SizedBox(height: 12),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.health).toUpperCase(),
-                  types: const [EventType.symptom, EventType.grooming],
+                  types: const [
+                    EventType.grooming,
+                    EventType.symptom,
+                    EventType.weight,
+                  ],
                   labelFor: s.eventTypeLabel,
                   onSelect: (type) => _selectType(type, s),
                 ),
                 const SizedBox(height: 8),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.dailyCare).toUpperCase(),
-                  types: const [
-                    EventType.meal,
-                    EventType.water,
-                    EventType.walk,
-                    EventType.treat,
-                    EventType.potty,
-                  ],
+                  types: const [EventType.walk, EventType.potty],
                   labelFor: s.eventTypeLabel,
                   onSelect: (type) => _selectType(type, s),
                 ),
@@ -210,7 +208,7 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                 const SizedBox(height: 8),
                 _CategoryGroup(
                   title: s.categoryLabel(EventCategory.memories).toUpperCase(),
-                  types: const [EventType.note, EventType.trip],
+                  types: const [EventType.trip, EventType.photo, EventType.note],
                   labelFor: s.eventTypeLabel,
                   onSelect: (type) => _selectType(type, s),
                 ),
@@ -273,13 +271,12 @@ class _CategoryGroup extends StatelessWidget {
   static IconData _iconFor(EventType type) => switch (type) {
         EventType.symptom => Icons.healing_rounded,
         EventType.grooming => Icons.content_cut_rounded,
-        EventType.meal => Icons.restaurant_rounded,
-        EventType.water => Icons.water_drop_rounded,
+        EventType.weight => Icons.monitor_weight_outlined,
         EventType.walk => Icons.directions_walk_rounded,
-        EventType.treat => Icons.cookie_rounded,
         EventType.potty => Icons.grass_rounded,
         EventType.document => Icons.description_rounded,
         EventType.renewal => Icons.autorenew_rounded,
+        EventType.photo => Icons.photo_camera_outlined,
         EventType.note => Icons.sticky_note_2_rounded,
         EventType.trip => Icons.luggage_rounded,
         _ => Icons.pets_rounded,

@@ -16,6 +16,7 @@ class PetTrackerApp extends ConsumerWidget {
     final router = ref.watch(appRouterProvider);
     final themeMode = ref.watch(themeModeProvider);
     final language = ref.watch(languageProvider);
+    final use24Hour = ref.watch(use24HourFormatProvider);
     final isThai = language == AppLanguage.th;
 
     return MaterialApp.router(
@@ -28,6 +29,13 @@ class PetTrackerApp extends ConsumerWidget {
       darkTheme: AppTheme.darkTheme(isThai: isThai),
       themeMode: themeMode,
       routerConfig: router,
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        return MediaQuery(
+          data: mq.copyWith(alwaysUse24HourFormat: use24Hour),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
     );
   }
 }

@@ -59,19 +59,43 @@ class TimelineScreen extends ConsumerStatefulWidget {
 
 class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   _TimelineMode _mode = _TimelineMode.important;
+  DateTime? _selectedMonth;
 
   Future<void> _openEventDetail(
     Event event,
     Pet? pet,
+    Map<String, Pet> petById,
     String weightUnit,
   ) async {
+    var groupPets = <Pet>[?pet];
+    if (event.groupId != null) {
+      final siblings = await ref
+          .read(appDatabaseProvider)
+          .eventsInGroup(event.groupId!);
+      final resolved = <Pet>[];
+      final seen = <String>{};
+      for (final e in siblings) {
+        if (seen.add(e.petId)) {
+          final p = petById[e.petId];
+          if (p != null) resolved.add(p);
+        }
+      }
+      if (resolved.isNotEmpty) {
+        groupPets = resolved;
+      }
+    }
+    if (!mounted) return;
+
     final action = await showModalBottomSheet<_EventDetailAction>(
       context: context,
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.ink.withValues(alpha: 0.35),
       isScrollControlled: true,
-      builder: (context) =>
-          _EventDetailSheet(event: event, pet: pet, weightUnit: weightUnit),
+      builder: (context) => _EventDetailSheet(
+        event: event,
+        pets: groupPets,
+        weightUnit: weightUnit,
+      ),
     );
 
     if (!mounted || action == null || action == _EventDetailAction.close) {
@@ -87,8 +111,48 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       return;
     }
 
+    final s = ref.read(stringsProvider);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.deleteEventConfirmTitle),
+        content: Text(s.deleteEventConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              s.delete,
+              style: const TextStyle(color: AppColors.overdue),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     await ref.read(appDatabaseProvider).softDeleteEventGroup(event);
     HapticFeedback.mediumImpact();
+  }
+
+  Future<void> _pickFilterMonth(
+    AppStrings s,
+    List<DateTime> availableMonths,
+  ) async {
+    final picked = await showDialog<DateTime>(
+      context: context,
+      builder: (_) => _TimelineMonthPickerDialog(
+        s: s,
+        selectedMonth: _selectedMonth,
+      ),
+    );
+
+    if (picked != null && mounted) {
+      setState(() => _selectedMonth = picked);
+    }
   }
 
   @override
@@ -189,7 +253,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             petById: petById,
             weightUnit: weightUnit,
             onOpenEvent: (event, pet) =>
-                _openEventDetail(event, pet, weightUnit),
+                _openEventDetail(event, pet, petById, weightUnit),
           )
         else if (_mode == _TimelineMode.weight)
           _WeightTrendSection(
@@ -199,7 +263,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             weightUnit: weightUnit,
             onAddWeight: widget.onAddEvent,
             onOpenEvent: (event, pet) =>
-                _openEventDetail(event, pet, weightUnit),
+                _openEventDetail(event, pet, petById, weightUnit),
           )
         else
           ..._buildEventFeed(
@@ -221,7 +285,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     required String weightUnit,
   }) {
     final theme = Theme.of(context);
-    final filtered = allEvents.where((e) {
+    final modeFiltered = allEvents.where((e) {
       return switch (_mode) {
         _TimelineMode.important =>
           e.type.category != EventCategory.dailyCare &&
@@ -234,42 +298,158 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       };
     }).toList();
 
+    final availableMonths = <DateTime>[];
+    final seenMonths = <String>{};
+    for (final e in modeFiltered) {
+      final m = DateTime(e.occurredAt.year, e.occurredAt.month, 1);
+      final key = '${m.year}-${m.month}';
+      if (seenMonths.add(key)) {
+        availableMonths.add(m);
+      }
+    }
+
+    final now = DateTime.now();
+    final currentMonth = DateTime(now.year, now.month, 1);
+    final activeMonth = _selectedMonth;
+    final isThisMonthSelected =
+        activeMonth != null &&
+        activeMonth.year == currentMonth.year &&
+        activeMonth.month == currentMonth.month;
+    final isCustomMonthSelected = activeMonth != null && !isThisMonthSelected;
+
+    final filtered = activeMonth == null
+        ? modeFiltered
+        : modeFiltered
+              .where(
+                (e) =>
+                    e.occurredAt.year == activeMonth.year &&
+                    e.occurredAt.month == activeMonth.month,
+              )
+              .toList();
+
+    final monthFilterBar = Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SizedBox(
+        height: 32,
+        child: Row(
+          children: [
+            Expanded(
+              child: _CategoryChip(
+                label: s.allMonths,
+                selected: activeMonth == null,
+                horizontalPadding: 8,
+                onTap: () => setState(() => _selectedMonth = null),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _CategoryChip(
+                label: s.thisMonth,
+                selected: isThisMonthSelected,
+                horizontalPadding: 8,
+                onTap: () => setState(() => _selectedMonth = currentMonth),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _CategoryChip(
+                label: isCustomMonthSelected
+                    ? '${s.shortMonthName(activeMonth.month)} ${activeMonth.year} ▾'
+                    : '${s.selectMonth} ▾',
+                selected: isCustomMonthSelected,
+                horizontalPadding: 8,
+                onTap: () => _pickFilterMonth(s, availableMonths),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
     if (filtered.isEmpty) {
       final isImportant = _mode == _TimelineMode.important;
+      final hasMonthFilter = activeMonth != null;
       return [
+        monthFilterBar,
         EmptyState(
           icon: Icons.auto_stories_outlined,
           message: allEvents.isEmpty
               ? s.timelineStartsHere
-              : (isImportant ? s.noImportantEvents : s.noMatchingMoments),
-          actionLabel: allEvents.isEmpty || isImportant
+              : (isImportant && !hasMonthFilter
+                    ? s.noImportantEvents
+                    : s.noMatchingMoments),
+          actionLabel: allEvents.isEmpty || (isImportant && !hasMonthFilter)
               ? s.addFirstEvent
               : s.clearFilters,
-          onAction: allEvents.isEmpty || isImportant
+          onAction: allEvents.isEmpty || (isImportant && !hasMonthFilter)
               ? widget.onAddEvent
-              : () => setState(() => _mode = _TimelineMode.important),
+              : () => setState(() {
+                  _mode = _TimelineMode.important;
+                  _selectedMonth = null;
+                }),
         ),
       ];
     }
 
+    // Collapse events that share the same groupId (multi-pet activities) into
+    // a single card showing all participating pets.
+    final deduped = <Event>[];
+    final repByGroup = <String, Event>{};
+    final petsByEventId = <String, List<Pet>>{};
+    final seenPetsByEventId = <String, Set<String>>{};
+    final totalAmountByEventId = <String, int?>{};
+
+    for (final e in filtered) {
+      final gid = e.groupId;
+      if (gid == null || gid.isEmpty) {
+        deduped.add(e);
+        final p = petById[e.petId];
+        petsByEventId[e.id] = [?p];
+        totalAmountByEventId[e.id] = e.amountMinor;
+        continue;
+      }
+
+      final rep = repByGroup[gid];
+      if (rep == null) {
+        repByGroup[gid] = e;
+        deduped.add(e);
+        final p = petById[e.petId];
+        petsByEventId[e.id] = [?p];
+        seenPetsByEventId[e.id] = {e.petId};
+        totalAmountByEventId[e.id] = e.amountMinor;
+      } else {
+        final seen = seenPetsByEventId[rep.id]!;
+        if (seen.add(e.petId)) {
+          final p = petById[e.petId];
+          if (p != null) petsByEventId[rep.id]!.add(p);
+        }
+        if (e.amountMinor != null) {
+          totalAmountByEventId[rep.id] =
+              (totalAmountByEventId[rep.id] ?? 0) + e.amountMinor!;
+        }
+      }
+    }
+
     final featuredMilestone = _mode == _TimelineMode.important
-        ? filtered.where((e) => e.type == EventType.milestone).firstOrNull
+        ? deduped.where((e) => e.type == EventType.milestone).firstOrNull
         : null;
     final feedEvents = featuredMilestone == null
-        ? filtered
-        : filtered.where((e) => e.id != featuredMilestone.id).toList();
-    final grouped = _groupByMonth(feedEvents);
+        ? deduped
+        : deduped.where((e) => e.id != featuredMilestone.id).toList();
+    final grouped = _groupByMonth(feedEvents, s);
 
     return [
+      monthFilterBar,
       if (featuredMilestone != null) ...[
         FadeSlideIn(
           delay: const Duration(milliseconds: 50),
           child: _MilestoneHeroCard(
             event: featuredMilestone,
-            pet: petById[featuredMilestone.petId],
+            pets: petsByEventId[featuredMilestone.id] ?? const <Pet>[],
             onTap: () => _openEventDetail(
               featuredMilestone,
               petById[featuredMilestone.petId],
+              petById,
               weightUnit,
             ),
           ),
@@ -294,9 +474,15 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
             child: _TimelineEventRow(
               event: event,
               pet: petById[event.petId],
+              pets: petsByEventId[event.id],
+              overrideAmountMinor: totalAmountByEventId[event.id],
               weightUnit: weightUnit,
-              onTap: () =>
-                  _openEventDetail(event, petById[event.petId], weightUnit),
+              onTap: () => _openEventDetail(
+                event,
+                petById[event.petId],
+                petById,
+                weightUnit,
+              ),
             ),
           ),
       ],
@@ -315,25 +501,13 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     return s.momentsCount(eventCount);
   }
 
-  Map<String, List<Event>> _groupByMonth(List<Event> events) {
-    const months = [
-      'JANUARY',
-      'FEBRUARY',
-      'MARCH',
-      'APRIL',
-      'MAY',
-      'JUNE',
-      'JULY',
-      'AUGUST',
-      'SEPTEMBER',
-      'OCTOBER',
-      'NOVEMBER',
-      'DECEMBER',
-    ];
+  Map<String, List<Event>> _groupByMonth(List<Event> events, AppStrings s) {
     final nowYear = DateTime.now().year;
     final map = <String, List<Event>>{};
     for (final e in events) {
-      final m = months[e.occurredAt.month - 1];
+      final m = s.isThai
+          ? s.monthName(e.occurredAt.month)
+          : s.monthName(e.occurredAt.month).toUpperCase();
       final key = e.occurredAt.year == nowYear ? m : '$m ${e.occurredAt.year}';
       map.putIfAbsent(key, () => <Event>[]).add(e);
     }
@@ -360,7 +534,11 @@ class _DailyHeatmapSection extends ConsumerStatefulWidget {
 }
 
 class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
+  static const int _initialPage = 1200;
+
   _DailyHeatmapFilter _filter = _DailyHeatmapFilter.all;
+  late final DateTime _baseMonth;
+  late final PageController _pageController;
   late DateTime _focusedMonth;
   late DateTime _selectedDay;
 
@@ -368,18 +546,49 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
   void initState() {
     super.initState();
     final now = DateTime.now();
-    _focusedMonth = DateTime(now.year, now.month, 1);
+    _baseMonth = DateTime(now.year, now.month, 1);
+    _focusedMonth = _baseMonth;
     _selectedDay = DateTime(now.year, now.month, now.day);
+    _pageController = PageController(initialPage: _initialPage);
   }
 
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  DateTime _monthForPage(int page) =>
+      DateTime(_baseMonth.year, _baseMonth.month + (page - _initialPage), 1);
+
   void _shiftMonth(int delta) {
-    setState(() {
-      _focusedMonth = DateTime(
-        _focusedMonth.year,
-        _focusedMonth.month + delta,
-        1,
+    if (_pageController.hasClients) {
+      final current = _pageController.page?.round() ?? _initialPage;
+      _pageController.animateToPage(
+        current + delta,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOutCubic,
       );
-    });
+    } else {
+      setState(() {
+        _focusedMonth = DateTime(
+          _focusedMonth.year,
+          _focusedMonth.month + delta,
+          1,
+        );
+      });
+    }
+  }
+
+  bool _isSnackEvent(Event e) {
+    if (e.type == EventType.treat) return true;
+    if (e.type == EventType.meal) {
+      final sub = e.subtype?.trim().toLowerCase();
+      if (sub == 'snack' || sub == 'treat') return true;
+      final title = e.title.trim().toLowerCase();
+      if (title == 'snack' || title == 'ของว่าง' || title == 'ขนม') return true;
+    }
+    return false;
   }
 
   bool _matchesDailyFilter(Event e) {
@@ -388,14 +597,15 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
         e.type == EventType.meal ||
             e.type == EventType.water ||
             e.type == EventType.treat,
-      _DailyHeatmapFilter.meals => e.type == EventType.meal,
+      _DailyHeatmapFilter.meals =>
+        e.type == EventType.meal && !_isSnackEvent(e),
       _DailyHeatmapFilter.water => e.type == EventType.water,
-      _DailyHeatmapFilter.snacks => e.type == EventType.treat,
+      _DailyHeatmapFilter.snacks => _isSnackEvent(e),
     };
   }
 
-  Color _accentForFilter() {
-    return switch (_filter) {
+  Color _accentForFilter([_DailyHeatmapFilter? filter]) {
+    return switch (filter ?? _filter) {
       _DailyHeatmapFilter.all => AppColors.secondary,
       _DailyHeatmapFilter.meals => AppColors.peach,
       _DailyHeatmapFilter.water => AppColors.petPalette[2],
@@ -425,16 +635,6 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
       countsByDay[key] = (countsByDay[key] ?? 0) + 1;
     }
 
-    final daysInMonth = DateTime(
-      _focusedMonth.year,
-      _focusedMonth.month + 1,
-      0,
-    ).day;
-    final leadingBlanks = startOnSunday
-        ? (_focusedMonth.weekday % 7)
-        : (_focusedMonth.weekday - 1);
-    final totalCells = ((leadingBlanks + daysInMonth + 6) ~/ 7) * 7;
-
     final selectedDayEvents = matching
         .where(
           (e) =>
@@ -447,23 +647,29 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final (f, label) in [
-              (_DailyHeatmapFilter.all, s.heatmapAll),
-              (_DailyHeatmapFilter.meals, s.heatmapMeals),
-              (_DailyHeatmapFilter.water, s.heatmapWater),
-              (_DailyHeatmapFilter.snacks, s.heatmapSnacks),
-            ])
-              ChoiceChip(
-                label: Text(label),
-                selected: _filter == f,
-                selectedColor: accent,
-                onSelected: (_) => setState(() => _filter = f),
-              ),
-          ],
+        SizedBox(
+          height: 32,
+          child: Row(
+            children: [
+              for (final (index, item) in [
+                (_DailyHeatmapFilter.all, s.heatmapAll),
+                (_DailyHeatmapFilter.meals, s.heatmapMeals),
+                (_DailyHeatmapFilter.water, s.heatmapWater),
+                (_DailyHeatmapFilter.snacks, s.heatmapSnacks),
+              ].indexed) ...[
+                if (index > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _CategoryChip(
+                    label: item.$2,
+                    selected: _filter == item.$1,
+                    selectedColor: _accentForFilter(item.$1),
+                    horizontalPadding: 8,
+                    onTap: () => setState(() => _filter = item.$1),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         GlassSurface(
@@ -481,7 +687,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                   Expanded(
                     child: Center(
                       child: Text(
-                        _monthYearLabel(_focusedMonth),
+                        s.monthYearLabel(_focusedMonth),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: AppTheme.headingStyle(
@@ -515,76 +721,110 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                 ],
               ),
               const SizedBox(height: 8),
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: totalCells,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 7,
-                  mainAxisSpacing: 5,
-                  crossAxisSpacing: 5,
-                  childAspectRatio: 0.95,
-                ),
-                itemBuilder: (context, index) {
-                  final dayNumber = index - leadingBlanks + 1;
-                  if (dayNumber < 1 || dayNumber > daysInMonth) {
-                    return const SizedBox.shrink();
-                  }
-                  final date = DateTime(
-                    _focusedMonth.year,
-                    _focusedMonth.month,
-                    dayNumber,
-                  );
-                  final count = countsByDay[date] ?? 0;
-                  final isSelected = date == _selectedDay;
-                  final fillAlpha = switch (count) {
-                    0 => isDark ? 0.06 : 0.22,
-                    1 => 0.30,
-                    2 => 0.52,
-                    3 => 0.74,
-                    _ => 0.94,
-                  };
-                  final cellColor = count == 0
-                      ? (isDark ? Colors.white : Colors.white).withValues(
-                          alpha: fillAlpha,
-                        )
-                      : accent.withValues(alpha: fillAlpha);
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final cellWidth = (constraints.maxWidth - 30) / 7;
+                  final cellHeight = cellWidth / 0.95;
+                  final calendarHeight = cellHeight * 6 + 25;
+                  return SizedBox(
+                    height: calendarHeight,
+                    child: PageView.builder(
+                      controller: _pageController,
+                      onPageChanged: (page) {
+                        setState(() => _focusedMonth = _monthForPage(page));
+                      },
+                      itemBuilder: (context, page) {
+                        final month = _monthForPage(page);
+                        final daysInMonth = DateTime(
+                          month.year,
+                          month.month + 1,
+                          0,
+                        ).day;
+                        final leadingBlanks = startOnSunday
+                            ? (month.weekday % 7)
+                            : (month.weekday - 1);
+                        final totalCells =
+                            ((leadingBlanks + daysInMonth + 6) ~/ 7) * 7;
 
-                  return GestureDetector(
-                    onTap: () => setState(() => _selectedDay = date),
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: cellColor,
-                        borderRadius: BorderRadius.circular(10),
-                        border: isSelected
-                            ? Border.all(color: onSurface, width: 1.6)
-                            : null,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(
-                            '$dayNumber',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              fontWeight: count > 0 || isSelected
-                                  ? FontWeight.w800
-                                  : FontWeight.w600,
-                              color: count >= 3 ? AppColors.ink : onSurface,
-                            ),
-                          ),
-                          if (count > 0)
-                            Text(
-                              '$count',
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                color: count >= 3
-                                    ? AppColors.ink.withValues(alpha: 0.85)
-                                    : subtextColor,
+                        return GridView.builder(
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: totalCells,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 7,
+                                mainAxisSpacing: 5,
+                                crossAxisSpacing: 5,
+                                childAspectRatio: 0.95,
                               ),
-                            ),
-                        ],
-                      ),
+                          itemBuilder: (context, index) {
+                            final dayNumber = index - leadingBlanks + 1;
+                            if (dayNumber < 1 || dayNumber > daysInMonth) {
+                              return const SizedBox.shrink();
+                            }
+                            final date = DateTime(
+                              month.year,
+                              month.month,
+                              dayNumber,
+                            );
+                            final count = countsByDay[date] ?? 0;
+                            final isSelected = date == _selectedDay;
+                            final fillAlpha = switch (count) {
+                              0 => isDark ? 0.06 : 0.22,
+                              1 => 0.30,
+                              2 => 0.52,
+                              3 => 0.74,
+                              _ => 0.94,
+                            };
+                            final cellColor = count == 0
+                                ? Colors.white.withValues(alpha: fillAlpha)
+                                : accent.withValues(alpha: fillAlpha);
+
+                            return GestureDetector(
+                              onTap: () => setState(() => _selectedDay = date),
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  color: cellColor,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: isSelected
+                                      ? Border.all(color: onSurface, width: 1.6)
+                                      : null,
+                                ),
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Text(
+                                      '$dayNumber',
+                                      style: theme.textTheme.labelMedium
+                                          ?.copyWith(
+                                            fontWeight: count > 0 || isSelected
+                                                ? FontWeight.w800
+                                                : FontWeight.w600,
+                                            color: count >= 3
+                                                ? AppColors.ink
+                                                : onSurface,
+                                          ),
+                                    ),
+                                    if (count > 0)
+                                      Text(
+                                        '$count',
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w800,
+                                              color: count >= 3
+                                                  ? AppColors.ink.withValues(
+                                                      alpha: 0.85,
+                                                    )
+                                                  : subtextColor,
+                                            ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        );
+                      },
                     ),
                   );
                 },
@@ -627,7 +867,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Text(
-              _shortDate(_selectedDay),
+              s.shortDate(_selectedDay),
               style: AppTheme.headingStyle(fontSize: 18, color: onSurface),
             ),
             Text(
@@ -722,40 +962,50 @@ class _CategoryChip extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.selectedColor,
+    this.horizontalPadding = 14,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
+  final Color? selectedColor;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final activeColor = selectedColor ?? AppColors.peach;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
           color: selected
-              ? AppColors.peach
+              ? activeColor
               : (isDark
                     ? Colors.white.withValues(alpha: 0.10)
                     : Colors.white.withValues(alpha: 0.55)),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected
-                ? AppColors.peach
+                ? activeColor
                 : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
           ),
         ),
         alignment: Alignment.center,
-        child: Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: selected ? AppColors.ink : theme.colorScheme.onSurface,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: theme.textTheme.labelMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: selected ? AppColors.ink : theme.colorScheme.onSurface,
+            ),
           ),
         ),
       ),
@@ -766,23 +1016,25 @@ class _CategoryChip extends StatelessWidget {
 class _MilestoneHeroCard extends ConsumerWidget {
   const _MilestoneHeroCard({
     required this.event,
-    required this.pet,
+    required this.pets,
     required this.onTap,
   });
 
   final Event event;
-  final Pet? pet;
+  final List<Pet> pets;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(stringsProvider);
     final weightUnit = ref.watch(weightUnitProvider);
+    final primaryPet = pets.firstOrNull;
+    final petNames = pets.map((p) => p.name).join(', ');
     final fallback = FittedBox(
       fit: BoxFit.cover,
       child: PetAvatarArt(
-        species: pet?.species ?? 'dog',
-        photoRef: pet?.photoRef,
+        species: primaryPet?.species ?? 'dog',
+        photoRef: primaryPet?.photoRef,
         size: 240,
         borderRadius: 0,
       ),
@@ -864,11 +1116,26 @@ class _MilestoneHeroCard extends ConsumerWidget {
                           color: Theme.of(context).colorScheme.onSurface,
                         ),
                       ),
-                      Text(
-                        _shortDate(event.occurredAt),
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final note = localizedEventNote(event.note, s);
+                          final parts = <String>[
+                            s.shortDate(event.occurredAt),
+                            if (petNames.isNotEmpty) petNames,
+                            if (note != null && note.isNotEmpty) note,
+                          ];
+                          return Text(
+                            parts.join(' • '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -886,12 +1153,16 @@ class _TimelineEventRow extends ConsumerWidget {
   const _TimelineEventRow({
     required this.event,
     required this.pet,
+    this.pets,
+    this.overrideAmountMinor,
     required this.weightUnit,
     required this.onTap,
   });
 
   final Event event;
   final Pet? pet;
+  final List<Pet>? pets;
+  final int? overrideAmountMinor;
   final String weightUnit;
   final VoidCallback onTap;
 
@@ -899,9 +1170,22 @@ class _TimelineEventRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final s = ref.watch(stringsProvider);
-    final displayTitle = localizedEventTitle(event, s, weightUnit: weightUnit);
+    final effectivePets = (pets != null && pets!.isNotEmpty)
+        ? pets!
+        : <Pet>[?pet];
+    final petNames = effectivePets.map((p) => p.name).join(', ');
+    final baseTitle = localizedEventTitle(event, s, weightUnit: weightUnit);
     final localizedNote = localizedEventNote(event.note, s);
-    final trailingText = _trailingValue(event, weightUnit);
+    final hasNote = localizedNote != null && localizedNote.isNotEmpty;
+    final noteInTitle = event.type == EventType.milestone && hasNote;
+    final displayTitle = noteInTitle
+        ? '$baseTitle · $localizedNote'
+        : baseTitle;
+    final trailingText = _trailingValue(
+      event,
+      weightUnit,
+      overrideAmountMinor: overrideAmountMinor,
+    );
     final subtype = event.subtype?.trim();
     final hasPresetSubtype =
         subtype != null &&
@@ -911,12 +1195,12 @@ class _TimelineEventRow extends ConsumerWidget {
         ? presetLabelForSubtype(subtype, isThai: s.isThai)
         : null;
     final subtitleParts = <String>[
-      _shortDate(event.occurredAt),
+      s.shortDate(event.occurredAt),
       if (subtypeLabel != null &&
-          subtypeLabel.toLowerCase() != displayTitle.toLowerCase())
+          subtypeLabel.toLowerCase() != baseTitle.toLowerCase())
         subtypeLabel,
-      if (pet != null) pet!.name,
-      if (localizedNote != null && localizedNote.isNotEmpty) localizedNote,
+      if (petNames.isNotEmpty) petNames,
+      if (hasNote && !noteInTitle) localizedNote,
     ];
 
     final avatarFallback = PetAvatarArt(
@@ -986,9 +1270,10 @@ class _TimelineEventRow extends ConsumerWidget {
     );
   }
 
-  String? _trailingValue(Event e, String unit) {
-    if (e.amountMinor != null && e.amountMinor! > 0) {
-      return formatThb(e.amountMinor!);
+  String? _trailingValue(Event e, String unit, {int? overrideAmountMinor}) {
+    final amount = overrideAmountMinor ?? e.amountMinor;
+    if (amount != null && amount > 0) {
+      return formatThb(amount);
     }
     if (e.value != null && e.type == EventType.weight) {
       return formatWeightValue(e.value!, unit);
@@ -1000,12 +1285,12 @@ class _TimelineEventRow extends ConsumerWidget {
 class _EventDetailSheet extends ConsumerWidget {
   const _EventDetailSheet({
     required this.event,
-    required this.pet,
+    required this.pets,
     required this.weightUnit,
   });
 
   final Event event;
-  final Pet? pet;
+  final List<Pet> pets;
   final String weightUnit;
 
   @override
@@ -1016,6 +1301,8 @@ class _EventDetailSheet extends ConsumerWidget {
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final subtype = event.subtype?.trim();
+    final primaryPet = pets.firstOrNull;
+    final petNames = pets.map((p) => p.name).join(', ');
 
     return ClipRRect(
       borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
@@ -1058,12 +1345,43 @@ class _EventDetailSheet extends ConsumerWidget {
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    PetAvatarArt(
-                      species: pet?.species ?? 'dog',
-                      photoRef: pet?.photoRef,
-                      size: 52,
-                      borderRadius: 18,
-                    ),
+                    if (pets.length <= 1)
+                      PetAvatarArt(
+                        species: primaryPet?.species ?? 'dog',
+                        photoRef: primaryPet?.photoRef,
+                        size: 52,
+                        borderRadius: 18,
+                      )
+                    else
+                      SizedBox(
+                        width: 52 + (pets.take(4).length - 1) * 18.0,
+                        height: 52,
+                        child: Stack(
+                          children: [
+                            for (var i = 0; i < pets.take(4).length; i++)
+                              Positioned(
+                                left: i * 18.0,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(19),
+                                    border: Border.all(
+                                      color: isDark
+                                          ? const Color(0xFF221F1C)
+                                          : Colors.white,
+                                      width: 2,
+                                    ),
+                                  ),
+                                  child: PetAvatarArt(
+                                    species: pets[i].species,
+                                    photoRef: pets[i].photoRef,
+                                    size: 48,
+                                    borderRadius: 16,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
@@ -1081,7 +1399,7 @@ class _EventDetailSheet extends ConsumerWidget {
                             ),
                           ),
                           Text(
-                            '${s.eventTypeLabel(event.type)}${pet != null ? ' • ${pet!.name}' : ''}',
+                            '${s.eventTypeLabel(event.type)}${petNames.isNotEmpty ? ' • $petNames' : ''}',
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: subtextColor,
                               fontWeight: FontWeight.w700,
@@ -1101,7 +1419,7 @@ class _EventDetailSheet extends ConsumerWidget {
                       child: buildPetPhotoImage(
                         event.mediaRef!,
                         width: double.infinity,
-                        height: 140,
+                        height: 240,
                         fallback: Container(
                           height: 120,
                           color: onSurface.withValues(alpha: 0.08),
@@ -1126,7 +1444,7 @@ class _EventDetailSheet extends ConsumerWidget {
                     children: [
                       _DetailLine(
                         s.eventDetailDate,
-                        _shortDate(event.occurredAt),
+                        s.shortDate(event.occurredAt),
                       ),
                       if (event.value != null)
                         _DetailLine(
@@ -1154,34 +1472,68 @@ class _EventDetailSheet extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                         onPressed: () =>
                             Navigator.of(context)
                                 .pop(_EventDetailAction.delete),
                         icon: const Icon(
                           Icons.delete_outline,
+                          size: 16,
                           color: AppColors.overdue,
                         ),
-                        label: Text(
-                          s.delete,
-                          style: const TextStyle(color: AppColors.overdue),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            s.delete,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: const TextStyle(color: AppColors.overdue),
+                          ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                         onPressed: () =>
                             Navigator.of(context).pop(_EventDetailAction.edit),
-                        icon: Icon(Icons.edit_outlined, color: onSurface),
-                        label: Text(s.edit, style: TextStyle(color: onSurface)),
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 16,
+                          color: onSurface,
+                        ),
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            s.edit,
+                            maxLines: 1,
+                            softWrap: false,
+                            style: TextStyle(color: onSurface),
+                          ),
+                        ),
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 8),
                     Expanded(
                       child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
                         onPressed: () =>
                             Navigator.of(context).pop(_EventDetailAction.close),
-                        child: Text(s.close),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            s.close,
+                            maxLines: 1,
+                            softWrap: false,
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -1189,6 +1541,138 @@ class _EventDetailSheet extends ConsumerWidget {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TimelineMonthPickerDialog extends StatefulWidget {
+  const _TimelineMonthPickerDialog({
+    required this.s,
+    required this.selectedMonth,
+  });
+
+  final AppStrings s;
+  final DateTime? selectedMonth;
+
+  @override
+  State<_TimelineMonthPickerDialog> createState() =>
+      _TimelineMonthPickerDialogState();
+}
+
+class _TimelineMonthPickerDialogState
+    extends State<_TimelineMonthPickerDialog> {
+  static const int _initialPage = 1000;
+  late final int _baseYear;
+  late final PageController _pageController;
+  late int _displayYear;
+
+  @override
+  void initState() {
+    super.initState();
+    _baseYear = widget.selectedMonth?.year ?? DateTime.now().year;
+    _displayYear = _baseYear;
+    _pageController = PageController(initialPage: _initialPage);
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _shiftYear(int delta) {
+    final current = _pageController.page?.round() ?? _initialPage;
+    _pageController.animateToPage(
+      current + delta,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final onSurface = theme.colorScheme.onSurface;
+    final now = DateTime.now();
+
+    return AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      titlePadding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+      contentPadding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+      title: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconButton(
+            onPressed: () => _shiftYear(-1),
+            icon: Icon(Icons.chevron_left, color: onSurface),
+          ),
+          Text(
+            '$_displayYear',
+            style: AppTheme.headingStyle(fontSize: 20, color: onSurface),
+          ),
+          IconButton(
+            onPressed: () => _shiftYear(1),
+            icon: Icon(Icons.chevron_right, color: onSurface),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 280,
+        height: 156,
+        child: PageView.builder(
+          controller: _pageController,
+          onPageChanged: (page) {
+            setState(() => _displayYear = _baseYear + (page - _initialPage));
+          },
+          itemBuilder: (context, page) {
+            final year = _baseYear + (page - _initialPage);
+            return GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: 12,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                childAspectRatio: 1.45,
+              ),
+              itemBuilder: (context, index) {
+                final month = index + 1;
+                final isSelected =
+                    widget.selectedMonth != null &&
+                    widget.selectedMonth!.year == year &&
+                    widget.selectedMonth!.month == month;
+                final isCurrent = now.year == year && now.month == month;
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () =>
+                      Navigator.of(context).pop(DateTime(year, month, 1)),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: isSelected ? AppColors.peach : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
+                      border: isCurrent && !isSelected
+                          ? Border.all(color: AppColors.peach, width: 1.4)
+                          : null,
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      widget.s.shortMonthName(month),
+                      maxLines: 1,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        fontWeight: isSelected || isCurrent
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                        color: isSelected ? AppColors.ink : onSurface,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
         ),
       ),
     );
@@ -1229,40 +1713,4 @@ class _DetailLine extends StatelessWidget {
       ),
     );
   }
-}
-
-String _monthYearLabel(DateTime month) {
-  const months = [
-    'January',
-    'February',
-    'March',
-    'April',
-    'May',
-    'June',
-    'July',
-    'August',
-    'September',
-    'October',
-    'November',
-    'December',
-  ];
-  return '${months[month.month - 1]} ${month.year}';
-}
-
-String _shortDate(DateTime date) {
-  const months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-  return '${date.day} ${months[date.month - 1]}';
 }

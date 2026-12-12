@@ -28,21 +28,34 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        onCreate: (m) => m.createAll(),
-        onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await m.addColumn(events, events.groupId);
-          }
-          if (from < 3) {
-            await m.addColumn(reminders, reminders.leadMinutes);
-            await m.addColumn(reminders, reminders.note);
-          }
-        },
-      );
+    onCreate: (m) => m.createAll(),
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(events, events.groupId);
+      }
+      if (from < 3) {
+        await m.addColumn(reminders, reminders.leadMinutes);
+        await m.addColumn(reminders, reminders.note);
+      }
+      if (from < 6) {
+        final cols = await customSelect('PRAGMA table_info(pets)').get();
+        final colNames = {for (final row in cols) row.read<String>('name')};
+        if (!colNames.contains('gender')) {
+          await m.addColumn(pets, pets.gender);
+        }
+        if (!colNames.contains('passed_away_at')) {
+          await m.addColumn(pets, pets.passedAwayAt);
+        }
+        if (!colNames.contains('memorial_note')) {
+          await m.addColumn(pets, pets.memorialNote);
+        }
+      }
+    },
+  );
 
   static const _uuid = Uuid();
 
@@ -149,6 +162,7 @@ class AppDatabase extends _$AppDatabase {
   Future<String> addPet({
     required String householdId,
     required String name,
+    String? gender,
     required String species,
     String? breed,
     DateTime? birthDate,
@@ -164,6 +178,7 @@ class AppDatabase extends _$AppDatabase {
         id: id,
         householdId: householdId,
         name: name,
+        gender: Value(gender),
         species: species,
         breed: Value(breed),
         birthDate: Value(birthDate),
@@ -334,6 +349,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> updatePet({
     required String id,
     required String name,
+    String? gender,
     required String species,
     String? breed,
     DateTime? birthDate,
@@ -341,12 +357,15 @@ class AppDatabase extends _$AppDatabase {
     String? sizeClass,
     String? microchip,
     String? notes,
+    String? memorialNote,
+    bool updateMemorialNote = false,
     String? photoRef,
     bool updatePhoto = false,
   }) async {
     await (update(pets)..where((p) => p.id.equals(id))).write(
       PetsCompanion(
         name: Value(name),
+        gender: Value(gender),
         species: Value(species),
         breed: Value(breed),
         birthDate: Value(birthDate),
@@ -354,10 +373,67 @@ class AppDatabase extends _$AppDatabase {
         sizeClass: Value(sizeClass),
         microchip: Value(microchip),
         notes: Value(notes),
+        memorialNote: updateMemorialNote
+            ? Value(memorialNote)
+            : const Value.absent(),
         photoRef: updatePhoto ? Value(photoRef) : const Value.absent(),
         updatedAt: Value(DateTime.now()),
       ),
     );
+    _notifyLocalChange();
+  }
+
+  /// Marks a pet as passed away and pauses its active reminders atomically.
+  Future<void> markPetPassedAway({
+    required String petId,
+    required DateTime passedAwayAt,
+    String? memorialNote,
+  }) async {
+    await transaction(() async {
+      final now = DateTime.now();
+      await (update(pets)..where((p) => p.id.equals(petId))).write(
+        PetsCompanion(
+          passedAwayAt: Value(passedAwayAt),
+          memorialNote: Value(memorialNote),
+          updatedAt: Value(now),
+        ),
+      );
+      await (update(
+        reminders,
+      )..where((r) => r.petId.equals(petId) & r.deletedAt.isNull())).write(
+        RemindersCompanion(
+          status: const Value(ReminderStatus.paused),
+          updatedAt: Value(now),
+        ),
+      );
+    });
+    _notifyLocalChange();
+  }
+
+  /// Restores a pet from memorial status and reactivates its paused reminders.
+  Future<void> restorePetFromMemorial(String petId) async {
+    await transaction(() async {
+      final now = DateTime.now();
+      await (update(pets)..where((p) => p.id.equals(petId))).write(
+        PetsCompanion(
+          passedAwayAt: const Value(null),
+          memorialNote: const Value(null),
+          updatedAt: Value(now),
+        ),
+      );
+      await (update(reminders)..where(
+            (r) =>
+                r.petId.equals(petId) &
+                r.deletedAt.isNull() &
+                r.status.equalsValue(ReminderStatus.paused),
+          ))
+          .write(
+            RemindersCompanion(
+              status: const Value(ReminderStatus.active),
+              updatedAt: Value(now),
+            ),
+          );
+    });
     _notifyLocalChange();
   }
 
@@ -386,6 +462,7 @@ class AppDatabase extends _$AppDatabase {
     required String petId,
     required String title,
     required DateTime occurredAt,
+    EventType? type,
     String? subtype,
     String? note,
     double? value,
@@ -399,6 +476,7 @@ class AppDatabase extends _$AppDatabase {
     await (update(events)..where((e) => e.id.equals(id))).write(
       EventsCompanion(
         petId: Value(petId),
+        type: type != null ? Value(type) : const Value.absent(),
         title: Value(title),
         occurredAt: Value(occurredAt),
         subtype: Value(subtype),
@@ -532,6 +610,51 @@ class AppDatabase extends _$AppDatabase {
     });
     _notifyLocalChange();
     return eventId;
+  }
+
+  /// Reverts a completed reminder event: soft-deletes [completedEvent] and
+  /// restores its linked reminder back to active / previous occurrence.
+  Future<void> uncompleteReminderEvent(Event completedEvent) async {
+    await transaction(() async {
+      final now = DateTime.now();
+      await (update(events)..where((e) => e.id.equals(completedEvent.id)))
+          .write(EventsCompanion(deletedAt: Value(now), updatedAt: Value(now)));
+
+      final remId = completedEvent.reminderId;
+      if (remId == null) return;
+      final reminder =
+          await (select(reminders)
+                ..where((r) => r.id.equals(remId) & r.deletedAt.isNull())
+                ..limit(1))
+              .getSingleOrNull();
+      if (reminder == null) return;
+
+      final every = reminder.repeatEvery;
+      final unit = reminder.repeatUnit;
+      if (every != null && every > 0 && unit != null) {
+        final prevDue = advanceReminderDate(
+          reminder.nextDue,
+          -every,
+          unit,
+          anchorDay: reminder.anchor.day,
+        );
+        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+          RemindersCompanion(
+            nextDue: Value(prevDue),
+            status: const Value(ReminderStatus.active),
+            updatedAt: Value(now),
+          ),
+        );
+      } else {
+        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+          RemindersCompanion(
+            status: const Value(ReminderStatus.active),
+            updatedAt: Value(now),
+          ),
+        );
+      }
+    });
+    _notifyLocalChange();
   }
 
   /// Soft delete so deletions can sync later.
@@ -674,6 +797,43 @@ class AppDatabase extends _$AppDatabase {
     return eventId;
   }
 
+  /// Advances a repeating reminder past [occurrenceDate] (or its current
+  /// [Reminder.nextDue]) without logging a skipped event. Used when deleting
+  /// or detaching a single occurrence from a recurring series.
+  Future<void> skipOccurrenceWithoutEvent(
+    Reminder reminder, {
+    DateTime? occurrenceDate,
+  }) async {
+    final every = reminder.repeatEvery;
+    final unit = reminder.repeatUnit;
+    final now = DateTime.now();
+    if (every != null && every > 0 && unit != null) {
+      final base = occurrenceDate != null
+          ? DateTime(
+              occurrenceDate.year,
+              occurrenceDate.month,
+              occurrenceDate.day,
+              reminder.nextDue.hour,
+              reminder.nextDue.minute,
+            )
+          : reminder.nextDue;
+      final nextDue = advanceReminderDate(
+        base,
+        every,
+        unit,
+        anchorDay: reminder.anchor.day,
+      );
+      await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        RemindersCompanion(nextDue: Value(nextDue), updatedAt: Value(now)),
+      );
+    } else {
+      await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        RemindersCompanion(deletedAt: Value(now), updatedAt: Value(now)),
+      );
+    }
+    _notifyLocalChange();
+  }
+
   /// Soft-deletes a reminder.
   Future<void> softDeleteReminder(String reminderId) async {
     final now = DateTime.now();
@@ -751,6 +911,7 @@ class AppDatabase extends _$AppDatabase {
             'id': p.id,
             'householdId': p.householdId,
             'name': p.name,
+            'gender': p.gender,
             'species': p.species,
             'breed': p.breed,
             'birthDate': p.birthDate?.toUtc().toIso8601String(),
@@ -759,6 +920,8 @@ class AppDatabase extends _$AppDatabase {
             'foodPortion': p.foodPortion,
             'microchip': p.microchip,
             'notes': p.notes,
+            'passedAwayAt': p.passedAwayAt?.toUtc().toIso8601String(),
+            'memorialNote': p.memorialNote,
             'photoRef': p.photoRef,
             'createdAt': p.createdAt.toUtc().toIso8601String(),
             'updatedAt': p.updatedAt.toUtc().toIso8601String(),

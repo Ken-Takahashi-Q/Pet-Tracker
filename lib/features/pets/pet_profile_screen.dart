@@ -103,11 +103,47 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
                           ),
                         ),
                       ),
-                      Text(
-                        pet.name,
-                        style: AppTheme.headingStyle(
-                          fontSize: 22,
-                          color: onSurface,
+                      Expanded(
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                pet.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: AppTheme.headingStyle(
+                                  fontSize: 22,
+                                  color: onSurface,
+                                ),
+                              ),
+                            ),
+                            if (pet.gender == 'male' ||
+                                pet.gender == 'female') ...[
+                              const SizedBox(width: 5),
+                              Icon(
+                                pet.gender == 'male'
+                                    ? Icons.male_rounded
+                                    : Icons.female_rounded,
+                                size: 20,
+                                color: pet.gender == 'male'
+                                    ? AppColors.sexMale
+                                    : AppColors.sexFemale,
+                              ),
+                            ],
+                            if (pet.birthDate != null) ...[
+                              const SizedBox(width: 6),
+                              Text(
+                                _ageLabel(pet.birthDate!, s),
+                                maxLines: 1,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: subtextColor,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                       PressableScale(
@@ -213,19 +249,25 @@ class _PetProfileScreenState extends ConsumerState<PetProfileScreen> {
     if (pet.breed != null && pet.breed!.isNotEmpty) {
       parts.add(breedDisplayName(pet.breed!, isThai: s.isThai));
     }
-    if (pet.birthDate != null) {
-      parts.add(_ageLabel(pet.birthDate!, s));
-    }
     return parts.join(' • ');
   }
 
   String _ageLabel(DateTime birthDate, AppStrings s) {
-    final days = DateTime.now().difference(birthDate).inDays;
-    if (days < 30) return s.ageDaysOld(days.clamp(0, 30));
-    final months = days ~/ 30;
-    if (months < 12) return s.ageMonthsOld(months);
-    final years = months ~/ 12;
-    return s.ageYearsOld(years);
+    final now = DateTime.now();
+    var years = now.year - birthDate.year;
+    var months = now.month - birthDate.month;
+    if (now.day < birthDate.day) {
+      months -= 1;
+    }
+    if (months < 0) {
+      years -= 1;
+      months += 12;
+    }
+    if (years <= 0 && months <= 0) {
+      final days = now.difference(birthDate).inDays.clamp(0, 30);
+      return s.ageDaysOld(days);
+    }
+    return s.ageYearsMonthsOld(years < 0 ? 0 : years, months < 0 ? 0 : months);
   }
 }
 
@@ -321,6 +363,7 @@ class _OverviewTab extends ConsumerWidget {
                 style: AppTheme.headingStyle(fontSize: 18, color: onSurface),
               ),
               const SizedBox(height: 10),
+              _FactRow(s.genderLabel, s.genderDisplay(pet.gender)),
               _FactRow(
                 s.breedLabel,
                 pet.breed != null && pet.breed!.isNotEmpty
