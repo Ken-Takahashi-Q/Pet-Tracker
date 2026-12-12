@@ -40,14 +40,13 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
     final every = reminder.repeatEvery;
     final unit = reminder.repeatUnit;
     final isRepeating = every != null && every > 0 && unit != null;
+    final lead = reminderLead(reminder);
 
     var due = reminder.nextDue;
     var index = 0;
 
     while (index < maxCount) {
-      final fireAt = reminder.leadDays > 0
-          ? due.subtract(Duration(days: reminder.leadDays))
-          : due;
+      final fireAt = due.subtract(lead);
 
       if (fireAt.isAfter(now)) {
         if (fireAt.isAfter(horizon)) break;
@@ -56,9 +55,7 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
             id: notificationIdFor(reminder.id, index),
             reminderId: reminder.id,
             title: '$petName · ${reminder.title}',
-            body: reminder.leadDays > 0
-                ? 'Due in ${reminder.leadDays} ${reminder.leadDays == 1 ? 'day' : 'days'}'
-                : 'Due today',
+            body: dueBody(lead),
             scheduledAt: fireAt,
           ),
         );
@@ -69,7 +66,7 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
       final nextDue = advanceReminderDate(due, every, unit);
       if (!nextDue.isAfter(due)) break;
       due = nextDue;
-      if (due.subtract(Duration(days: reminder.leadDays)).isAfter(horizon) &&
+      if (due.subtract(lead).isAfter(horizon) &&
           due.isAfter(horizon)) {
         break;
       }
@@ -79,6 +76,27 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
   items.sort((a, b) => a.scheduledAt.compareTo(b.scheduledAt));
   if (items.length <= maxCount) return items;
   return items.sublist(0, maxCount);
+}
+
+/// How long before [Reminder.nextDue] to notify: [Reminder.leadMinutes] when
+/// set, otherwise [Reminder.leadDays].
+Duration reminderLead(Reminder reminder) {
+  final minutes = reminder.leadMinutes;
+  if (minutes != null && minutes > 0) return Duration(minutes: minutes);
+  return Duration(days: reminder.leadDays);
+}
+
+/// Notification body for a notification fired [lead] before the due time.
+String dueBody(Duration lead) {
+  final minutes = lead.inMinutes;
+  if (minutes <= 0) return 'Due today';
+  if (minutes < 60) return 'Due in $minutes minutes';
+  if (minutes < 1440) {
+    final hours = minutes ~/ 60;
+    return 'Due in $hours ${hours == 1 ? 'hour' : 'hours'}';
+  }
+  final days = minutes ~/ 1440;
+  return 'Due in $days ${days == 1 ? 'day' : 'days'}';
 }
 
 /// Advances [base] by [every] [unit]s (`day`, `week`, `month`, `year`).

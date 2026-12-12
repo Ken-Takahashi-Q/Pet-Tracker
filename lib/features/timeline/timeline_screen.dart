@@ -87,7 +87,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       return;
     }
 
-    await ref.read(appDatabaseProvider).softDeleteEvent(event.id);
+    await ref.read(appDatabaseProvider).softDeleteEventGroup(event);
     HapticFeedback.mediumImpact();
   }
 

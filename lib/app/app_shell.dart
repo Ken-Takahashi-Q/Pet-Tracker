@@ -14,13 +14,12 @@ import '../core/widgets/glass_surface.dart';
 import '../core/widgets/liquid_glass_nav_bar.dart';
 import '../core/widgets/pet_filter_bar.dart';
 import '../data/local/app_database.dart';
+import '../data/local/tables.dart';
 import '../data/local/database_providers.dart';
 import '../data/remote/household_invite_service.dart';
 import '../domain/household_sharing.dart';
 import '../features/costs/costs_screen.dart';
 import '../features/events/add_event_form_sheet.dart';
-import '../features/events/add_event_sheet.dart';
-import '../features/events/more_types_screen.dart';
 import '../features/pets/pets_screen.dart';
 import '../features/timeline/timeline_screen.dart';
 import '../features/today/today_screen.dart';
@@ -94,30 +93,15 @@ class _AppShellState extends ConsumerState<AppShell>
 
   Future<void> _openAddEvent() async {
     setState(() => _addSheetOpen = true);
-    AddEventSelection? selection;
     try {
-      selection = await showAddEventSheet(context);
+      // One sheet: pick the type, subtype, pets and date inside the form.
+      await showAddEventFormSheet(
+        context,
+        type: EventType.vetVisit,
+        initialPetId: _selectedPetByTab[_tabIndex],
+      );
     } finally {
       if (mounted) setState(() => _addSheetOpen = false);
-    }
-    if (!mounted || selection == null) return;
-
-    if (selection.openMore) {
-      final pick = await context.push<MoreEventPick>(AppRoutes.moreEventTypes);
-      if (!mounted || pick == null) return;
-      await showAddEventFormSheet(
-        context,
-        type: pick.type,
-        initialPetId: _selectedPetByTab[_tabIndex],
-        presetTitle: pick.label,
-        presetSubtype: pick.subtype,
-      );
-    } else if (selection.type != null) {
-      await showAddEventFormSheet(
-        context,
-        type: selection.type!,
-        initialPetId: _selectedPetByTab[_tabIndex],
-      );
     }
   }
 
@@ -176,18 +160,6 @@ class _AppShellState extends ConsumerState<AppShell>
                       ),
                     ],
                   ),
-                  if (homes.length > 1) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      s.switchHomeHint,
-                      style: Theme.of(sheetContext).textTheme.bodySmall
-                          ?.copyWith(
-                            color: Theme.of(sheetContext)
-                                .colorScheme
-                                .onSurfaceVariant,
-                          ),
-                    ),
-                  ],
                   const SizedBox(height: 8),
                   if (homes.isEmpty)
                     ListTile(

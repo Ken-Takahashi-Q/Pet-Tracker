@@ -222,8 +222,8 @@ class AppStrings {
     EventType.treat => isThai ? 'ขนม' : 'Treat',
     EventType.potty => isThai ? 'ขับถ่าย' : 'Potty',
     EventType.vaccine => isThai ? 'วัคซีน' : 'Vaccine',
-    EventType.vetVisit => isThai ? 'พบสัตวแพทย์' : 'Vet visit',
-    EventType.medication => isThai ? 'ยา/ป้องกัน' : 'Medication',
+    EventType.vetVisit => isThai ? 'สัตวแพทย์' : 'Vet visit',
+    EventType.medication => isThai ? 'ยา' : 'Medication',
     EventType.weight => isThai ? 'น้ำหนัก' : 'Weight',
     EventType.symptom => isThai ? 'อาการ' : 'Symptom',
     EventType.grooming => isThai ? 'อาบน้ำตัดขน' : 'Grooming',
@@ -443,7 +443,7 @@ class AppStrings {
   String get heatmapLess => isThai ? 'น้อย' : 'Less';
   String get heatmapMore => isThai ? 'มาก' : 'More';
   String get noImportantEvents =>
-      isThai ? 'ยังไม่มีเหตุการณ์สำคัญในหมู่นี้' : 'No important events yet';
+      isThai ? 'ยังไม่มีเหตุการณ์สำคัญ' : 'No important events yet';
   String get noDailyLogsYet => isThai
       ? 'ยังไม่มีบันทึกอาหาร น้ำ หรือขนมในเดือนนี้'
       : 'No meal, water, or snack logs yet';
@@ -524,6 +524,27 @@ class AppStrings {
   String get eventDoseNoteLabel =>
       isThai ? 'ขนาดยาและบันทึก (ไม่บังคับ)' : 'Dose & notes (optional)';
   String get eventNoteHint => isThai ? 'เพิ่มรายละเอียด...' : 'Add details...';
+  String get eventTimeLabel => isThai ? 'เวลา' : 'Time';
+  String get remindMeLabel => isThai ? 'เตือนฉัน' : 'Remind me';
+  String get notifyBeforeLabel =>
+      isThai ? 'แจ้งเตือนล่วงหน้า' : 'Notify before';
+  String get setReminderButton => isThai ? 'ตั้งการเตือน' : 'Set reminder';
+  String get remindAgainInLabel =>
+      isThai ? 'เตือนอีกครั้งใน' : 'Remind again in';
+  String monthsLabel(int months) => isThai ? '$months เดือน' : '$months mo';
+  String leadTimeLabel(int minutes) {
+    if (minutes < 60) return isThai ? '$minutes นาที' : '$minutes min';
+    if (minutes < 1440) {
+      final h = minutes ~/ 60;
+      return isThai ? '$h ชม.' : '$h hr';
+    }
+    final d = minutes ~/ 1440;
+    return isThai ? '$d วัน' : '$d ${d == 1 ? 'day' : 'days'}';
+  }
+
+  String sharedNoteHint(String names) => isThai
+      ? 'ใช้ร่วมกัน · การแก้ไขมีผลกับ $names'
+      : 'Shared · edits apply to $names';
   String get amountThbLabel => isThai ? 'จำนวนเงิน (บาท)' : 'Amount (THB)';
   String get costOptionalThbLabel =>
       isThai ? 'ค่าใช้จ่าย (ไม่บังคับ, บาท)' : 'Cost (optional, THB)';
@@ -648,9 +669,8 @@ class AppStrings {
   String get statusPending => isThai ? 'รอการตอบรับ' : 'Pending';
   String get statusAccepted => isThai ? 'ตอบรับแล้ว' : 'Accepted';
   String get statusDeclined => isThai ? 'ปฏิเสธแล้ว' : 'Declined';
-  String get manageHomeAndMembers => isThai
-      ? 'จัดการชื่อบ้าน คำเชิญ และสมาชิก'
-      : 'Manage home name, invites & members';
+  String get manageHomeAndMembers =>
+      isThai ? 'จัดการชื่อบ้านและสมาชิก' : 'Manage home name & members';
 
   String householdInviteErrorMessage(HouseholdInviteError error) =>
       switch (error) {
@@ -715,8 +735,6 @@ class AppStrings {
   String deleteHomeConfirmBody(String homeName) => isThai
       ? 'บ้าน $homeName และข้อมูลสัตว์เลี้ยงทั้งหมดในบ้านนี้จะถูกลบถาวร'
       : 'This removes $homeName and all pets and records inside it permanently.';
-  String get switchHomeHint =>
-      isThai ? 'แตะเพื่อสลับบ้าน' : 'Tap a home to switch';
   String get homesLimitNote =>
       isThai ? 'อยู่ได้สูงสุด 2 บ้าน' : 'Up to 2 homes per account';
 

@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pet_tracker/core/notifications/notification_planner.dart';
 import 'package:pet_tracker/data/local/app_database.dart';
@@ -110,5 +111,23 @@ void main() {
     expect(idA0, greaterThanOrEqualTo(0));
     expect(idA0, isNot(idA1));
     expect(idA0, isNot(idB0));
+  });
+
+  test('uses leadMinutes when set and falls back to leadDays', () {
+    final now = DateTime(2027, 3, 10, 9, 0);
+    final minutes = makeReminder(
+      id: 'rem-min',
+      nextDue: DateTime(2027, 3, 10, 12, 0),
+      leadDays: 3,
+    ).copyWith(leadMinutes: const Value(30));
+
+    final items = buildUpcomingNotifications(
+      reminders: [minutes],
+      petNames: {'pet-1': 'Mochi'},
+      now: now,
+    );
+
+    expect(items.single.scheduledAt, DateTime(2027, 3, 10, 11, 30));
+    expect(items.single.body, 'Due in 30 minutes');
   });
 }

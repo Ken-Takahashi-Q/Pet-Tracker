@@ -793,14 +793,6 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                           ),
                         ),
                         if (shareState.sentRequests.isNotEmpty) ...[
-                          const SizedBox(height: 16),
-                          Text(
-                            s.sentRequests,
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: subtextColor,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
                           const SizedBox(height: 8),
                           for (final req in shareState.sentRequests)
                             Padding(

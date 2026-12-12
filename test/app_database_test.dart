@@ -253,7 +253,7 @@ void main() {
     final raw = await db.exportAllDataAsJson();
     final decoded = jsonDecode(raw) as Map<String, dynamic>;
 
-    expect(decoded['schemaVersion'], 1);
+    expect(decoded['schemaVersion'], 3);
     expect((decoded['households'] as List).length, 1);
     expect((decoded['pets'] as List).single['name'], 'Mochi');
     expect((decoded['pets'] as List).single['photoRef'], '/tmp/mochi.jpg');

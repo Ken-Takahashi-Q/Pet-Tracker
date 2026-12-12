@@ -1460,6 +1460,17 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _groupIdMeta = const VerificationMeta(
+    'groupId',
+  );
+  @override
+  late final GeneratedColumn<String> groupId = GeneratedColumn<String>(
+    'group_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdByMeta = const VerificationMeta(
     'createdBy',
   );
@@ -1519,6 +1530,7 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
     currency,
     mediaRef,
     reminderId,
+    groupId,
     createdBy,
     createdAt,
     updatedAt,
@@ -1621,6 +1633,12 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
         reminderId.isAcceptableOrUnknown(data['reminder_id']!, _reminderIdMeta),
       );
     }
+    if (data.containsKey('group_id')) {
+      context.handle(
+        _groupIdMeta,
+        groupId.isAcceptableOrUnknown(data['group_id']!, _groupIdMeta),
+      );
+    }
     if (data.containsKey('created_by')) {
       context.handle(
         _createdByMeta,
@@ -1712,6 +1730,10 @@ class $EventsTable extends Events with TableInfo<$EventsTable, Event> {
         DriftSqlType.string,
         data['${effectivePrefix}reminder_id'],
       ),
+      groupId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}group_id'],
+      ),
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}created_by'],
@@ -1754,6 +1776,7 @@ class Event extends DataClass implements Insertable<Event> {
   final String? currency;
   final String? mediaRef;
   final String? reminderId;
+  final String? groupId;
   final String? createdBy;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -1772,6 +1795,7 @@ class Event extends DataClass implements Insertable<Event> {
     this.currency,
     this.mediaRef,
     this.reminderId,
+    this.groupId,
     this.createdBy,
     required this.createdAt,
     required this.updatedAt,
@@ -1808,6 +1832,9 @@ class Event extends DataClass implements Insertable<Event> {
     }
     if (!nullToAbsent || reminderId != null) {
       map['reminder_id'] = Variable<String>(reminderId);
+    }
+    if (!nullToAbsent || groupId != null) {
+      map['group_id'] = Variable<String>(groupId);
     }
     if (!nullToAbsent || createdBy != null) {
       map['created_by'] = Variable<String>(createdBy);
@@ -1847,6 +1874,9 @@ class Event extends DataClass implements Insertable<Event> {
       reminderId: reminderId == null && nullToAbsent
           ? const Value.absent()
           : Value(reminderId),
+      groupId: groupId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(groupId),
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
           : Value(createdBy),
@@ -1879,6 +1909,7 @@ class Event extends DataClass implements Insertable<Event> {
       currency: serializer.fromJson<String?>(json['currency']),
       mediaRef: serializer.fromJson<String?>(json['mediaRef']),
       reminderId: serializer.fromJson<String?>(json['reminderId']),
+      groupId: serializer.fromJson<String?>(json['groupId']),
       createdBy: serializer.fromJson<String?>(json['createdBy']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
@@ -1904,6 +1935,7 @@ class Event extends DataClass implements Insertable<Event> {
       'currency': serializer.toJson<String?>(currency),
       'mediaRef': serializer.toJson<String?>(mediaRef),
       'reminderId': serializer.toJson<String?>(reminderId),
+      'groupId': serializer.toJson<String?>(groupId),
       'createdBy': serializer.toJson<String?>(createdBy),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
@@ -1925,6 +1957,7 @@ class Event extends DataClass implements Insertable<Event> {
     Value<String?> currency = const Value.absent(),
     Value<String?> mediaRef = const Value.absent(),
     Value<String?> reminderId = const Value.absent(),
+    Value<String?> groupId = const Value.absent(),
     Value<String?> createdBy = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -1943,6 +1976,7 @@ class Event extends DataClass implements Insertable<Event> {
     currency: currency.present ? currency.value : this.currency,
     mediaRef: mediaRef.present ? mediaRef.value : this.mediaRef,
     reminderId: reminderId.present ? reminderId.value : this.reminderId,
+    groupId: groupId.present ? groupId.value : this.groupId,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -1971,6 +2005,7 @@ class Event extends DataClass implements Insertable<Event> {
       reminderId: data.reminderId.present
           ? data.reminderId.value
           : this.reminderId,
+      groupId: data.groupId.present ? data.groupId.value : this.groupId,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
@@ -1994,6 +2029,7 @@ class Event extends DataClass implements Insertable<Event> {
           ..write('currency: $currency, ')
           ..write('mediaRef: $mediaRef, ')
           ..write('reminderId: $reminderId, ')
+          ..write('groupId: $groupId, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -2017,6 +2053,7 @@ class Event extends DataClass implements Insertable<Event> {
     currency,
     mediaRef,
     reminderId,
+    groupId,
     createdBy,
     createdAt,
     updatedAt,
@@ -2039,6 +2076,7 @@ class Event extends DataClass implements Insertable<Event> {
           other.currency == this.currency &&
           other.mediaRef == this.mediaRef &&
           other.reminderId == this.reminderId &&
+          other.groupId == this.groupId &&
           other.createdBy == this.createdBy &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
@@ -2059,6 +2097,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
   final Value<String?> currency;
   final Value<String?> mediaRef;
   final Value<String?> reminderId;
+  final Value<String?> groupId;
   final Value<String?> createdBy;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
@@ -2078,6 +2117,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     this.currency = const Value.absent(),
     this.mediaRef = const Value.absent(),
     this.reminderId = const Value.absent(),
+    this.groupId = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -2098,6 +2138,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     this.currency = const Value.absent(),
     this.mediaRef = const Value.absent(),
     this.reminderId = const Value.absent(),
+    this.groupId = const Value.absent(),
     this.createdBy = const Value.absent(),
     required DateTime createdAt,
     required DateTime updatedAt,
@@ -2125,6 +2166,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     Expression<String>? currency,
     Expression<String>? mediaRef,
     Expression<String>? reminderId,
+    Expression<String>? groupId,
     Expression<String>? createdBy,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
@@ -2145,6 +2187,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
       if (currency != null) 'currency': currency,
       if (mediaRef != null) 'media_ref': mediaRef,
       if (reminderId != null) 'reminder_id': reminderId,
+      if (groupId != null) 'group_id': groupId,
       if (createdBy != null) 'created_by': createdBy,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
@@ -2167,6 +2210,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
     Value<String?>? currency,
     Value<String?>? mediaRef,
     Value<String?>? reminderId,
+    Value<String?>? groupId,
     Value<String?>? createdBy,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
@@ -2187,6 +2231,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
       currency: currency ?? this.currency,
       mediaRef: mediaRef ?? this.mediaRef,
       reminderId: reminderId ?? this.reminderId,
+      groupId: groupId ?? this.groupId,
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -2239,6 +2284,9 @@ class EventsCompanion extends UpdateCompanion<Event> {
     if (reminderId.present) {
       map['reminder_id'] = Variable<String>(reminderId.value);
     }
+    if (groupId.present) {
+      map['group_id'] = Variable<String>(groupId.value);
+    }
     if (createdBy.present) {
       map['created_by'] = Variable<String>(createdBy.value);
     }
@@ -2273,6 +2321,7 @@ class EventsCompanion extends UpdateCompanion<Event> {
           ..write('currency: $currency, ')
           ..write('mediaRef: $mediaRef, ')
           ..write('reminderId: $reminderId, ')
+          ..write('groupId: $groupId, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
@@ -2401,6 +2450,26 @@ class $RemindersTable extends Reminders
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _leadMinutesMeta = const VerificationMeta(
+    'leadMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> leadMinutes = GeneratedColumn<int>(
+    'lead_minutes',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   late final GeneratedColumnWithTypeConverter<ReminderStatus, String> status =
       GeneratedColumn<String>(
@@ -2467,6 +2536,8 @@ class $RemindersTable extends Reminders
     repeatUnit,
     nextDue,
     leadDays,
+    leadMinutes,
+    note,
     status,
     createdBy,
     createdAt,
@@ -2560,6 +2631,21 @@ class $RemindersTable extends Reminders
         leadDays.isAcceptableOrUnknown(data['lead_days']!, _leadDaysMeta),
       );
     }
+    if (data.containsKey('lead_minutes')) {
+      context.handle(
+        _leadMinutesMeta,
+        leadMinutes.isAcceptableOrUnknown(
+          data['lead_minutes']!,
+          _leadMinutesMeta,
+        ),
+      );
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
     if (data.containsKey('created_by')) {
       context.handle(
         _createdByMeta,
@@ -2643,6 +2729,14 @@ class $RemindersTable extends Reminders
         DriftSqlType.int,
         data['${effectivePrefix}lead_days'],
       )!,
+      leadMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}lead_minutes'],
+      ),
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
       status: $RemindersTable.$converterstatus.fromSql(
         attachedDatabase.typeMapping.read(
           DriftSqlType.string,
@@ -2691,6 +2785,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
   final String? repeatUnit;
   final DateTime nextDue;
   final int leadDays;
+  final int? leadMinutes;
+  final String? note;
   final ReminderStatus status;
   final String? createdBy;
   final DateTime createdAt;
@@ -2708,6 +2804,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     this.repeatUnit,
     required this.nextDue,
     required this.leadDays,
+    this.leadMinutes,
+    this.note,
     required this.status,
     this.createdBy,
     required this.createdAt,
@@ -2738,6 +2836,12 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     }
     map['next_due'] = Variable<DateTime>(nextDue);
     map['lead_days'] = Variable<int>(leadDays);
+    if (!nullToAbsent || leadMinutes != null) {
+      map['lead_minutes'] = Variable<int>(leadMinutes);
+    }
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
     {
       map['status'] = Variable<String>(
         $RemindersTable.$converterstatus.toSql(status),
@@ -2773,6 +2877,10 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           : Value(repeatUnit),
       nextDue: Value(nextDue),
       leadDays: Value(leadDays),
+      leadMinutes: leadMinutes == null && nullToAbsent
+          ? const Value.absent()
+          : Value(leadMinutes),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
       status: Value(status),
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
@@ -2804,6 +2912,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       repeatUnit: serializer.fromJson<String?>(json['repeatUnit']),
       nextDue: serializer.fromJson<DateTime>(json['nextDue']),
       leadDays: serializer.fromJson<int>(json['leadDays']),
+      leadMinutes: serializer.fromJson<int?>(json['leadMinutes']),
+      note: serializer.fromJson<String?>(json['note']),
       status: $RemindersTable.$converterstatus.fromJson(
         serializer.fromJson<String>(json['status']),
       ),
@@ -2830,6 +2940,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
       'repeatUnit': serializer.toJson<String?>(repeatUnit),
       'nextDue': serializer.toJson<DateTime>(nextDue),
       'leadDays': serializer.toJson<int>(leadDays),
+      'leadMinutes': serializer.toJson<int?>(leadMinutes),
+      'note': serializer.toJson<String?>(note),
       'status': serializer.toJson<String>(
         $RemindersTable.$converterstatus.toJson(status),
       ),
@@ -2852,6 +2964,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     Value<String?> repeatUnit = const Value.absent(),
     DateTime? nextDue,
     int? leadDays,
+    Value<int?> leadMinutes = const Value.absent(),
+    Value<String?> note = const Value.absent(),
     ReminderStatus? status,
     Value<String?> createdBy = const Value.absent(),
     DateTime? createdAt,
@@ -2869,6 +2983,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     repeatUnit: repeatUnit.present ? repeatUnit.value : this.repeatUnit,
     nextDue: nextDue ?? this.nextDue,
     leadDays: leadDays ?? this.leadDays,
+    leadMinutes: leadMinutes.present ? leadMinutes.value : this.leadMinutes,
+    note: note.present ? note.value : this.note,
     status: status ?? this.status,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
     createdAt: createdAt ?? this.createdAt,
@@ -2894,6 +3010,10 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           : this.repeatUnit,
       nextDue: data.nextDue.present ? data.nextDue.value : this.nextDue,
       leadDays: data.leadDays.present ? data.leadDays.value : this.leadDays,
+      leadMinutes: data.leadMinutes.present
+          ? data.leadMinutes.value
+          : this.leadMinutes,
+      note: data.note.present ? data.note.value : this.note,
       status: data.status.present ? data.status.value : this.status,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
@@ -2916,6 +3036,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           ..write('repeatUnit: $repeatUnit, ')
           ..write('nextDue: $nextDue, ')
           ..write('leadDays: $leadDays, ')
+          ..write('leadMinutes: $leadMinutes, ')
+          ..write('note: $note, ')
           ..write('status: $status, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdAt: $createdAt, ')
@@ -2938,6 +3060,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
     repeatUnit,
     nextDue,
     leadDays,
+    leadMinutes,
+    note,
     status,
     createdBy,
     createdAt,
@@ -2959,6 +3083,8 @@ class Reminder extends DataClass implements Insertable<Reminder> {
           other.repeatUnit == this.repeatUnit &&
           other.nextDue == this.nextDue &&
           other.leadDays == this.leadDays &&
+          other.leadMinutes == this.leadMinutes &&
+          other.note == this.note &&
           other.status == this.status &&
           other.createdBy == this.createdBy &&
           other.createdAt == this.createdAt &&
@@ -2978,6 +3104,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
   final Value<String?> repeatUnit;
   final Value<DateTime> nextDue;
   final Value<int> leadDays;
+  final Value<int?> leadMinutes;
+  final Value<String?> note;
   final Value<ReminderStatus> status;
   final Value<String?> createdBy;
   final Value<DateTime> createdAt;
@@ -2996,6 +3124,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     this.repeatUnit = const Value.absent(),
     this.nextDue = const Value.absent(),
     this.leadDays = const Value.absent(),
+    this.leadMinutes = const Value.absent(),
+    this.note = const Value.absent(),
     this.status = const Value.absent(),
     this.createdBy = const Value.absent(),
     this.createdAt = const Value.absent(),
@@ -3015,6 +3145,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     this.repeatUnit = const Value.absent(),
     required DateTime nextDue,
     this.leadDays = const Value.absent(),
+    this.leadMinutes = const Value.absent(),
+    this.note = const Value.absent(),
     required ReminderStatus status,
     this.createdBy = const Value.absent(),
     required DateTime createdAt,
@@ -3043,6 +3175,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Expression<String>? repeatUnit,
     Expression<DateTime>? nextDue,
     Expression<int>? leadDays,
+    Expression<int>? leadMinutes,
+    Expression<String>? note,
     Expression<String>? status,
     Expression<String>? createdBy,
     Expression<DateTime>? createdAt,
@@ -3062,6 +3196,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       if (repeatUnit != null) 'repeat_unit': repeatUnit,
       if (nextDue != null) 'next_due': nextDue,
       if (leadDays != null) 'lead_days': leadDays,
+      if (leadMinutes != null) 'lead_minutes': leadMinutes,
+      if (note != null) 'note': note,
       if (status != null) 'status': status,
       if (createdBy != null) 'created_by': createdBy,
       if (createdAt != null) 'created_at': createdAt,
@@ -3083,6 +3219,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     Value<String?>? repeatUnit,
     Value<DateTime>? nextDue,
     Value<int>? leadDays,
+    Value<int?>? leadMinutes,
+    Value<String?>? note,
     Value<ReminderStatus>? status,
     Value<String?>? createdBy,
     Value<DateTime>? createdAt,
@@ -3102,6 +3240,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
       repeatUnit: repeatUnit ?? this.repeatUnit,
       nextDue: nextDue ?? this.nextDue,
       leadDays: leadDays ?? this.leadDays,
+      leadMinutes: leadMinutes ?? this.leadMinutes,
+      note: note ?? this.note,
       status: status ?? this.status,
       createdBy: createdBy ?? this.createdBy,
       createdAt: createdAt ?? this.createdAt,
@@ -3149,6 +3289,12 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
     if (leadDays.present) {
       map['lead_days'] = Variable<int>(leadDays.value);
     }
+    if (leadMinutes.present) {
+      map['lead_minutes'] = Variable<int>(leadMinutes.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
     if (status.present) {
       map['status'] = Variable<String>(
         $RemindersTable.$converterstatus.toSql(status.value),
@@ -3186,6 +3332,8 @@ class RemindersCompanion extends UpdateCompanion<Reminder> {
           ..write('repeatUnit: $repeatUnit, ')
           ..write('nextDue: $nextDue, ')
           ..write('leadDays: $leadDays, ')
+          ..write('leadMinutes: $leadMinutes, ')
+          ..write('note: $note, ')
           ..write('status: $status, ')
           ..write('createdBy: $createdBy, ')
           ..write('createdAt: $createdAt, ')
@@ -3854,6 +4002,7 @@ typedef $$EventsTableCreateCompanionBuilder =
       Value<String?> currency,
       Value<String?> mediaRef,
       Value<String?> reminderId,
+      Value<String?> groupId,
       Value<String?> createdBy,
       required DateTime createdAt,
       required DateTime updatedAt,
@@ -3875,6 +4024,7 @@ typedef $$EventsTableUpdateCompanionBuilder =
       Value<String?> currency,
       Value<String?> mediaRef,
       Value<String?> reminderId,
+      Value<String?> groupId,
       Value<String?> createdBy,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
@@ -3954,6 +4104,11 @@ class $$EventsTableFilterComposer
 
   ColumnFilters<String> get reminderId => $composableBuilder(
     column: $table.reminderId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get groupId => $composableBuilder(
+    column: $table.groupId,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4052,6 +4207,11 @@ class $$EventsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get groupId => $composableBuilder(
+    column: $table.groupId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get createdBy => $composableBuilder(
     column: $table.createdBy,
     builder: (column) => ColumnOrderings(column),
@@ -4129,6 +4289,9 @@ class $$EventsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get groupId =>
+      $composableBuilder(column: $table.groupId, builder: (column) => column);
+
   GeneratedColumn<String> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
 
@@ -4183,6 +4346,7 @@ class $$EventsTableTableManager
                 Value<String?> currency = const Value.absent(),
                 Value<String?> mediaRef = const Value.absent(),
                 Value<String?> reminderId = const Value.absent(),
+                Value<String?> groupId = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
@@ -4202,6 +4366,7 @@ class $$EventsTableTableManager
                 currency: currency,
                 mediaRef: mediaRef,
                 reminderId: reminderId,
+                groupId: groupId,
                 createdBy: createdBy,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -4223,6 +4388,7 @@ class $$EventsTableTableManager
                 Value<String?> currency = const Value.absent(),
                 Value<String?> mediaRef = const Value.absent(),
                 Value<String?> reminderId = const Value.absent(),
+                Value<String?> groupId = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 required DateTime createdAt,
                 required DateTime updatedAt,
@@ -4242,6 +4408,7 @@ class $$EventsTableTableManager
                 currency: currency,
                 mediaRef: mediaRef,
                 reminderId: reminderId,
+                groupId: groupId,
                 createdBy: createdBy,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
@@ -4283,6 +4450,8 @@ typedef $$RemindersTableCreateCompanionBuilder =
       Value<String?> repeatUnit,
       required DateTime nextDue,
       Value<int> leadDays,
+      Value<int?> leadMinutes,
+      Value<String?> note,
       required ReminderStatus status,
       Value<String?> createdBy,
       required DateTime createdAt,
@@ -4303,6 +4472,8 @@ typedef $$RemindersTableUpdateCompanionBuilder =
       Value<String?> repeatUnit,
       Value<DateTime> nextDue,
       Value<int> leadDays,
+      Value<int?> leadMinutes,
+      Value<String?> note,
       Value<ReminderStatus> status,
       Value<String?> createdBy,
       Value<DateTime> createdAt,
@@ -4373,6 +4544,16 @@ class $$RemindersTableFilterComposer
 
   ColumnFilters<int> get leadDays => $composableBuilder(
     column: $table.leadDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get leadMinutes => $composableBuilder(
+    column: $table.leadMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -4467,6 +4648,16 @@ class $$RemindersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get leadMinutes => $composableBuilder(
+    column: $table.leadMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get status => $composableBuilder(
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
@@ -4541,6 +4732,14 @@ class $$RemindersTableAnnotationComposer
   GeneratedColumn<int> get leadDays =>
       $composableBuilder(column: $table.leadDays, builder: (column) => column);
 
+  GeneratedColumn<int> get leadMinutes => $composableBuilder(
+    column: $table.leadMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
   GeneratedColumnWithTypeConverter<ReminderStatus, String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
 
@@ -4596,6 +4795,8 @@ class $$RemindersTableTableManager
                 Value<String?> repeatUnit = const Value.absent(),
                 Value<DateTime> nextDue = const Value.absent(),
                 Value<int> leadDays = const Value.absent(),
+                Value<int?> leadMinutes = const Value.absent(),
+                Value<String?> note = const Value.absent(),
                 Value<ReminderStatus> status = const Value.absent(),
                 Value<String?> createdBy = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
@@ -4614,6 +4815,8 @@ class $$RemindersTableTableManager
                 repeatUnit: repeatUnit,
                 nextDue: nextDue,
                 leadDays: leadDays,
+                leadMinutes: leadMinutes,
+                note: note,
                 status: status,
                 createdBy: createdBy,
                 createdAt: createdAt,
@@ -4634,6 +4837,8 @@ class $$RemindersTableTableManager
                 Value<String?> repeatUnit = const Value.absent(),
                 required DateTime nextDue,
                 Value<int> leadDays = const Value.absent(),
+                Value<int?> leadMinutes = const Value.absent(),
+                Value<String?> note = const Value.absent(),
                 required ReminderStatus status,
                 Value<String?> createdBy = const Value.absent(),
                 required DateTime createdAt,
@@ -4652,6 +4857,8 @@ class $$RemindersTableTableManager
                 repeatUnit: repeatUnit,
                 nextDue: nextDue,
                 leadDays: leadDays,
+                leadMinutes: leadMinutes,
+                note: note,
                 status: status,
                 createdBy: createdBy,
                 createdAt: createdAt,

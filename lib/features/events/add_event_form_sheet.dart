@@ -4,21 +4,24 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:uuid/uuid.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/event_type_style.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
-import '../../core/widgets/pet_filter_bar.dart';
+import '../../core/widgets/pet_avatar_picker.dart';
 import '../../core/widgets/pet_photo_image.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
+import 'more_types_screen.dart';
 import '../../domain/currency.dart';
 import '../../domain/event_display.dart';
 import '../../domain/presets.dart';
@@ -79,10 +82,15 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   DateTime _occurredAt = DateTime.now();
   String _weightUnit = 'kg';
   bool _createFollowUp = false;
+  bool _remindMe = true;
+  int _leadMinutes = 1440;
   int _followUpMonths = 12;
   DateTime? _customFollowUpDate;
   String? _mediaRef;
   bool _mediaChanged = false;
+  late EventType _type;
+  String? _groupId;
+  List<Event> _groupEvents = const <Event>[];
   bool _saving = false;
   String? _weightError;
   String? _costError;
@@ -94,10 +102,12 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   static const int _maxImageBytes = 2 * 1024 * 1024;
 
   static const List<int> _followUpMonthsOptions = [1, 6, 12];
+  static const List<int> _leadOptions = [15, 30, 60, 120, 1440, 4320];
 
   @override
   void initState() {
     super.initState();
+    _type = widget.type;
     final existing = widget.existingEvent;
     if (existing != null) {
       _selectedPetIds.add(existing.petId);
@@ -116,6 +126,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         _noteController.text = existing.note!;
       }
       _mediaRef = existing.mediaRef;
+      _loadGroup(existing);
     } else {
       _selectedSubtype = widget.presetSubtype;
       _weightUnit = ref.read(weightUnitProvider);
@@ -130,18 +141,80 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     super.dispose();
   }
 
-  bool get _showsWeight => widget.type == EventType.weight;
+  bool get _showsWeight => _type == EventType.weight && !_isFutureReminder;
 
   bool get _showsCost =>
-      widget.type == EventType.expense ||
-      widget.type == EventType.vetVisit ||
-      widget.type == EventType.vaccine;
+      !_isFutureReminder &&
+      (_type == EventType.expense ||
+          _type == EventType.vetVisit ||
+          _type == EventType.vaccine);
 
-  bool get _showsFollowUp =>
-      widget.existingEvent == null &&
-      (widget.type == EventType.vaccine ||
-          widget.type == EventType.vetVisit ||
-          widget.type == EventType.medication);
+  bool get _showsFollowUp => widget.existingEvent == null && !_isFutureReminder;
+
+  /// When editing an event that was logged for several pets, load its siblings
+  /// so the form edits the whole group (date, type, note, photo, pets).
+  Future<void> _loadGroup(Event existing) async {
+    final groupId = existing.groupId;
+    if (groupId == null) return;
+    final group = await ref.read(appDatabaseProvider).eventsInGroup(groupId);
+    if (!mounted || group.length < 2) return;
+    setState(() {
+      _groupId = groupId;
+      _groupEvents = group;
+      _selectedPetIds
+        ..clear()
+        ..addAll(group.map((e) => e.petId));
+      final costs = group.map((e) => e.amountMinor).whereType<int>();
+      if (costs.isNotEmpty) {
+        // The form works with the total; it is split again on save.
+        final total = costs.fold<int>(0, (a, b) => a + b);
+        _costController.text = (total / 100.0).toStringAsFixed(2);
+      }
+    });
+  }
+
+  /// Per-pet cost shares: equal split with the remainder spread over the first
+  /// pets, or the full amount for each pet when splitting is off.
+  List<int?> _splitMinor(int? amountMinor, int petCount) {
+    if (amountMinor == null) return List<int?>.filled(petCount, null);
+    if (!_splitCostEqually || petCount < 2) {
+      return List<int?>.filled(petCount, amountMinor);
+    }
+    final base = amountMinor ~/ petCount;
+    final remainder = amountMinor % petCount;
+    return [for (var i = 0; i < petCount; i++) i < remainder ? base + 1 : base];
+  }
+
+  /// A new item dated in the future is saved as a reminder, not an event.
+  bool get _isFutureReminder =>
+      widget.existingEvent == null && _occurredAt.isAfter(DateTime.now());
+
+  Future<void> _pickMoreType() async {
+    final pick = await context.push<MoreEventPick>(AppRoutes.moreEventTypes);
+    if (pick == null || !mounted) return;
+    setState(() {
+      _type = pick.type;
+      _selectedSubtype = pick.subtype;
+    });
+  }
+
+  Future<void> _pickTime() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_occurredAt),
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        _occurredAt = DateTime(
+          _occurredAt.year,
+          _occurredAt.month,
+          _occurredAt.day,
+          picked.hour,
+          picked.minute,
+        );
+      });
+    }
+  }
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
@@ -290,7 +363,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     String? costError;
     if (_showsCost) {
       final rawCost = _costController.text.trim();
-      if (widget.type == EventType.expense) {
+      if (_type == EventType.expense) {
         final amount = double.tryParse(rawCost.replaceAll(',', '.'));
         if (rawCost.isEmpty || amount == null || amount <= 0) {
           costError = s.enterValidAmountWarning;
@@ -320,13 +393,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     final matchedPreset = _selectedSubtype == null
         ? null
         : presets
-              .where(
-                (p) => p.type == widget.type && p.subtype == _selectedSubtype,
-              )
+              .where((p) => p.type == _type && p.subtype == _selectedSubtype)
               .firstOrNull;
-    final derivedRawTitle = matchedPreset?.label ?? widget.type.label;
+    final derivedRawTitle = matchedPreset?.label ?? _type.label;
     final storedTitle = canonicalizeEventTitle(
-      type: widget.type,
+      type: _type,
       rawTitle: derivedRawTitle,
       subtype: _selectedSubtype,
       valueKg: weightKg,
@@ -339,24 +410,80 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       final db = ref.read(appDatabaseProvider);
       final existing = widget.existingEvent;
       late final String eventId;
-      if (existing != null) {
-        final pet = targetPets.first;
-        await db.updateEvent(
-          id: existing.id,
-          petId: pet.id,
-          title: storedTitle,
-          occurredAt: _occurredAt,
-          subtype: _selectedSubtype,
-          note: note.isEmpty ? null : note,
-          value: weightKg,
-          amountMinor: amountMinor,
-          currency: currency,
-          mediaRef: _mediaRef,
-          updateMedia: _mediaChanged,
-        );
-        eventId = existing.id;
+      if (_isFutureReminder) {
+        // Dated in the future: one reminder per selected pet.
+        String? firstReminderId;
+        for (final pet in targetPets) {
+          final reminderId = await db.addReminder(
+            householdId: pet.householdId,
+            petId: pet.id,
+            title: storedTitle,
+            eventType: _type,
+            subtype: _selectedSubtype,
+            nextDue: _occurredAt,
+            leadMinutes: _remindMe ? _leadMinutes : 0,
+            note: note.isEmpty ? null : note,
+          );
+          firstReminderId ??= reminderId;
+        }
+        eventId = firstReminderId!;
+      } else if (existing != null) {
+        // Edits apply to every selected pet: update siblings that remain, add
+        // events for newly selected pets, remove events for deselected pets.
+        final current = _groupEvents.isEmpty ? <Event>[existing] : _groupEvents;
+        final byPet = {for (final e in current) e.petId: e};
+        final groupId = targetPets.length > 1
+            ? (_groupId ?? const Uuid().v4())
+            : null;
+        final shares = _splitMinor(amountMinor, targetPets.length);
+        String? keptId;
+        for (var i = 0; i < targetPets.length; i++) {
+          final pet = targetPets[i];
+          final match = byPet[pet.id];
+          if (match != null) {
+            await db.updateEvent(
+              id: match.id,
+              petId: pet.id,
+              title: storedTitle,
+              occurredAt: _occurredAt,
+              subtype: _selectedSubtype,
+              note: note.isEmpty ? null : note,
+              value: weightKg,
+              amountMinor: shares[i],
+              currency: currency,
+              mediaRef: _mediaRef,
+              updateMedia: _mediaChanged,
+              groupId: groupId,
+              updateGroupId: true,
+            );
+            keptId ??= match.id;
+          } else {
+            final createdId = await db.addEvent(
+              householdId: pet.householdId,
+              petId: pet.id,
+              type: _type,
+              subtype: _selectedSubtype,
+              occurredAt: _occurredAt,
+              title: storedTitle,
+              note: note.isEmpty ? null : note,
+              value: weightKg,
+              amountMinor: shares[i],
+              currency: currency,
+              mediaRef: _mediaRef,
+              groupId: groupId,
+            );
+            keptId ??= createdId;
+          }
+        }
+        for (final e in current) {
+          if (!targetPets.any((p) => p.id == e.petId)) {
+            await db.softDeleteEvent(e.id);
+          }
+        }
+        eventId = keptId ?? existing.id;
       } else {
         late String firstCreatedId;
+        final groupId = targetPets.length > 1 ? const Uuid().v4() : null;
         final petCount = targetPets.length;
         final baseMinor =
             (amountMinor != null && _splitCostEqually && petCount > 1)
@@ -375,7 +502,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
           final createdId = await db.addEvent(
             householdId: pet.householdId,
             petId: pet.id,
-            type: widget.type,
+            type: _type,
             subtype: _selectedSubtype,
             occurredAt: _occurredAt,
             title: storedTitle,
@@ -384,6 +511,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             amountMinor: petAmountMinor,
             currency: currency,
             mediaRef: _mediaRef,
+            groupId: groupId,
           );
           if (i == 0) {
             firstCreatedId = createdId;
@@ -404,7 +532,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               householdId: pet.householdId,
               petId: pet.id,
               title: storedTitle,
-              eventType: widget.type,
+              eventType: _type,
               subtype: _selectedSubtype,
               nextDue: nextDue,
               repeatEvery: customDate == null ? _followUpMonths : null,
@@ -495,7 +623,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Create your first pet profile so we know who this ${widget.type.label.toLowerCase()} belongs to.',
+                    'Create your first pet profile so we know who this ${_type.label.toLowerCase()} belongs to.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: subtextColor,
@@ -551,10 +679,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       activeIds.add(pets.first.id);
     }
     final isEditing = widget.existingEvent != null;
-    final speciesGroups = groupPetIdsBySpecies(pets);
-    final matchingPresets = presets
-        .where((p) => p.type == widget.type)
-        .toList();
+    final typeStyle = eventTypeStyle(_type);
+    final matchingPresets = presets.where((p) => p.type == _type).toList();
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -597,38 +723,23 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          s.eventTypeLabel(widget.type),
+                          s.eventTypeLabel(_type),
                           style: AppTheme.headingStyle(
                             fontSize: 24,
                             color: onSurface,
                           ),
                         ),
-                        PressableScale(
-                          onTap: _pickDate,
-                          child: GlassSurface(
-                            borderRadius: 18,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.calendar_today_outlined,
-                                  size: 14,
-                                  color: onSurface,
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  _formatDate(_occurredAt),
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: onSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        Container(
+                          width: 40,
+                          height: 40,
+                          decoration: BoxDecoration(
+                            color: typeStyle.tile,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(
+                            typeStyle.icon,
+                            size: 22,
+                            color: AppColors.ink,
                           ),
                         ),
                       ],
@@ -640,132 +751,78 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          if (!isEditing && pets.length > 1) ...[
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                _QuickGroupChip(
-                                  label: s.allPets,
-                                  selected: activeIds.length == pets.length,
-                                  isDark: isDark,
-                                  onTap: () {
-                                    setState(() {
-                                      _selectedPetIds
-                                        ..clear()
-                                        ..addAll(pets.map((p) => p.id));
-                                    });
-                                  },
-                                ),
-                                for (final entry in speciesGroups.entries)
-                                  _QuickGroupChip(
-                                    label: s.speciesGroupLabel(
-                                      entry.key,
-                                      entry.value.length,
-                                    ),
-                                    selected:
-                                        activeIds.length ==
-                                            entry.value.length &&
-                                        entry.value.every(activeIds.contains),
-                                    isDark: isDark,
-                                    onTap: () {
-                                      setState(() {
-                                        _selectedPetIds
-                                          ..clear()
-                                          ..addAll(entry.value);
-                                      });
-                                    },
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                          SizedBox(
-                            height: 40,
-                            child: ListView.separated(
-                              scrollDirection: Axis.horizontal,
-                              itemCount: pets.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(width: 8),
-                              itemBuilder: (context, index) {
-                                final pet = pets[index];
-                                final selected = activeIds.contains(pet.id);
-                                return PressableScale(
-                                  onTap: () {
-                                    setState(() {
-                                      if (isEditing) {
-                                        _selectedPetIds
-                                          ..clear()
-                                          ..add(pet.id);
-                                      } else if (selected &&
-                                          activeIds.length > 1) {
-                                        _selectedPetIds.remove(pet.id);
-                                      } else {
-                                        _selectedPetIds.add(pet.id);
-                                      }
-                                    });
-                                  },
-                                  child: AnimatedContainer(
-                                    duration: const Duration(milliseconds: 180),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: selected
-                                          ? AppColors.peach
-                                          : (isDark
-                                                ? Colors.white.withValues(
-                                                    alpha: 0.10,
-                                                  )
-                                                : Colors.white.withValues(
-                                                    alpha: 0.6,
-                                                  )),
-                                      borderRadius: BorderRadius.circular(20),
-                                      border: Border.all(
-                                        color: selected
-                                            ? AppColors.peach
-                                            : Colors.white.withValues(
-                                                alpha: isDark ? 0.20 : 0.85,
-                                              ),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        PetAvatarArt(
-                                          species: pet.species,
-                                          photoRef: pet.photoRef,
-                                          size: 24,
-                                          borderRadius: 12,
-                                        ),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          pet.name,
-                                          style: theme.textTheme.labelLarge
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w700,
-                                                color: selected
-                                                    ? AppColors.ink
-                                                    : onSurface,
-                                              ),
-                                        ),
-                                        if (!isEditing &&
-                                            pets.length > 1 &&
-                                            selected) ...[
-                                          const SizedBox(width: 4),
-                                          const Icon(
-                                            Icons.check_rounded,
-                                            size: 14,
-                                            color: AppColors.ink,
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
+                          PetAvatarPicker(
+                            pets: pets,
+                            selectedIds: activeIds,
+                            onToggle: (petId) {
+                              setState(() {
+                                if (_selectedPetIds.contains(petId) &&
+                                    activeIds.length > 1) {
+                                  _selectedPetIds.remove(petId);
+                                } else {
+                                  _selectedPetIds.add(petId);
+                                }
+                              });
+                            },
                           ),
+                          if (!isEditing) ...[
+                            const SizedBox(height: 10),
+                            _TypeGrid(
+                              selected: _type,
+                              labelFor: s.eventTypeLabel,
+                              moreLabel: s.more,
+                              onSelect: (t) => setState(() {
+                                _type = t;
+                                _selectedSubtype = null;
+                              }),
+                              onMore: _pickMoreType,
+                            ),
+                          ],
+                          const SizedBox(height: 10),
+                          _WhenRow(
+                            dateLabel: _formatDate(_occurredAt),
+                            timeLabel: TimeOfDay.fromDateTime(_occurredAt)
+                                .format(context),
+                            dateCaption: s.eventDetailDate,
+                            timeCaption: s.eventTimeLabel,
+                            onPickDate: _pickDate,
+                            onPickTime: _pickTime,
+                          ),
+                          if (!isEditing) ...[
+                            const SizedBox(height: 14),
+                            _RemindMeBox(
+                              title: s.remindMeLabel,
+                              notifyLabel: _isFutureReminder
+                                  ? s.notifyBeforeLabel
+                                  : s.remindAgainInLabel,
+                              enabled: _isFutureReminder
+                                  ? _remindMe
+                                  : _createFollowUp,
+                              options: _isFutureReminder
+                                  ? _leadOptions
+                                  : _followUpMonthsOptions,
+                              selected: _isFutureReminder
+                                  ? _leadMinutes
+                                  : _followUpMonths,
+                              labelFor: _isFutureReminder
+                                  ? s.leadTimeLabel
+                                  : s.monthsLabel,
+                              onToggle: (v) => setState(() {
+                                if (_isFutureReminder) {
+                                  _remindMe = v;
+                                } else {
+                                  _createFollowUp = v;
+                                }
+                              }),
+                              onSelect: (m) => setState(() {
+                                if (_isFutureReminder) {
+                                  _leadMinutes = m;
+                                } else {
+                                  _followUpMonths = m;
+                                }
+                              }),
+                            ),
+                          ],
                           if (matchingPresets.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             _SheetLabel(s.eventSubcategoryLabel),
@@ -781,7 +838,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     selected:
                                         _selectedSubtype == preset.subtype,
                                     showCheckmark: false,
-                                    selectedColor: AppColors.peach,
+                                    selectedColor: typeStyle.tile,
                                     onSelected: (_) {
                                       final isAlreadySelected =
                                           _selectedSubtype == preset.subtype;
@@ -834,7 +891,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                           if (_showsCost) ...[
                             const SizedBox(height: 14),
                             _SheetLabel(
-                              widget.type == EventType.expense
+                              _type == EventType.expense
                                   ? s.amountThbLabel
                                   : s.costOptionalThbLabel,
                             ),
@@ -922,123 +979,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                               ),
                             ],
                           ],
-                          if (_showsFollowUp) ...[
-                            const SizedBox(height: 14),
-                            GlassSurface(
-                              borderRadius: 18,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 8,
-                              ),
-                              child: Column(
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Text(
-                                          s.createFollowUpReminder,
-                                          style: theme.textTheme.bodyMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                        ),
-                                      ),
-                                      Switch(
-                                        value: _createFollowUp,
-                                        activeTrackColor: AppColors.peach,
-                                        onChanged: (v) =>
-                                            setState(() => _createFollowUp = v),
-                                      ),
-                                    ],
-                                  ),
-                                  AnimatedSize(
-                                    duration: const Duration(milliseconds: 180),
-                                    child: _createFollowUp
-                                        ? Padding(
-                                            padding: const EdgeInsets.only(
-                                              top: 4,
-                                              bottom: 4,
-                                            ),
-                                            child: SizedBox(
-                                              width: double.infinity,
-                                              child: Wrap(
-                                                spacing: 8,
-                                                runSpacing: 6,
-                                                children: [
-                                                  for (final months
-                                                      in _followUpMonthsOptions)
-                                                    ChoiceChip(
-                                                      label: Text(
-                                                        s.followUpMonthsLabel(
-                                                          months,
-                                                        ),
-                                                      ),
-                                                      selected:
-                                                          _customFollowUpDate ==
-                                                              null &&
-                                                          _followUpMonths ==
-                                                              months,
-                                                      showCheckmark: false,
-                                                      selectedColor:
-                                                          AppColors.peach,
-                                                      onSelected: (_) =>
-                                                          setState(() {
-                                                            _followUpMonths =
-                                                                months;
-                                                            _customFollowUpDate =
-                                                                null;
-                                                          }),
-                                                    ),
-                                                  ChoiceChip(
-                                                    label: Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Icon(
-                                                          Icons
-                                                              .calendar_today_rounded,
-                                                          size: 14,
-                                                          color:
-                                                              _customFollowUpDate !=
-                                                                  null
-                                                              ? AppColors.ink
-                                                              : onSurface,
-                                                        ),
-                                                        const SizedBox(
-                                                          width: 5,
-                                                        ),
-                                                        Text(
-                                                          _customFollowUpDate !=
-                                                                  null
-                                                              ? _formatDate(
-                                                                  _customFollowUpDate!,
-                                                                )
-                                                              : s.selectDate,
-                                                        ),
-                                                      ],
-                                                    ),
-                                                    selected:
-                                                        _customFollowUpDate !=
-                                                        null,
-                                                    showCheckmark: false,
-                                                    selectedColor:
-                                                        AppColors.peach,
-                                                    onSelected: (_) =>
-                                                        _pickFollowUpDate(),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          )
-                                        : const SizedBox.shrink(),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
                           const SizedBox(height: 14),
                           _SheetLabel(
-                            widget.type == EventType.medication
+                            _type == EventType.medication
                                 ? s.eventDoseNoteLabel
                                 : s.eventNoteLabel,
                           ),
@@ -1055,143 +998,166 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                               ),
                             ),
                           ),
-                          const SizedBox(height: 14),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  _SheetLabel(s.eventPhotoLabel),
-                                  Text(
-                                    '${_mediaRef != null ? 1 : 0}/$_maxFreePhotos',
-                                    style: theme.textTheme.labelSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      color: subtextColor,
-                                    ),
-                                  ),
-                                ],
+                          if (activeIds.length > 1)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: _SharedHint(
+                                pets: pets
+                                    .where((p) => activeIds.contains(p.id))
+                                    .toList(),
+                                text: s.sharedNoteHint(
+                                  pets
+                                      .where((p) => activeIds.contains(p.id))
+                                      .map((p) => p.name)
+                                      .join(', '),
+                                ),
                               ),
-                              if (_mediaRef == null)
-                                PressableScale(
-                                  onTap: _chooseImageSource,
-                                  child: GlassSurface(
-                                    borderRadius: 16,
-                                    enableBlur: false,
-                                    borderColor: _mediaError != null
-                                        ? AppColors.overdue
-                                        : null,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                      vertical: 12,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.add_photo_alternate_outlined,
-                                          color: onSurface,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              Text(
-                                                s.addEventPhoto,
-                                                style: theme
-                                                    .textTheme
-                                                    .bodyMedium
-                                                    ?.copyWith(
-                                                      fontWeight:
-                                                          FontWeight.w700,
-                                                      color: onSurface,
-                                                    ),
-                                              ),
-                                              Text(
-                                                s.freePhotoLimitHint,
-                                                style: theme.textTheme.bodySmall
-                                                    ?.copyWith(
-                                                      color: subtextColor,
-                                                    ),
-                                              ),
-                                            ],
+                            ),
+                          const SizedBox(height: 14),
+                          if (!_isFutureReminder)
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    _SheetLabel(s.eventPhotoLabel),
+                                    Text(
+                                      '${_mediaRef != null ? 1 : 0}/$_maxFreePhotos',
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                            color: subtextColor,
                                           ),
-                                        ),
-                                      ],
                                     ),
-                                  ),
-                                )
-                              else
-                                GlassSurface(
-                                  borderRadius: 18,
-                                  enableBlur: false,
-                                  padding: const EdgeInsets.all(10),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(12),
-                                        child: buildPetPhotoImage(
-                                          _mediaRef!,
-                                          width: double.infinity,
-                                          height: 150,
-                                          fallback: Container(
-                                            height: 150,
-                                            color: onSurface.withValues(
-                                              alpha: 0.08,
-                                            ),
-                                            child: Center(
-                                              child: Icon(
-                                                Icons.image_outlined,
-                                                size: 36,
-                                                color: subtextColor,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
+                                  ],
+                                ),
+                                if (_mediaRef == null)
+                                  PressableScale(
+                                    onTap: _chooseImageSource,
+                                    child: GlassSurface(
+                                      borderRadius: 16,
+                                      enableBlur: false,
+                                      borderColor: _mediaError != null
+                                          ? AppColors.overdue
+                                          : null,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 12,
                                       ),
-                                      const SizedBox(height: 8),
-                                      Row(
+                                      child: Row(
                                         children: [
+                                          Icon(
+                                            Icons.add_photo_alternate_outlined,
+                                            color: onSurface,
+                                          ),
+                                          const SizedBox(width: 12),
                                           Expanded(
-                                            child: Text(
-                                              s.freePhotoLimitHint,
-                                              style: theme.textTheme.labelSmall
-                                                  ?.copyWith(
-                                                    color: subtextColor,
-                                                  ),
-                                            ),
-                                          ),
-                                          TextButton(
-                                            onPressed: _chooseImageSource,
-                                            child: Text(s.changeEventPhoto),
-                                          ),
-                                          TextButton(
-                                            onPressed: () {
-                                              setState(() {
-                                                _mediaRef = null;
-                                                _mediaChanged = true;
-                                                _mediaError = null;
-                                              });
-                                            },
-                                            child: Text(
-                                              s.removeEventPhoto,
-                                              style: const TextStyle(
-                                                color: AppColors.overdue,
-                                              ),
+                                            child: Column(
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  s.addEventPhoto,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        color: onSurface,
+                                                      ),
+                                                ),
+                                                Text(
+                                                  s.freePhotoLimitHint,
+                                                  style: theme
+                                                      .textTheme
+                                                      .bodySmall
+                                                      ?.copyWith(
+                                                        color: subtextColor,
+                                                      ),
+                                                ),
+                                              ],
                                             ),
                                           ),
                                         ],
                                       ),
-                                    ],
+                                    ),
+                                  )
+                                else
+                                  GlassSurface(
+                                    borderRadius: 18,
+                                    enableBlur: false,
+                                    padding: const EdgeInsets.all(10),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          child: buildPetPhotoImage(
+                                            _mediaRef!,
+                                            width: double.infinity,
+                                            height: 150,
+                                            fallback: Container(
+                                              height: 150,
+                                              color: onSurface.withValues(
+                                                alpha: 0.08,
+                                              ),
+                                              child: Center(
+                                                child: Icon(
+                                                  Icons.image_outlined,
+                                                  size: 36,
+                                                  color: subtextColor,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Row(
+                                          children: [
+                                            Expanded(
+                                              child: Text(
+                                                s.freePhotoLimitHint,
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      color: subtextColor,
+                                                    ),
+                                              ),
+                                            ),
+                                            TextButton(
+                                              onPressed: _chooseImageSource,
+                                              child: Text(s.changeEventPhoto),
+                                            ),
+                                            TextButton(
+                                              onPressed: () {
+                                                setState(() {
+                                                  _mediaRef = null;
+                                                  _mediaChanged = true;
+                                                  _mediaError = null;
+                                                });
+                                              },
+                                              child: Text(
+                                                s.removeEventPhoto,
+                                                style: const TextStyle(
+                                                  color: AppColors.overdue,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
-                                ),
-                              InlineFieldError(message: _mediaError),
-                            ],
-                          ),
+                                InlineFieldError(message: _mediaError),
+                              ],
+                            ),
                         ],
                       ),
                     ),
@@ -1220,7 +1186,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                         child: Text(
                           widget.existingEvent != null
                               ? s.saveChangesButton
-                              : s.saveEventButton,
+                              : (_isFutureReminder
+                                    ? s.setReminderButton
+                                    : s.saveEventButton),
                           style: AppTheme.headingStyle(
                             fontSize: 19,
                             color: AppColors.ink,
@@ -1232,52 +1200,6 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                 ],
               ),
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _QuickGroupChip extends StatelessWidget {
-  const _QuickGroupChip({
-    required this.label,
-    required this.selected,
-    required this.isDark,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final bool isDark;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected
-              ? AppColors.secondary.withValues(alpha: 0.25)
-              : (isDark
-                    ? Colors.white.withValues(alpha: 0.08)
-                    : Colors.white.withValues(alpha: 0.45)),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: selected
-                ? AppColors.secondary
-                : Colors.white.withValues(alpha: isDark ? 0.16 : 0.72),
-          ),
-        ),
-        child: Text(
-          label,
-          style: theme.textTheme.labelMedium?.copyWith(
-            fontWeight: FontWeight.w800,
-            color: theme.colorScheme.onSurface,
           ),
         ),
       ),
@@ -1300,6 +1222,332 @@ class _SheetLabel extends StatelessWidget {
           color: Theme.of(context).colorScheme.onSurfaceVariant,
         ),
       ),
+    );
+  }
+}
+
+class _WhenRow extends StatelessWidget {
+  const _WhenRow({
+    required this.dateLabel,
+    required this.timeLabel,
+    required this.dateCaption,
+    required this.timeCaption,
+    required this.onPickDate,
+    required this.onPickTime,
+  });
+
+  final String dateLabel;
+  final String timeLabel;
+  final String dateCaption;
+  final String timeCaption;
+  final VoidCallback onPickDate;
+  final VoidCallback onPickTime;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          flex: 3,
+          child: _WhenCell(
+            caption: dateCaption,
+            value: dateLabel,
+            onTap: onPickDate,
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 2,
+          child: _WhenCell(
+            caption: timeCaption,
+            value: timeLabel,
+            onTap: onPickTime,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _WhenCell extends StatelessWidget {
+  const _WhenCell({
+    required this.caption,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String caption;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return PressableScale(
+      onTap: onTap,
+      child: GlassSurface(
+        borderRadius: 16,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              caption,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+                color: theme.colorScheme.onSurface,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SharedHint extends StatelessWidget {
+  const _SharedHint({required this.pets, required this.text});
+
+  final List<Pet> pets;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final shown = pets.take(3).toList();
+    return Row(
+      children: [
+        SizedBox(
+          width: 20.0 + (shown.length - 1) * 14,
+          height: 20,
+          child: Stack(
+            children: [
+              for (var i = 0; i < shown.length; i++)
+                Positioned(
+                  left: i * 14.0,
+                  child: PetAvatarArt(
+                    species: shown[i].species,
+                    photoRef: shown[i].photoRef,
+                    size: 20,
+                    borderRadius: 10,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            text,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.secondary,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RemindMeBox extends StatelessWidget {
+  const _RemindMeBox({
+    required this.title,
+    required this.notifyLabel,
+    required this.enabled,
+    required this.options,
+    required this.selected,
+    required this.labelFor,
+    required this.onToggle,
+    required this.onSelect,
+  });
+
+  final String title;
+  final String notifyLabel;
+  final bool enabled;
+  final List<int> options;
+  final int selected;
+  final String Function(int minutes) labelFor;
+  final ValueChanged<bool> onToggle;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.secondary.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.secondary.withValues(alpha: 0.4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.secondary,
+                  ),
+                ),
+              ),
+              Switch(value: enabled, onChanged: onToggle),
+            ],
+          ),
+          if (enabled) ...[
+            Text(
+              notifyLabel,
+              style: theme.textTheme.labelSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: AppColors.secondary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final minutes in options)
+                  ChoiceChip(
+                    label: Text(labelFor(minutes)),
+                    selected: minutes == selected,
+                    showCheckmark: false,
+                    selectedColor: AppColors.secondary.withValues(alpha: 0.35),
+                    onSelected: (_) => onSelect(minutes),
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _TypeGrid extends StatelessWidget {
+  const _TypeGrid({
+    required this.selected,
+    required this.labelFor,
+    required this.moreLabel,
+    required this.onSelect,
+    required this.onMore,
+  });
+
+  final EventType selected;
+  final String Function(EventType type) labelFor;
+  final String moreLabel;
+  final ValueChanged<EventType> onSelect;
+  final VoidCallback onMore;
+
+  static const List<EventType> _types = [
+    EventType.vetVisit,
+    EventType.vaccine,
+    EventType.medication,
+    EventType.expense,
+    EventType.milestone,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    // A type picked from "More" is not one of the five tiles: show it on the
+    // More tile so the current type is always visible.
+    final fromMore = !_types.contains(selected);
+
+    Widget tile({
+      required IconData icon,
+      required Color color,
+      required String label,
+      required bool isSelected,
+      required VoidCallback onTap,
+    }) {
+      return PressableScale(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? color
+                : (isDark
+                      ? Colors.white.withValues(alpha: 0.10)
+                      : Colors.white.withValues(alpha: 0.6)),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected
+                  ? AppColors.ink.withValues(alpha: 0.35)
+                  : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
+              width: isSelected ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 18,
+                color: isSelected ? AppColors.ink : onSurface,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: isSelected ? AppColors.ink : onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final moreStyle = eventTypeStyle(selected);
+    return GridView.count(
+      crossAxisCount: 2,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 8,
+      crossAxisSpacing: 8,
+      childAspectRatio: 2.4,
+      children: [
+        for (final type in _types)
+          tile(
+            icon: eventTypeStyle(type).icon,
+            color: eventTypeStyle(type).tile,
+            label: labelFor(type),
+            isSelected: type == selected,
+            onTap: () => onSelect(type),
+          ),
+        tile(
+          icon: fromMore ? moreStyle.icon : Icons.more_horiz_rounded,
+          color: fromMore ? moreStyle.tile : AppColors.tileMore,
+          label: fromMore ? labelFor(selected) : moreLabel,
+          isSelected: fromMore,
+          onTap: onMore,
+        ),
+      ],
     );
   }
 }

@@ -31,48 +31,45 @@ enum EventCategory { dailyCare, health, money, memories, records }
 extension EventTypeX on EventType {
   /// Category is derived in code, never stored.
   EventCategory get category => switch (this) {
-        EventType.meal ||
-        EventType.water ||
-        EventType.walk ||
-        EventType.treat ||
-        EventType.potty =>
-          EventCategory.dailyCare,
-        EventType.vaccine ||
-        EventType.vetVisit ||
-        EventType.medication ||
-        EventType.weight ||
-        EventType.symptom ||
-        EventType.grooming =>
-          EventCategory.health,
-        EventType.expense => EventCategory.money,
-        EventType.milestone ||
-        EventType.photo ||
-        EventType.note ||
-        EventType.trip =>
-          EventCategory.memories,
-        EventType.document || EventType.renewal => EventCategory.records,
-      };
+    EventType.meal ||
+    EventType.water ||
+    EventType.walk ||
+    EventType.treat ||
+    EventType.potty => EventCategory.dailyCare,
+    EventType.vaccine ||
+    EventType.vetVisit ||
+    EventType.medication ||
+    EventType.weight ||
+    EventType.symptom ||
+    EventType.grooming => EventCategory.health,
+    EventType.expense => EventCategory.money,
+    EventType.milestone ||
+    EventType.photo ||
+    EventType.note ||
+    EventType.trip => EventCategory.memories,
+    EventType.document || EventType.renewal => EventCategory.records,
+  };
 
   String get label => switch (this) {
-        EventType.meal => 'Meal',
-        EventType.water => 'Water',
-        EventType.walk => 'Walk',
-        EventType.treat => 'Treat',
-        EventType.potty => 'Potty',
-        EventType.vaccine => 'Vaccine',
-        EventType.vetVisit => 'Vet visit',
-        EventType.medication => 'Medication',
-        EventType.weight => 'Weight',
-        EventType.symptom => 'Symptom',
-        EventType.grooming => 'Grooming',
-        EventType.expense => 'Expense',
-        EventType.milestone => 'Milestone',
-        EventType.photo => 'Photo',
-        EventType.note => 'Note',
-        EventType.trip => 'Trip',
-        EventType.document => 'Document',
-        EventType.renewal => 'Renewal',
-      };
+    EventType.meal => 'Meal',
+    EventType.water => 'Water',
+    EventType.walk => 'Walk',
+    EventType.treat => 'Treat',
+    EventType.potty => 'Potty',
+    EventType.vaccine => 'Vaccine',
+    EventType.vetVisit => 'Vet visit',
+    EventType.medication => 'Medication',
+    EventType.weight => 'Weight',
+    EventType.symptom => 'Symptom',
+    EventType.grooming => 'Grooming',
+    EventType.expense => 'Expense',
+    EventType.milestone => 'Milestone',
+    EventType.photo => 'Photo',
+    EventType.note => 'Note',
+    EventType.trip => 'Trip',
+    EventType.document => 'Document',
+    EventType.renewal => 'Renewal',
+  };
 }
 
 enum ReminderStatus { active, paused, done }
@@ -100,9 +97,11 @@ class Pets extends Table {
   TextColumn get breed => text().nullable()();
   DateTimeColumn get birthDate => dateTime().nullable()();
   DateTimeColumn get adoptionDate => dateTime().nullable()();
-  TextColumn get sizeClass => text().nullable()(); // body size: small, medium, large
-  TextColumn get foodPortion =>
-      text().withDefault(const Constant('medium'))(); // remembered: small, medium, large
+  TextColumn get sizeClass =>
+      text().nullable()(); // body size: small, medium, large
+  TextColumn get foodPortion => text().withDefault(
+    const Constant('medium'),
+  )(); // remembered: small, medium, large
   TextColumn get microchip => text().nullable()();
   TextColumn get photoRef => text().nullable()(); // local photo identifier
   TextColumn get notes => text().nullable()();
@@ -126,11 +125,14 @@ class Events extends Table {
   TextColumn get title => text()();
   TextColumn get note => text().nullable()();
   RealColumn get value => real().nullable()(); // e.g. weight in kg
-  IntColumn get amountMinor => integer().nullable()(); // cost in minor units (cents)
+  IntColumn get amountMinor =>
+      integer().nullable()(); // cost in minor units (cents)
   TextColumn get currency => text().nullable()();
   TextColumn get mediaRef => text().nullable()(); // local photo reference
   TextColumn get reminderId =>
       text().nullable()(); // set when created by completing a reminder
+  TextColumn get groupId =>
+      text().nullable()(); // shared by events created together for several pets
   TextColumn get createdBy => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get updatedAt => dateTime()();
@@ -145,7 +147,8 @@ class Reminders extends Table {
   TextColumn get householdId => text().references(Households, #id)();
   TextColumn get petId => text().references(Pets, #id)();
   TextColumn get title => text()();
-  TextColumn get eventType => textEnum<EventType>()(); // type created on completion
+  TextColumn get eventType =>
+      textEnum<EventType>()(); // type created on completion
   TextColumn get subtype => text().nullable()();
   DateTimeColumn get anchor =>
       dateTime()(); // first due date; later dates computed from it
@@ -153,6 +156,9 @@ class Reminders extends Table {
   TextColumn get repeatUnit => text().nullable()(); // day, week, month, year
   DateTimeColumn get nextDue => dateTime()();
   IntColumn get leadDays => integer().withDefault(const Constant(0))();
+  IntColumn get leadMinutes =>
+      integer().nullable()(); // notify-before in minutes; null = use leadDays
+  TextColumn get note => text().nullable()(); // copied to the event on completion
   TextColumn get status => textEnum<ReminderStatus>()();
   TextColumn get createdBy => text().nullable()();
   DateTimeColumn get createdAt => dateTime()();
