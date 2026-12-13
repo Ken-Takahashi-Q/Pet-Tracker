@@ -16,6 +16,7 @@ import '../../core/widgets/pet_photo_cropper.dart';
 import '../../core/widgets/pet_photo_image.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
+import 'planet_card.dart';
 
 /// Opens a Liquid Glass bottom sheet to edit [pet] or delete it.
 /// Returns `'saved'`, `'deleted'`, or `null`.
@@ -282,7 +283,28 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
       builder: (_) => _MarkPassedAwaySheet(pet: widget.pet),
     );
     if (result == true && mounted) {
+      final allPets =
+          ref.read(petsStreamProvider).valueOrNull ?? const <Pet>[];
+      final targetSpecies = widget.pet.species.trim().toLowerCase();
+      final friendNames = allPets
+          .where(
+            (p) =>
+                p.id != widget.pet.id &&
+                p.passedAwayAt != null &&
+                p.species.trim().toLowerCase() == targetSpecies,
+          )
+          .map((p) => p.name)
+          .toList();
+      final rootNav = Navigator.of(context, rootNavigator: true);
       Navigator.of(context).pop('saved');
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (rootNav.mounted) {
+        await showPlanetCard(
+          rootNav.context,
+          pet: widget.pet,
+          friendNames: friendNames,
+        );
+      }
     }
   }
 
@@ -608,51 +630,16 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                             isThai: s.isThai,
                           ),
                           const SizedBox(height: 12),
-                          _EditLabel(s.birthdayLabel, subtextColor),
-                          SizedBox(
-                            width: double.infinity,
-                            child: PressableScale(
-                              onTap: _pickBirthDate,
-                              child: GlassSurface(
-                                borderRadius: 16,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                                child: Text(
-                                  _formatDate(_birthDate, s),
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: onSurface,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          _EditLabel(s.adoptionDateLabel, subtextColor),
-                          SizedBox(
-                            width: double.infinity,
-                            child: PressableScale(
-                              onTap: _pickAdoptionDate,
-                              child: GlassSurface(
-                                borderRadius: 16,
-                                borderColor: _adoptionError != null
-                                    ? AppColors.overdue
-                                    : null,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                                child: Text(
-                                  _formatDate(_adoptionDate, s),
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    fontWeight: FontWeight.w700,
-                                    color: onSurface,
-                                  ),
-                                ),
-                              ),
-                            ),
+                          _BirthdayAdoptionRow(
+                            birthdayLabel: s.birthdayLabel,
+                            adoptionDateLabel: s.adoptionDateLabel,
+                            birthDateText: _formatDate(_birthDate, s),
+                            adoptionDateText: _formatDate(_adoptionDate, s),
+                            hasBirthDate: _birthDate != null,
+                            hasAdoptionDate: _adoptionDate != null,
+                            adoptionError: _adoptionError,
+                            onTapBirthDate: _pickBirthDate,
+                            onTapAdoptionDate: _pickAdoptionDate,
                           ),
                           InlineFieldError(message: _adoptionError),
                           const SizedBox(height: 12),
@@ -1216,6 +1203,124 @@ class _MarkPassedAwaySheetState extends ConsumerState<_MarkPassedAwaySheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _BirthdayAdoptionRow extends StatelessWidget {
+  const _BirthdayAdoptionRow({
+    required this.birthdayLabel,
+    required this.adoptionDateLabel,
+    required this.birthDateText,
+    required this.adoptionDateText,
+    required this.hasBirthDate,
+    required this.hasAdoptionDate,
+    required this.onTapBirthDate,
+    required this.onTapAdoptionDate,
+    this.adoptionError,
+  });
+
+  final String birthdayLabel;
+  final String adoptionDateLabel;
+  final String birthDateText;
+  final String adoptionDateText;
+  final bool hasBirthDate;
+  final bool hasAdoptionDate;
+  final String? adoptionError;
+  final VoidCallback onTapBirthDate;
+  final VoidCallback onTapAdoptionDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    final onSurface = theme.colorScheme.onSurface;
+
+    return Row(
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _EditLabel(birthdayLabel, subtextColor),
+              PressableScale(
+                onTap: onTapBirthDate,
+                child: GlassSurface(
+                  borderRadius: 16,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: SizedBox(
+                    height: 48,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            birthDateText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: hasBirthDate ? onSurface : subtextColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 16,
+                          color: subtextColor,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _EditLabel(adoptionDateLabel, subtextColor),
+              PressableScale(
+                onTap: onTapAdoptionDate,
+                child: GlassSurface(
+                  borderRadius: 16,
+                  borderColor: adoptionError != null ? AppColors.overdue : null,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: SizedBox(
+                    height: 48,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            adoptionDateText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: hasAdoptionDate ? onSurface : subtextColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          Icons.calendar_today_outlined,
+                          size: 16,
+                          color: subtextColor,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

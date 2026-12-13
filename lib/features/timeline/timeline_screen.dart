@@ -337,6 +337,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               child: _CategoryChip(
                 label: s.allMonths,
                 selected: activeMonth == null,
+                selectedColor: AppColors.peach.withValues(alpha: 0.38),
                 horizontalPadding: 8,
                 onTap: () => setState(() => _selectedMonth = null),
               ),
@@ -346,6 +347,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               child: _CategoryChip(
                 label: s.thisMonth,
                 selected: isThisMonthSelected,
+                selectedColor: AppColors.peach.withValues(alpha: 0.38),
                 horizontalPadding: 8,
                 onTap: () => setState(() => _selectedMonth = currentMonth),
               ),
@@ -357,6 +359,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                     ? '${s.shortMonthName(activeMonth.month)} ${activeMonth.year} ▾'
                     : '${s.selectMonth} ▾',
                 selected: isCustomMonthSelected,
+                selectedColor: AppColors.peach.withValues(alpha: 0.38),
                 horizontalPadding: 8,
                 onTap: () => _pickFilterMonth(s, availableMonths),
               ),

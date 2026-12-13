@@ -594,7 +594,7 @@ class AppStrings {
   String get latestWeight => isThai ? 'น้ำหนักล่าสุด' : 'Latest weight';
   String get upcomingTasks => isThai ? 'งานที่กำลังจะถึง' : 'Upcoming tasks';
   String get keyFacts => isThai ? 'ข้อมูลสำคัญ' : 'Key facts';
-  String get notSet => isThai ? 'ยังไม่ระบุ' : 'Not set';
+  String get notSet => isThai ? '-' : '-';
   String get nextReminders => isThai ? 'การแจ้งเตือนถัดไป' : 'NEXT REMINDERS';
   String get vaccinesVisitsCare =>
       isThai ? 'วัคซีน พบหมอ และการดูแล' : 'VACCINES, VISITS & CARE';
@@ -919,8 +919,8 @@ class AppStrings {
 
   // Pet gender
   String get genderLabel => isThai ? 'เพศ' : 'Gender';
-  String get genderMale => isThai ? 'ผู้' : 'Male';
-  String get genderFemale => isThai ? 'เมีย' : 'Female';
+  String get genderMale => isThai ? 'ชาย' : 'Male';
+  String get genderFemale => isThai ? 'หญิง' : 'Female';
   String genderDisplay(String? gender) => switch (gender) {
     'male' => genderMale,
     'female' => genderFemale,
@@ -1010,9 +1010,57 @@ class AppStrings {
   String rememberingPetTitle(String name) =>
       isThai ? 'ระลึกถึง $name' : 'Remembering $name';
   String get rememberingPetSubtitle =>
-      isThai ? 'ค่อยๆ ใช้เวลาตามที่ต้องการนะ' : 'Take all the time you need.';
+      isThai ? 'ค่อย ๆ ใช้เวลาตามที่ต้องการนะ' : 'Take all the time you need.';
   String get dismissAction => isThai ? 'ซ่อน' : 'Dismiss';
   String memoriesCountLabel(int count) => isThai
       ? '$count ความทรงจำ'
       : '$count ${count == 1 ? 'memory' : 'memories'}';
+
+  // Veterinary Record ID card (Pet Overview)
+  String get vetRecordHeader =>
+      isThai ? 'ประวัติสัตวแพทย์' : 'VETERINARY RECORD';
+  String get vetRecordBorn => isThai ? 'วันเกิด' : 'BORN';
+  String get vetRecordSize => isThai ? 'ขนาด' : 'SIZE';
+  String get vetRecordWeight => isThai ? 'น้ำหนัก' : 'WEIGHT';
+  String get vetRecordMicrochip => isThai ? 'ไมโครชิป' : 'MICROCHIP';
+  String get vetRecordVaccines => isThai ? 'วัคซีน' : 'VACCINES';
+  String get vetRecordNoVaccines =>
+      isThai ? 'ยังไม่มีประวัติวัคซีน' : 'No vaccine records yet';
+  String vetRecordNextDue(String date) =>
+      isThai ? 'ครั้งถัดไป $date' : 'Next $date';
+  String get vetRecordFooter => isThai
+      ? 'แชร์จาก Pet Tracker ข้อมูลบันทึกโดยเจ้าของสัตว์เลี้ยง'
+      : 'Shared from Pet Tracker. Information provided by the owner.';
+  String get createVetCard =>
+      isThai ? 'สร้างการ์ดสัตว์เลี้ยง' : 'Create vet card';
+  String get downloadVetCard =>
+      isThai ? 'ดาวน์โหลดการ์ดข้อมูล' : 'Download vet card';
+  String vetCardSavedSnack(String path) =>
+      isThai ? 'บันทึกรูปการ์ดแล้ว: $path' : 'Saved vet card: $path';
+  String get vetCardSaveFailed =>
+      isThai ? 'ไม่สามารถบันทึกการ์ดได้' : 'Could not save vet card';
+
+  // Pet Planet
+
+  String planetName(String species) => switch (species.trim().toLowerCase()) {
+    'dog' => isThai ? 'หมา' : 'Dog',
+    'cat' => isThai ? 'แมว' : 'Cat',
+    'rabbit' => isThai ? 'กระต่าย' : 'Rabbit',
+    'bird' => isThai ? 'นก' : 'Bird',
+    _ => isThai ? 'เพื่อนซี้' : 'Friends',
+  };
+  String planetTag(String planet) => isThai ? 'ดาว$planet' : '$planet planet';
+  String planetJoined(String pet, String planet) => isThai
+      ? '$pet ไปอยู่ที่ดาว$planetแล้ว'
+      : '$pet has joined the $planet planet';
+  String planetFriendsBody(String count, String planet, String pet) => isThai
+      ? 'ตอนนี้มีเพื่อนบนดาว$planetแล้ว $count ตัว $pet จะไม่โดดเดี่ยวเลย'
+      : 'There are already $count friends on the $planet planet. $pet will never be alone.';
+  String planetWithFamily(String pet, String names, String planet) => isThai
+      ? '$pet ไปอยู่กับ $names บนดาว$planet'
+      : '$pet joins $names on the $planet planet.';
+  String planetWelcome(String planet) =>
+      isThai ? 'ยินดีต้อนรับสู่ดาว$planet' : 'Welcome to the $planet planet.';
+  String get tapAnywhereToClose =>
+      isThai ? 'แตะที่ใดก็ได้เพื่อปิด' : 'Tap anywhere to close';
 }

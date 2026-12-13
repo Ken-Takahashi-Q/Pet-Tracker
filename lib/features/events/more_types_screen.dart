@@ -8,6 +8,7 @@ import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../data/local/tables.dart';
 import '../../domain/presets.dart';
+import '../pets/vet_record_card_sheet.dart';
 
 /// Selection returned from [MoreTypesScreen] so [AppShell] can open the
 /// matching [AddEventFormSheet] pre-populated with preset label and subtype.
@@ -160,6 +161,57 @@ class _MoreTypesScreenState extends ConsumerState<MoreTypesScreen> {
                     ],
                   ),
               ] else ...[
+                InkWell(
+                  borderRadius: BorderRadius.circular(18),
+                  onTap: () => showVetRecordCardSheet(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.secondary.withValues(
+                        alpha: theme.brightness == Brightness.dark ? 0.22 : 0.12,
+                      ),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: AppColors.secondary.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: AppColors.secondary.withValues(alpha: 0.18),
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Icon(
+                            Icons.badge_outlined,
+                            size: 18,
+                            color: AppColors.secondary,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            s.createVetCard,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: theme.colorScheme.onSurface,
+                            ),
+                          ),
+                        ),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 Text(
                   s.popular,
                   style: theme.textTheme.labelMedium?.copyWith(

@@ -637,7 +637,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
-    final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
+    final pets = (ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[])
+        .where((p) => p.passedAwayAt == null)
+        .toList();
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     final sheetColor = isDark

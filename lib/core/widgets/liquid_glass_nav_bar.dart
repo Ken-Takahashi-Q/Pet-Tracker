@@ -357,42 +357,16 @@ class _GlossyPlusOrb extends StatelessWidget {
             ),
           ],
         ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Top glossy glass highlight
-            Positioned(
-              top: 3,
-              left: 8,
-              right: 8,
-              height: 20,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white.withValues(alpha: 0.62),
-                        Colors.white.withValues(alpha: 0.0),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            AnimatedRotation(
-              turns: isOpen ? 0.125 : 0.0,
-              duration: const Duration(milliseconds: 240),
-              curve: Curves.easeOutBack,
-              child: const Icon(
-                Icons.add_rounded,
-                size: 30,
-                color: AppColors.ink,
-              ),
-            ),
-          ],
+        alignment: Alignment.center,
+        child: AnimatedRotation(
+          turns: isOpen ? 0.125 : 0.0,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutBack,
+          child: const Icon(
+            Icons.add_rounded,
+            size: 30,
+            color: AppColors.ink,
+          ),
         ),
       ),
     );
