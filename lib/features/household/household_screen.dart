@@ -268,7 +268,8 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final isDark = theme.brightness == Brightness.dark;
 
-    final household = ref.watch(activeHouseholdStreamProvider).valueOrNull;
+    final activeHouseholdAsync = ref.watch(activeHouseholdStreamProvider);
+    final household = activeHouseholdAsync.valueOrNull;
     final shareState = ref.watch(householdShareControllerProvider);
     final authUser = ref.watch(authProvider).user;
     final isSubscribed = ref.watch(isProProvider);
