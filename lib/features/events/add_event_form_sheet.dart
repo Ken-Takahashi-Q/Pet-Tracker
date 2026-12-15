@@ -548,12 +548,19 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
     final targetPets = selectedPets;
 
+    final db = ref.read(appDatabaseProvider);
     final matchedPreset = _selectedSubcategoryId == null
         ? null
         : presets
               .where((p) => p.type == _type && p.subcategoryId == _selectedSubcategoryId)
               .firstOrNull;
-    final derivedRawTitle = matchedPreset?.nameEn ?? _type.label;
+    final matchedCustom = _selectedSubcategoryId == null
+        ? null
+        : await db.getActivitySubcategory(_selectedSubcategoryId!);
+    final derivedRawTitle =
+        matchedPreset?.nameEn ??
+        matchedCustom?.displayName(isThai: s.isThai) ??
+        _type.label;
     final storedTitle = canonicalizeEventTitle(
       type: _type,
       rawTitle: derivedRawTitle,
@@ -565,7 +572,6 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
     setState(() => _saving = true);
     try {
-      final db = ref.read(appDatabaseProvider);
       final existing = widget.existingEvent;
       final existingRem = widget.existingReminder;
       late final String eventId;
@@ -930,6 +936,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         .toSet();
     final typeStyle = eventTypeStyle(_type);
     final matchingPresets = presets.where((p) => p.type == _type).toList();
+    final matchingCustomSubcategories =
+        ref.watch(activitySubcategoriesStreamProvider(_type)).valueOrNull ??
+        const [];
 
     return Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
@@ -1054,7 +1063,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                   setState(() => _repeatUnit = unit),
                             ),
                           ],
-                          if (matchingPresets.isNotEmpty) ...[
+                          if (matchingPresets.isNotEmpty ||
+                              matchingCustomSubcategories.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             _SheetLabel(s.eventSubcategoryLabel),
                             Wrap(
@@ -1080,6 +1090,24 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                         _selectedSubcategoryId = isAlreadySelected
                                             ? null
                                             : preset.subcategoryId;
+                                      });
+                                    },
+                                  ),
+                                for (final item in matchingCustomSubcategories)
+                                  ChoiceChip(
+                                    label: Text(item.displayName(isThai: s.isThai)),
+                                    selected: _selectedSubcategoryId == item.id,
+                                    showCheckmark: false,
+                                    visualDensity: VisualDensity.compact,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    selectedColor: typeStyle.tile,
+                                    onSelected: (_) {
+                                      setState(() {
+                                        _selectedSubcategoryId =
+                                            _selectedSubcategoryId == item.id
+                                                ? null
+                                                : item.id;
                                       });
                                     },
                                   ),
