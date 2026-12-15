@@ -244,7 +244,7 @@ class AppDatabase extends _$AppDatabase {
       if (householdIds.isNotEmpty) {
         await customStatement(
           'DELETE FROM activity_subcategories WHERE household_id IN (${List.filled(householdIds.length, '?').join(',')})',
-          householdIds.map(Variable.withString).toList(),
+          householdIds.toList(),
         );
         _notifySubcategoryChange();
         await (delete(
@@ -1435,16 +1435,14 @@ class AppDatabase extends _$AppDatabase {
       (id, household_id, event_type, name_en, name_th, created_by, created_at, updated_at, deleted_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)''',
       [
-        Variable.withString(id),
-        Variable.withString(householdId),
-        Variable.withString(eventType.name),
-        Variable.withString(en),
-        Variable.withString(th),
-        currentUserId == null
-            ? const Variable<String>(null)
-            : Variable.withString(currentUserId!),
-        Variable.withString(now.toIso8601String()),
-        Variable.withString(now.toIso8601String()),
+        id,
+        householdId,
+        eventType.name,
+        en,
+        th,
+        currentUserId,
+        now.toIso8601String(),
+        now.toIso8601String(),
       ],
     );
     _notifySubcategoryChange();
@@ -1508,10 +1506,10 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(
       'UPDATE activity_subcategories SET name_en = ?, name_th = ?, updated_at = ? WHERE id = ?',
       [
-        Variable.withString(en),
-        Variable.withString(th),
-        Variable.withString(DateTime.now().toUtc().toIso8601String()),
-        Variable.withString(id),
+        en,
+        th,
+        DateTime.now().toUtc().toIso8601String(),
+        id,
       ],
     );
     _notifySubcategoryChange();
@@ -1523,9 +1521,9 @@ class AppDatabase extends _$AppDatabase {
     await customStatement(
       'UPDATE activity_subcategories SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
       [
-        Variable.withString(now),
-        Variable.withString(now),
-        Variable.withString(id),
+        now,
+        now,
+        id,
       ],
     );
     _notifySubcategoryChange();
@@ -1554,19 +1552,15 @@ class AppDatabase extends _$AppDatabase {
         created_by=excluded.created_by, created_at=excluded.created_at,
         updated_at=excluded.updated_at, deleted_at=excluded.deleted_at''',
       [
-        Variable.withString(remote.id),
-        Variable.withString(remote.householdId),
-        Variable.withString(remote.eventType.name),
-        Variable.withString(remote.nameEn),
-        Variable.withString(remote.nameTh),
-        remote.createdBy == null
-            ? const Variable<String>(null)
-            : Variable.withString(remote.createdBy!),
-        Variable.withString(remote.createdAt.toUtc().toIso8601String()),
-        Variable.withString(remote.updatedAt.toUtc().toIso8601String()),
-        remote.deletedAt == null
-            ? const Variable<String>(null)
-            : Variable.withString(remote.deletedAt!.toUtc().toIso8601String()),
+        remote.id,
+        remote.householdId,
+        remote.eventType.name,
+        remote.nameEn,
+        remote.nameTh,
+        remote.createdBy,
+        remote.createdAt.toUtc().toIso8601String(),
+        remote.updatedAt.toUtc().toIso8601String(),
+        remote.deletedAt?.toUtc().toIso8601String(),
       ],
     );
     _notifySubcategoryChange();
