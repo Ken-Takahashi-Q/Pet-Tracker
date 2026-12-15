@@ -857,7 +857,8 @@ class FirestoreSyncCoordinator {
         final sharedSnapshot = await _db.getRecordsForHousehold(entry.key);
         if (sharedSnapshot.pets.isEmpty &&
             sharedSnapshot.events.isEmpty &&
-            sharedSnapshot.reminders.isEmpty) {
+            sharedSnapshot.reminders.isEmpty &&
+            sharedSnapshot.activitySubcategories.isEmpty) {
           continue;
         }
         await adapter.pushHouseholdSnapshot(
