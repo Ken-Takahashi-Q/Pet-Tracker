@@ -1378,6 +1378,14 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  Future<ActivitySubcategory?> getActivitySubcategory(String id) async {
+    final row = await customSelect(
+      'SELECT * FROM activity_subcategories WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      variables: [Variable.withString(id)],
+    ).getSingleOrNull();
+    return row == null ? null : _activitySubcategoryFromRow(row);
+  }
+
   Future<String> addActivitySubcategory({
     required String householdId,
     required EventType eventType,
