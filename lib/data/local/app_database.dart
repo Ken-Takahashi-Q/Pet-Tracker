@@ -29,7 +29,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   /// Version of the portable JSON export format (independent of SQLite schema).
-  static const int exportSchemaVersion = 4;
+  static const int exportSchemaVersion = 5;
 
   @override
   int get schemaVersion => 7;
