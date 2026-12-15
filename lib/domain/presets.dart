@@ -312,7 +312,7 @@ const presets = <Preset>[
     EventType.expense,
     'food_bag',
     'Food & treats',
-    'อาหารและขนม',
+    'ค่าอาหารและขนม',
     ['kibble', 'wet food', 'snack'],
     ['อาหาร', 'อาหารเม็ด', 'ขนม'],
   ),
