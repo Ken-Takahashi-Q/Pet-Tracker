@@ -216,6 +216,8 @@ void main() {
     expect(find.text('Title'), findsNothing);
 
     // Select 'Rabies' subcategory chip.
+    await tester.ensureVisible(find.text('Rabies'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Rabies'));
     await tester.pumpAndSettle();
 
