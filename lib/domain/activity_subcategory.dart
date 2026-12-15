@@ -1,4 +1,4 @@
-import '../../data/local/tables.dart';
+import '../data/local/tables.dart';
 
 /// Household-scoped user-defined event subcategory. [id] is immutable;
 /// localized names may be edited without changing historical references.
