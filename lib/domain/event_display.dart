@@ -21,23 +21,23 @@ const _weightPrefixAliases = <String>[
   'น้ำหนัก:',
 ];
 
-Preset? _presetForSubtype(String? subtype, {EventType? preferredType}) {
-  final sub = subtype?.trim();
+Preset? _presetForSubcategoryId(String? subcategoryId, {EventType? preferredType}) {
+  final sub = subcategoryId?.trim();
   if (sub == null || sub.isEmpty) return null;
   if (preferredType != null) {
     final exact = presets
-        .where((p) => p.type == preferredType && p.subtype == sub)
+        .where((p) => p.type == preferredType && p.subcategoryId == sub)
         .firstOrNull;
     if (exact != null) return exact;
   }
-  return presets.where((p) => p.subtype == sub).firstOrNull;
+  return presets.where((p) => p.subcategoryId == sub).firstOrNull;
 }
 
 Preset? _presetMatchingTitle(String trimmedLower, EventType type) {
   for (final p in presets) {
     if (p.type != type) continue;
-    if (p.label.toLowerCase() == trimmedLower ||
-        p.thaiLabel.toLowerCase() == trimmedLower) {
+    if (p.nameEn.toLowerCase() == trimmedLower ||
+        p.nameTh.toLowerCase() == trimmedLower) {
       return p;
     }
   }
@@ -56,8 +56,8 @@ MealSlot? _mealSlotMatchingTitle(String trimmedLower) {
   return null;
 }
 
-MealSlot? _mealSlotFromSubtype(String? subtype) {
-  final sub = subtype?.trim().toLowerCase();
+MealSlot? _mealSlotFromSubcategoryId(String? subcategoryId) {
+  final sub = subcategoryId?.trim().toLowerCase();
   if (sub == null || sub.isEmpty) return null;
   for (final slot in MealSlot.values) {
     if (slot.name.toLowerCase() == sub) return slot;
@@ -85,7 +85,7 @@ bool _isCanonicalWeightTitle(String trimmedLower) {
 String canonicalizeEventTitle({
   required EventType type,
   required String rawTitle,
-  String? subtype,
+  String? subcategoryId,
   double? valueKg,
 }) {
   final trimmed = rawTitle.trim();
@@ -106,16 +106,16 @@ String canonicalizeEventTitle({
     if (slotMatch != null) return slotMatch.label;
   }
 
-  final subtypePreset = _presetForSubtype(subtype, preferredType: type);
+  final subtypePreset = _presetForSubcategoryId(subcategoryId, preferredType: type);
   if (subtypePreset != null &&
-      (lower == subtypePreset.label.toLowerCase() ||
-          lower == subtypePreset.thaiLabel.toLowerCase())) {
-    return subtypePreset.label;
+      (lower == subtypePreset.nameEn.toLowerCase() ||
+          lower == subtypePreset.nameTh.toLowerCase())) {
+    return subtypePreset.nameEn;
   }
 
   final titlePreset = _presetMatchingTitle(lower, type);
   if (titlePreset != null) {
-    return titlePreset.label;
+    return titlePreset.nameEn;
   }
 
   if (_isDefaultTypeTitle(lower, type)) {
@@ -152,7 +152,7 @@ String localizedEventTitle(
       return s.mealSlotLabel(slotByTitle);
     }
     if (trimmed.isEmpty || _isDefaultTypeTitle(lower, event.type)) {
-      final slotBySubtype = _mealSlotFromSubtype(event.subtype);
+      final slotBySubtype = _mealSlotFromSubcategoryId(event.subcategoryId);
       if (slotBySubtype != null) {
         return s.mealSlotLabel(slotBySubtype);
       }
@@ -160,16 +160,16 @@ String localizedEventTitle(
   }
 
   final subtypePreset =
-      _presetForSubtype(event.subtype, preferredType: event.type);
+      _presetForSubcategoryId(event.subcategoryId, preferredType: event.type);
   if (subtypePreset != null &&
       (trimmed.isEmpty ||
-          lower == subtypePreset.label.toLowerCase() ||
-          lower == subtypePreset.thaiLabel.toLowerCase() ||
+          lower == subtypePreset.nameEn.toLowerCase() ||
+          lower == subtypePreset.nameTh.toLowerCase() ||
           _isDefaultTypeTitle(lower, event.type))) {
     return subtypePreset.displayLabel(isThai: s.isThai);
   }
 
-  if (event.subtype == null || event.subtype!.trim().isEmpty) {
+  if (event.subcategoryId == null || event.subcategoryId!.trim().isEmpty) {
     final matchingPreset = _presetMatchingTitle(lower, event.type);
     if (matchingPreset != null) {
       return matchingPreset.displayLabel(isThai: s.isThai);
@@ -190,11 +190,11 @@ String localizedReminderTitle(Reminder reminder, AppStrings s) {
   final lower = trimmed.toLowerCase();
 
   final subtypePreset =
-      _presetForSubtype(reminder.subtype, preferredType: reminder.eventType);
+      _presetForSubcategoryId(reminder.subcategoryId, preferredType: reminder.eventType);
   if (subtypePreset != null &&
       (trimmed.isEmpty ||
-          lower == subtypePreset.label.toLowerCase() ||
-          lower == subtypePreset.thaiLabel.toLowerCase() ||
+          lower == subtypePreset.nameEn.toLowerCase() ||
+          lower == subtypePreset.nameTh.toLowerCase() ||
           _isDefaultTypeTitle(lower, reminder.eventType))) {
     return subtypePreset.displayLabel(isThai: s.isThai);
   }
