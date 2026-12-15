@@ -98,7 +98,7 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
         householdId: widget.pet.householdId,
         petId: widget.pet.id,
         type: EventType.weight,
-        subtype: 'weigh_in',
+        subcategoryId: 'weigh_in',
         title: EventType.weight.label,
         value: double.parse(kg.toStringAsFixed(2)),
         occurredAt: widget.occurredAt ?? DateTime.now(),
