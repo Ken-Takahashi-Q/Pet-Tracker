@@ -18,7 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 Event _makeEvent({
   required EventType type,
   required String title,
-  String? subtype,
+  String? subcategoryId,
   double? value,
 }) {
   final now = DateTime.now();
@@ -27,7 +27,7 @@ Event _makeEvent({
     householdId: 'hh-1',
     petId: 'pet-1',
     type: type,
-    subtype: subtype,
+    subtype: subcategoryId,
     occurredAt: now,
     title: title,
     note: null,
@@ -68,13 +68,13 @@ void main() {
     final canonicalRabies = canonicalizeEventTitle(
       type: EventType.vaccine,
       rawTitle: 'วัคซีนพิษสุนัขบ้า',
-      subtype: 'rabies',
+      subcategoryId: 'rabies',
     );
     expect(canonicalRabies, 'Rabies');
 
     final rabiesEvent = _makeEvent(
       type: EventType.vaccine,
-      subtype: 'rabies',
+      subcategoryId: 'rabies',
       title: canonicalRabies,
     );
     expect(localizedEventTitle(rabiesEvent, en), 'Rabies');
@@ -90,7 +90,7 @@ void main() {
 
     final weightEvent = _makeEvent(
       type: EventType.weight,
-      subtype: 'weigh_in',
+      subcategoryId: 'weigh_in',
       title: canonicalWeight,
       value: 5.5,
     );
@@ -104,7 +104,7 @@ void main() {
     // Meal & Water translate in both directions (canonical or legacy title).
     final breakfast = _makeEvent(
       type: EventType.meal,
-      subtype: 'breakfast',
+      subcategoryId: 'breakfast',
       title: 'Breakfast',
     );
     expect(localizedEventTitle(breakfast, en), 'Breakfast');
@@ -121,12 +121,12 @@ void main() {
     final customTitle = canonicalizeEventTitle(
       type: EventType.vetVisit,
       rawTitle: 'Dr. Somchai Clinic',
-      subtype: 'checkup',
+      subcategoryId: 'checkup',
     );
     expect(customTitle, 'Dr. Somchai Clinic');
     final customEvent = _makeEvent(
       type: EventType.vetVisit,
-      subtype: 'checkup',
+      subcategoryId: 'checkup',
       title: customTitle,
     );
     expect(localizedEventTitle(customEvent, en), 'Dr. Somchai Clinic');
@@ -258,7 +258,7 @@ void main() {
 
     final saved = await tester.runAsync(() => db.watchTimeline(petId).first);
     expect(saved?.length, 1);
-    expect(saved?.single.subtype, 'rabies');
+    expect(saved?.single.subcategoryId, 'rabies');
     expect(saved?.single.title, 'Rabies');
     expect(saved?.single.note, 'Right shoulder');
   });
