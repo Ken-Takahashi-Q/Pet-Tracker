@@ -1413,7 +1413,9 @@ class AppDatabase extends _$AppDatabase {
         Variable.withString(eventType.name),
         Variable.withString(en),
         Variable.withString(th),
-        Variable.withString(currentUserId ?? ''),
+        currentUserId == null
+            ? const Variable<String>(null)
+            : Variable.withString(currentUserId!),
         Variable.withString(now.toIso8601String()),
         Variable.withString(now.toIso8601String()),
       ],
