@@ -173,6 +173,10 @@ void main() {
   testWidgets(
       'AddEventFormSheet hides ChoiceChip tick icons and allows unselecting subcategory',
       (tester) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     late String petId;
     await tester.runAsync(() async {
       final hId = await db.ensureLocalHousehold();
