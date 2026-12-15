@@ -1235,6 +1235,7 @@ class AppDatabase extends _$AppDatabase {
         pets: [],
         events: [],
         reminders: [],
+        activitySubcategories: [],
       );
     }
     final householdIds = {for (final h in householdRows) h.id};
@@ -1256,10 +1257,6 @@ class AppDatabase extends _$AppDatabase {
     final subcategoryRows = await customSelect(
       'SELECT * FROM activity_subcategories WHERE household_id IN (${List.filled(householdIds.length, '?').join(',')})',
       variables: householdIds.map(Variable.withString).toList(),
-    ).get();
-    final subcategoryRows = await customSelect(
-      'SELECT * FROM activity_subcategories WHERE household_id = ?',
-      variables: [Variable.withString(householdId)],
     ).get();
     final reminderRows = petIds.isEmpty
         ? const <Reminder>[]
@@ -1305,6 +1302,10 @@ class AppDatabase extends _$AppDatabase {
                     e.petId.isIn(petIds),
               ))
               .get();
+    final subcategoryRows = await customSelect(
+      'SELECT * FROM activity_subcategories WHERE household_id = ?',
+      variables: [Variable.withString(householdId)],
+    ).get();
     final reminderRows = petIds.isEmpty
         ? const <Reminder>[]
         : await (select(reminders)..where(
