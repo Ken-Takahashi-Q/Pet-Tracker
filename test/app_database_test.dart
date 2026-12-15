@@ -117,6 +117,92 @@ void main() {
     expect(updated.nextDue.isAfter(originalDue), isTrue);
   });
 
+  test('custom subcategory keeps stable ID through rename and delete', () async {
+    final householdId = await db.ensureLocalHousehold();
+    final petId = await db.addPet(
+      householdId: householdId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+    final categoryId = await db.addActivitySubcategory(
+      householdId: householdId,
+      eventType: EventType.vaccine,
+      nameEn: 'Dental vaccine',
+      nameTh: 'วัคซีนทันตกรรม',
+    );
+    final eventId = await db.addEvent(
+      householdId: householdId,
+      petId: petId,
+      type: EventType.vaccine,
+      title: 'Dental vaccine',
+      subcategoryId: categoryId,
+    );
+
+    await db.renameActivitySubcategory(
+      id: categoryId,
+      nameEn: 'Dental care',
+      nameTh: 'ดูแลฟัน',
+    );
+    final renamed = await db.getActivitySubcategory(categoryId);
+    expect(renamed, isNotNull);
+    expect(renamed!.id, categoryId);
+    expect(renamed.nameEn, 'Dental care');
+    expect(renamed.nameTh, 'ดูแลฟัน');
+
+    final savedEvent = (await db.watchTimeline(petId).first)
+        .singleWhere((event) => event.id == eventId);
+    expect(savedEvent.subcategoryId, categoryId);
+
+    await db.softDeleteActivitySubcategory(categoryId);
+    expect(
+      await db.watchActivitySubcategories(
+        householdId,
+        type: EventType.vaccine,
+      ).first,
+      isEmpty,
+    );
+    final historyAfterDelete = (await db.watchTimeline(petId).first)
+        .singleWhere((event) => event.id == eventId);
+    expect(historyAfterDelete.subcategoryId, categoryId);
+  });
+
+  test('custom subcategory rejects duplicate localized names', () async {
+    final householdId = await db.ensureLocalHousehold();
+    await db.addActivitySubcategory(
+      householdId: householdId,
+      eventType: EventType.expense,
+      nameEn: 'Food',
+      nameTh: 'อาหาร',
+    );
+    await expectLater(
+      db.addActivitySubcategory(
+        householdId: householdId,
+        eventType: EventType.expense,
+        nameEn: 'food',
+        nameTh: 'อาหารอื่น',
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('custom subcategories are included in household sync snapshots', () async {
+    const userId = 'subcategory-test-user';
+    db.currentUserId = userId;
+    final householdId = await db.createLocalHousehold(
+      ownerUserId: userId,
+      name: 'Test home',
+    );
+    final categoryId = await db.addActivitySubcategory(
+      householdId: householdId,
+      eventType: EventType.vetVisit,
+      nameEn: 'Dental check',
+      nameTh: 'ตรวจฟัน',
+    );
+    final snapshot = await db.getAllRecordsForUser(userId);
+    expect(snapshot.activitySubcategories, hasLength(1));
+    expect(snapshot.activitySubcategories.single.id, categoryId);
+  });
+
   test('watchLatestWeight returns most recent weight entry', () async {
     final householdId = await db.ensureLocalHousehold();
     final petId = await db.addPet(
