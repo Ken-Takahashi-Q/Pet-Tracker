@@ -108,6 +108,8 @@ class AppDatabase extends _$AppDatabase {
 
   final StreamController<void> _localChangesController =
       StreamController<void>.broadcast();
+  final StreamController<void> _subcategoryChangesController =
+      StreamController<void>.broadcast();
 
   /// Emits whenever a local mutation occurs that should be pushed to remote sync.
   Stream<void> get localChanges => _localChangesController.stream;
@@ -115,6 +117,12 @@ class AppDatabase extends _$AppDatabase {
   void _notifyLocalChange() {
     if (!_localChangesController.isClosed) {
       _localChangesController.add(null);
+    }
+  }
+
+  void _notifySubcategoryChange() {
+    if (!_subcategoryChangesController.isClosed) {
+      _subcategoryChangesController.add(null);
     }
   }
 
@@ -130,6 +138,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   Future<void> close() async {
     await _localChangesController.close();
+    await _subcategoryChangesController.close();
     return super.close();
   }
 
@@ -1354,9 +1363,23 @@ class AppDatabase extends _$AppDatabase {
       variables.add(Variable.withString(type.name));
     }
     sql.write(' ORDER BY name_en COLLATE NOCASE');
-    return customSelect(sql.toString(), variables: variables)
-        .watch()
-        .map((rows) => rows.map(_activitySubcategoryFromRow).toList());
+    return _watchActivitySubcategories(sql.toString(), variables);
+  }
+
+  Stream<List<ActivitySubcategory>> _watchActivitySubcategories(
+    String sql,
+    List<Variable<Object>> variables,
+  ) async* {
+    Future<List<ActivitySubcategory>> readRows() async {
+      final rows = await customSelect(sql, variables: variables).get();
+      return rows.map(_activitySubcategoryFromRow).toList();
+    }
+
+    yield await readRows();
+    await for (final _ in _subcategoryChangesController.stream) {
+      yield await readRows();
+    }
+  }
   }
 
   ActivitySubcategory _activitySubcategoryFromRow(QueryRow row) {
@@ -1420,6 +1443,7 @@ class AppDatabase extends _$AppDatabase {
         Variable.withString(now.toIso8601String()),
       ],
     );
+    _notifySubcategoryChange();
     _notifyLocalChange();
     return id;
   }
@@ -1483,6 +1507,7 @@ class AppDatabase extends _$AppDatabase {
         Variable.withString(id),
       ],
     );
+    _notifySubcategoryChange();
     _notifyLocalChange();
   }
 
@@ -1496,6 +1521,7 @@ class AppDatabase extends _$AppDatabase {
         Variable.withString(id),
       ],
     );
+    _notifySubcategoryChange();
     _notifyLocalChange();
   }
 
@@ -1534,6 +1560,7 @@ class AppDatabase extends _$AppDatabase {
             : Variable.withString(remote.deletedAt!.toUtc().toIso8601String()),
       ],
     );
+    _notifySubcategoryChange();
   }
 
   /// Watches the active household row by [householdId].
