@@ -1646,7 +1646,16 @@ class AppDatabase extends _$AppDatabase {
           .write(
             RemindersCompanion(deletedAt: Value(now), updatedAt: Value(now)),
           );
+      await customStatement(
+        'UPDATE activity_subcategories SET deleted_at = ?, updated_at = ? WHERE household_id = ? AND deleted_at IS NULL',
+        [
+          now.toUtc().toIso8601String(),
+          now.toUtc().toIso8601String(),
+          householdId,
+        ],
+      );
     });
+    _notifySubcategoryChange();
     _notifyLocalChange();
   }
 
