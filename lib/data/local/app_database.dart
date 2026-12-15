@@ -376,6 +376,7 @@ class AppDatabase extends _$AppDatabase {
     String? mediaRef,
     String? reminderId,
     String? groupId,
+    bool notify = true,
   }) async {
     final now = DateTime.now();
     final id = _uuid.v4();
@@ -400,7 +401,7 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: now,
       ),
     );
-    _notifyLocalChange();
+    if (notify) _notifyLocalChange();
     return id;
   }
 
@@ -663,44 +664,74 @@ class AppDatabase extends _$AppDatabase {
         .watch();
   }
 
-  /// Completes a reminder atomically: logs an event stamped now and advances
-  /// [nextDue] (or marks one-off reminders as done). Returns the created event ID.
+  /// Finds an event created from the same reminder snapshot. This makes
+  /// completion/skip safe against double taps and stale UI snapshots.
+  Future<Event?> _eventForReminderSnapshot(Reminder reminder) {
+    return (select(events)
+          ..where(
+            (e) =>
+                e.reminderId.equals(reminder.id) &
+                e.deletedAt.isNull() &
+                e.createdAt.isBiggerOrEqualValue(reminder.updatedAt),
+          )
+          ..orderBy([(e) => OrderingTerm.desc(e.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  /// Completes a reminder atomically and idempotently.
   Future<String> completeReminder(Reminder reminder) async {
     final eventId = await transaction(() async {
+      final current = await (select(reminders)
+            ..where((r) => r.id.equals(reminder.id))
+            ..limit(1))
+          .getSingleOrNull();
+      if (current == null || current.deletedAt != null) {
+        throw StateError('Reminder no longer exists.');
+      }
+      if (current.status != ReminderStatus.active ||
+          current.nextDue != reminder.nextDue) {
+        final existing = await _eventForReminderSnapshot(reminder);
+        if (existing != null && existing.note != 'Skipped') {
+          return existing.id;
+        }
+        throw StateError('Reminder has changed. Refresh before completing it.');
+      }
+
       final now = DateTime.now();
-      final eventId = await addEvent(
-        householdId: reminder.householdId,
-        petId: reminder.petId,
-        type: reminder.eventType,
-        subcategoryId: reminder.subcategoryId,
-        title: reminder.title,
-        note: reminder.note,
+      final createdEventId = await addEvent(
+        householdId: current.householdId,
+        petId: current.petId,
+        type: current.eventType,
+        subcategoryId: current.subcategoryId,
+        title: current.title,
+        note: current.note,
         occurredAt: now,
-        reminderId: reminder.id,
+        reminderId: current.id,
+        notify: false,
       );
 
-      final every = reminder.repeatEvery;
-      final unit = reminder.repeatUnit;
+      final every = current.repeatEvery;
+      final unit = current.repeatUnit;
       if (every != null && every > 0 && unit != null) {
         final nextDue = advanceReminderDate(
-          reminder.nextDue,
+          current.nextDue,
           every,
           unit,
-          anchorDay: reminder.anchor.day,
+          anchorDay: current.anchor.day,
         );
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(nextDue: Value(nextDue), updatedAt: Value(now)),
         );
       } else {
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(
             status: const Value(ReminderStatus.done),
             updatedAt: Value(now),
           ),
         );
       }
-
-      return eventId;
+      return createdEventId;
     });
     _notifyLocalChange();
     return eventId;
@@ -859,44 +890,59 @@ class AppDatabase extends _$AppDatabase {
     _notifyLocalChange();
   }
 
-  /// Skips the current occurrence: logs a skipped event for an honest record
-  /// and advances [nextDue] (or marks one-off reminders as done).
+  /// Skips the current occurrence atomically and idempotently.
   Future<String> skipReminder(Reminder reminder) async {
     final eventId = await transaction(() async {
+      final current = await (select(reminders)
+            ..where((r) => r.id.equals(reminder.id))
+            ..limit(1))
+          .getSingleOrNull();
+      if (current == null || current.deletedAt != null) {
+        throw StateError('Reminder no longer exists.');
+      }
+      if (current.status != ReminderStatus.active ||
+          current.nextDue != reminder.nextDue) {
+        final existing = await _eventForReminderSnapshot(reminder);
+        if (existing != null && existing.note == 'Skipped') {
+          return existing.id;
+        }
+        throw StateError('Reminder has changed. Refresh before skipping it.');
+      }
+
       final now = DateTime.now();
-      final eventId = await addEvent(
-        householdId: reminder.householdId,
-        petId: reminder.petId,
-        type: reminder.eventType,
-        subcategoryId: reminder.subcategoryId,
-        title: reminder.title,
+      final createdEventId = await addEvent(
+        householdId: current.householdId,
+        petId: current.petId,
+        type: current.eventType,
+        subcategoryId: current.subcategoryId,
+        title: current.title,
         note: 'Skipped',
         occurredAt: now,
-        reminderId: reminder.id,
+        reminderId: current.id,
+        notify: false,
       );
 
-      final every = reminder.repeatEvery;
-      final unit = reminder.repeatUnit;
+      final every = current.repeatEvery;
+      final unit = current.repeatUnit;
       if (every != null && every > 0 && unit != null) {
         final nextDue = advanceReminderDate(
-          reminder.nextDue,
+          current.nextDue,
           every,
           unit,
-          anchorDay: reminder.anchor.day,
+          anchorDay: current.anchor.day,
         );
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(nextDue: Value(nextDue), updatedAt: Value(now)),
         );
       } else {
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(
             status: const Value(ReminderStatus.done),
             updatedAt: Value(now),
           ),
         );
       }
-
-      return eventId;
+      return createdEventId;
     });
     _notifyLocalChange();
     return eventId;
