@@ -225,6 +225,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> clearAllLocalData() async {
     await transaction(() async {
       await customStatement('DELETE FROM activity_subcategories');
+      _notifySubcategoryChange();
       await delete(reminders).go();
       await delete(events).go();
       await delete(pets).go();
@@ -245,6 +246,7 @@ class AppDatabase extends _$AppDatabase {
           'DELETE FROM activity_subcategories WHERE household_id IN (${List.filled(householdIds.length, '?').join(',')})',
           variables: householdIds.map(Variable.withString).toList(),
         );
+        _notifySubcategoryChange();
         await (delete(
           reminders,
         )..where((r) => r.householdId.isIn(householdIds))).go();
