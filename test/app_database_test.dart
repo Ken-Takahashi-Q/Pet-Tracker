@@ -40,7 +40,7 @@ void main() {
     expect(events.first.id, mealEventId);
     expect(events.first.type, EventType.meal);
     expect(events.first.title, 'Dinner');
-    expect(events.first.subtype, 'large');
+    expect(events.first.subcategoryId, 'large');
 
     await db.softDeleteEvent(mealEventId);
     final afterDelete = await db.watchTimeline(petId).first;
@@ -382,7 +382,7 @@ void main() {
       petId: petId,
       title: 'Annual Vet Check',
       eventType: EventType.vetVisit,
-      subtype: 'checkup',
+      subcategoryId: 'checkup',
       nextDue: updatedDue,
       repeatEvery: 1,
       repeatUnit: 'year',
@@ -392,7 +392,7 @@ void main() {
     expect(row.id, reminderId);
     expect(row.title, 'Annual Vet Check');
     expect(row.eventType, EventType.vetVisit);
-    expect(row.subtype, 'checkup');
+    expect(row.subcategoryId, 'checkup');
     expect(row.nextDue, updatedDue);
     expect(row.repeatEvery, 1);
     expect(row.repeatUnit, 'year');
