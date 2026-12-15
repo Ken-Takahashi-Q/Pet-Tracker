@@ -244,7 +244,7 @@ class AppDatabase extends _$AppDatabase {
       if (householdIds.isNotEmpty) {
         await customStatement(
           'DELETE FROM activity_subcategories WHERE household_id IN (${List.filled(householdIds.length, '?').join(',')})',
-          variables: householdIds.map(Variable.withString).toList(),
+          householdIds.map(Variable.withString).toList(),
         );
         _notifySubcategoryChange();
         await (delete(
@@ -1381,7 +1381,6 @@ class AppDatabase extends _$AppDatabase {
     await for (final _ in _subcategoryChangesController.stream) {
       yield await readRows();
     }
-  }
   }
 
   ActivitySubcategory _activitySubcategoryFromRow(QueryRow row) {
