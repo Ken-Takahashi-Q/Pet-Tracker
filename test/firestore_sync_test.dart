@@ -50,11 +50,18 @@ void main() {
       name: 'Mochi',
       species: 'dog',
     );
+    final vaccineCategoryId = await db.addActivitySubcategory(
+      householdId: h1,
+      eventType: EventType.vaccine,
+      nameEn: 'Annual booster',
+      nameTh: 'วัคซีนประจำปี',
+    );
     await db.addEvent(
       householdId: h1,
       petId: pet1,
       type: EventType.vaccine,
       title: 'Rabies',
+      subcategoryId: vaccineCategoryId,
     );
     await db.addReminder(
       householdId: h1,
@@ -67,6 +74,7 @@ void main() {
 
     expect(remote.store[email1]?.pets.length, 1);
     expect(remote.store[email1]?.pets.single.name, 'Mochi');
+    expect(remote.store[email1]?.activitySubcategories.single.id, vaccineCategoryId);
 
     // 2. Email 1 logs out, Email 2 logs in on the same device.
     db.currentUserId = null;
@@ -109,6 +117,12 @@ void main() {
         await freshDb.watchUpcomingReminders(restoredHousehold).first;
     expect(restoredReminders.length, 1);
     expect(restoredReminders.single.title, 'Booster');
+    final restoredCategories = await freshDb.watchActivitySubcategories(
+      restoredHousehold,
+      type: EventType.vaccine,
+    ).first;
+    expect(restoredCategories.single.id, vaccineCategoryId);
+    expect(restoredCategories.single.nameTh, 'วัคซีนประจำปี');
   });
 
   test('getAllRecordsForUser strictly excludes foreign and invited household records',
