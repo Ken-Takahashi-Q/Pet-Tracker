@@ -47,6 +47,45 @@ void main() {
     expect(afterDelete, isEmpty);
   });
 
+  test('completeReminder and skipReminder are idempotent for stale snapshots',
+      () async {
+    final householdId = await db.ensureLocalHousehold();
+    final petId = await db.addPet(
+      householdId: householdId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+
+    final completeId = await db.addReminder(
+      householdId: householdId,
+      petId: petId,
+      title: 'One-off checkup',
+      eventType: EventType.vetVisit,
+      nextDue: DateTime(2027, 1, 10, 9),
+    );
+    final skipId = await db.addReminder(
+      householdId: householdId,
+      petId: petId,
+      title: 'One-off vaccine',
+      eventType: EventType.vaccine,
+      nextDue: DateTime(2027, 1, 11, 9),
+    );
+    final reminders = await db.watchUpcomingReminders(householdId).first;
+    final completeSnapshot = reminders.firstWhere((r) => r.id == completeId);
+    final skipSnapshot = reminders.firstWhere((r) => r.id == skipId);
+
+    final firstComplete = await db.completeReminder(completeSnapshot);
+    final secondComplete = await db.completeReminder(completeSnapshot);
+    final firstSkip = await db.skipReminder(skipSnapshot);
+    final secondSkip = await db.skipReminder(skipSnapshot);
+
+    expect(secondComplete, firstComplete);
+    expect(secondSkip, firstSkip);
+    final events = await db.watchTimeline(petId).first;
+    expect(events.where((e) => e.reminderId == completeId).length, 1);
+    expect(events.where((e) => e.reminderId == skipId).length, 1);
+  });
+
   test('suggested reminders complete into events and advance nextDue',
       () async {
     final householdId = await db.ensureLocalHousehold();
