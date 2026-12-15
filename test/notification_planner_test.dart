@@ -99,7 +99,7 @@ void main() {
     expect(items.length, 1);
     expect(items.first.reminderId, 'rem-lead');
     expect(items.first.scheduledAt, DateTime(2027, 3, 12, 9, 0));
-    expect(items.first.body, 'Due in 3 days');
+    expect(items.first.body, 'In 3 days');
   });
 
   test('generates deterministic non-negative notification IDs', () {
@@ -128,7 +128,7 @@ void main() {
     );
 
     expect(items.single.scheduledAt, DateTime(2027, 3, 10, 11, 30));
-    expect(items.single.body, 'Due in 30 minutes');
+    expect(items.single.body, 'In 30 minutes');
   });
 
   test(
