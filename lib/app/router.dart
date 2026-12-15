@@ -10,6 +10,7 @@ import '../features/pets/create_pet_screen.dart';
 import '../features/pets/pet_profile_screen.dart';
 import '../features/reminders/reminders_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/subcategory_management_screen.dart';
 import 'app_shell.dart';
 import 'routes.dart';
 
@@ -87,6 +88,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.settings,
         builder: (context, state) => const SettingsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.subcategories,
+        builder: (context, state) => const SubcategoryManagementScreen(),
       ),
       GoRoute(
         path: AppRoutes.moreEventTypes,
