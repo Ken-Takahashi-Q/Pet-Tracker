@@ -46,6 +46,7 @@ class _SubcategoryManagementScreenState
             children: [
               TextFormField(
                 controller: enController,
+                maxLength: 80,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(labelText: 'English name'),
                 validator: (value) =>
@@ -56,6 +57,7 @@ class _SubcategoryManagementScreenState
               const SizedBox(height: 12),
               TextFormField(
                 controller: thController,
+                maxLength: 80,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: InputDecoration(
                   labelText: s.isThai ? 'ชื่อภาษาไทย' : 'Thai name',
