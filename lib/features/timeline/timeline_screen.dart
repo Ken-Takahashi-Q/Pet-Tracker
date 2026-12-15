@@ -1587,7 +1587,7 @@ class _EventDetailSheet extends ConsumerWidget {
                     children: [
                       _DetailLine(
                         s.eventDetailDate,
-                        s.shortDate(event.occurredAt),
+                        '${s.shortDate(event.occurredAt)} ${event.occurredAt.year}',
                       ),
                       if (event.value != null)
                         _DetailLine(
