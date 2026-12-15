@@ -201,7 +201,7 @@ class _SubcategoryManagementScreenState
                         ),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<EventType>(
-                          value: _selectedType,
+                          initialValue: _selectedType,
                           isExpanded: true,
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
