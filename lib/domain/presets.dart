@@ -5,21 +5,21 @@ import '../data/local/tables.dart';
 class Preset {
   const Preset(
     this.type,
-    this.subtype,
-    this.label,
-    this.thaiLabel, [
+    this.subcategoryId,
+    this.nameEn,
+    this.nameTh, [
     this.keywords = const [],
     this.thaiKeywords = const [],
   ]);
 
   final EventType type;
-  final String subtype;
-  final String label;
-  final String thaiLabel;
+  final String subcategoryId;
+  final String nameEn;
+  final String nameTh;
   final List<String> keywords;
   final List<String> thaiKeywords;
 
-  String displayLabel({required bool isThai}) => isThai ? thaiLabel : label;
+  String displayLabel({required bool isThai}) => isThai ? nameTh : nameEn;
 }
 
 const presets = <Preset>[
@@ -506,6 +506,13 @@ const presets = <Preset>[
   ),
 ];
 
+/// Resolves a stable subcategory ID within an optional event type.
+Preset? presetForSubcategoryId(String id, {EventType? type}) {
+  return presets
+      .where((p) => p.subcategoryId == id && (type == null || p.type == type))
+      .firstOrNull;
+}
+
 /// Matches preset EN/TH labels, keywords, and type names.
 List<Preset> searchPresets(String query) {
   final q = query.trim().toLowerCase();
@@ -513,8 +520,8 @@ List<Preset> searchPresets(String query) {
   return presets
       .where(
         (p) =>
-            p.label.toLowerCase().contains(q) ||
-            p.thaiLabel.toLowerCase().contains(q) ||
+            p.nameEn.toLowerCase().contains(q) ||
+            p.nameTh.toLowerCase().contains(q) ||
             p.type.name.toLowerCase().contains(q) ||
             p.keywords.any((k) => k.toLowerCase().contains(q)) ||
             p.thaiKeywords.any((k) => k.toLowerCase().contains(q)),
@@ -522,10 +529,14 @@ List<Preset> searchPresets(String query) {
       .toList();
 }
 
-/// Returns the localized subcategory label for [subtype], falling back to a
-/// cleaned string if no preset matches.
-String presetLabelForSubtype(String subtype, {required bool isThai}) {
-  final match = presets.where((p) => p.subtype == subtype).firstOrNull;
+/// Resolves a localized display name from a stable subcategory ID.
+String subcategoryNameForId(String subcategoryId, {required bool isThai}) {
+  final match = presetForSubcategoryId(subcategoryId);
   if (match != null) return match.displayLabel(isThai: isThai);
-  return subtype.replaceAll('_', ' ');
+  return subcategoryId.replaceAll('_', ' ');
 }
+
+/// Backward-compatible helper for callers not yet migrated.
+@Deprecated('Use subcategoryNameForId; subtype values are stable IDs.')
+String presetLabelForSubtype(String subtype, {required bool isThai}) =>
+    subcategoryNameForId(subtype, isThai: isThai);
