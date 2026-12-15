@@ -38,7 +38,7 @@ Future<String?> showAddEventFormSheet(
   required EventType type,
   String? initialPetId,
   String? presetTitle,
-  String? presetSubtype,
+  String? presetSubcategoryId,
   DateTime? initialDate,
   Event? existingEvent,
   Reminder? existingReminder,
@@ -54,7 +54,7 @@ Future<String?> showAddEventFormSheet(
       type: type,
       initialPetId: initialPetId,
       presetTitle: presetTitle,
-      presetSubtype: presetSubtype,
+      presetSubcategoryId: presetSubcategoryId,
       initialDate: initialDate,
       existingEvent: existingEvent,
       existingReminder: existingReminder,
@@ -69,7 +69,7 @@ class _AddEventFormSheet extends ConsumerStatefulWidget {
     required this.type,
     this.initialPetId,
     this.presetTitle,
-    this.presetSubtype,
+    this.presetSubcategoryId,
     this.initialDate,
     this.existingEvent,
     this.existingReminder,
@@ -80,7 +80,7 @@ class _AddEventFormSheet extends ConsumerStatefulWidget {
   final EventType type;
   final String? initialPetId;
   final String? presetTitle;
-  final String? presetSubtype;
+  final String? presetSubcategoryId;
   final DateTime? initialDate;
   final Event? existingEvent;
   final Reminder? existingReminder;
@@ -99,7 +99,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   final Set<String> _selectedPetIds = <String>{};
   bool _petsInitialized = false;
   bool _splitCostEqually = true;
-  String? _selectedSubtype;
+  String? _selectedSubcategoryId;
   DateTime _occurredAt = DateTime.now();
   String _weightUnit = 'kg';
   bool _remindMe = true;
@@ -141,7 +141,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     if (existing != null) {
       _selectedPetIds.add(existing.petId);
       _petsInitialized = true;
-      _selectedSubtype = existing.subtype;
+      _selectedSubcategoryId = existing.subcategoryId;
       _occurredAt = existing.occurredAt;
       if (existing.value != null) {
         _weightController.text = existing.value!.toStringAsFixed(1);
@@ -160,7 +160,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       _type = existingRem.eventType;
       _selectedPetIds.add(existingRem.petId);
       _petsInitialized = true;
-      _selectedSubtype = existingRem.subtype;
+      _selectedSubcategoryId = existingRem.subcategoryId;
       final occ = widget.occurrenceDate;
       _occurredAt = occ != null
           ? DateTime(
@@ -192,7 +192,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         _noteController.text = existingRem.note!;
       }
     } else {
-      _selectedSubtype = widget.presetSubtype;
+      _selectedSubcategoryId = widget.presetSubcategoryId;
       _weightUnit = ref.read(weightUnitProvider);
       if (widget.initialDate != null) {
         _occurredAt = widget.initialDate!;
@@ -267,7 +267,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
     setState(() {
       _type = pick.type;
-      _selectedSubtype = pick.subtype;
+      _selectedSubcategoryId = pick.subcategoryId;
     });
   }
 
@@ -548,16 +548,16 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
     final targetPets = selectedPets;
 
-    final matchedPreset = _selectedSubtype == null
+    final matchedPreset = _selectedSubcategoryId == null
         ? null
         : presets
-              .where((p) => p.type == _type && p.subtype == _selectedSubtype)
+              .where((p) => p.type == _type && p.subcategoryId == _selectedSubcategoryId)
               .firstOrNull;
-    final derivedRawTitle = matchedPreset?.label ?? _type.label;
+    final derivedRawTitle = matchedPreset?.nameEn ?? _type.label;
     final storedTitle = canonicalizeEventTitle(
       type: _type,
       rawTitle: derivedRawTitle,
-      subtype: _selectedSubtype,
+      subcategoryId: _selectedSubcategoryId,
       valueKg: weightKg,
     );
 
@@ -575,7 +575,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         final repeatEvery = repeatUnit != null ? 1 : null;
         final noteVal = note.isEmpty ? null : note;
         final finalTitle = (_type == existingRem.eventType &&
-                _selectedSubtype == existingRem.subtype &&
+                _selectedSubcategoryId == existingRem.subcategoryId &&
                 existingRem.title.trim().isNotEmpty)
             ? existingRem.title
             : storedTitle;
@@ -592,7 +592,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               petId: pet.id,
               title: finalTitle,
               eventType: _type,
-              subtype: _selectedSubtype,
+              subcategoryId: _selectedSubcategoryId,
               nextDue: _occurredAt,
               leadDays: 0,
               leadMinutes: leadMins,
@@ -610,7 +610,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             petId: primaryPet.id,
             title: finalTitle,
             eventType: _type,
-            subtype: _selectedSubtype,
+            subcategoryId: _selectedSubcategoryId,
             nextDue: _occurredAt,
             repeatEvery: repeatEvery,
             repeatUnit: repeatUnit,
@@ -627,7 +627,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               petId: pet.id,
               title: finalTitle,
               eventType: _type,
-              subtype: _selectedSubtype,
+              subcategoryId: _selectedSubcategoryId,
               nextDue: _occurredAt,
               repeatEvery: repeatEvery,
               repeatUnit: repeatUnit,
@@ -647,7 +647,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             petId: pet.id,
             title: storedTitle,
             eventType: _type,
-            subtype: _selectedSubtype,
+            subcategoryId: _selectedSubcategoryId,
             nextDue: _occurredAt,
             repeatEvery: _repeatUnit != null ? 1 : null,
             repeatUnit: _repeatUnit,
@@ -678,7 +678,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               type: _type,
               title: storedTitle,
               occurredAt: _occurredAt,
-              subtype: _selectedSubtype,
+              subcategoryId: _selectedSubcategoryId,
               note: note.isEmpty ? null : note,
               value: weightKg,
               amountMinor: shares[i],
@@ -694,7 +694,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               householdId: pet.householdId,
               petId: pet.id,
               type: _type,
-              subtype: _selectedSubtype,
+              subcategoryId: _selectedSubcategoryId,
               occurredAt: _occurredAt,
               title: storedTitle,
               note: note.isEmpty ? null : note,
@@ -718,7 +718,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               petId: pet.id,
               title: storedTitle,
               eventType: _type,
-              subtype: _selectedSubtype,
+              subcategoryId: _selectedSubcategoryId,
               nextDue: nextDue,
               repeatEvery: 1,
               repeatUnit: _repeatUnit,
@@ -756,7 +756,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             householdId: pet.householdId,
             petId: pet.id,
             type: _type,
-            subtype: _selectedSubtype,
+            subcategoryId: _selectedSubcategoryId,
             occurredAt: _occurredAt,
             title: storedTitle,
             note: note.isEmpty ? null : note,
@@ -782,7 +782,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               petId: pet.id,
               title: storedTitle,
               eventType: _type,
-              subtype: _selectedSubtype,
+              subcategoryId: _selectedSubcategoryId,
               nextDue: nextDue,
               repeatEvery: 1,
               repeatUnit: _repeatUnit,
@@ -1023,7 +1023,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             moreLabel: s.more,
                             onSelect: (t) => setState(() {
                               _type = t;
-                              _selectedSubtype = null;
+                              _selectedSubcategoryId = null;
                             }),
                             onMore: _pickMoreType,
                           ),
@@ -1067,7 +1067,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                       preset.displayLabel(isThai: s.isThai),
                                     ),
                                     selected:
-                                        _selectedSubtype == preset.subtype,
+                                        _selectedSubcategoryId == preset.subcategoryId,
                                     showCheckmark: false,
                                     visualDensity: VisualDensity.compact,
                                     materialTapTargetSize:
@@ -1075,11 +1075,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     selectedColor: typeStyle.tile,
                                     onSelected: (_) {
                                       final isAlreadySelected =
-                                          _selectedSubtype == preset.subtype;
+                                          _selectedSubcategoryId == preset.subcategoryId;
                                       setState(() {
-                                        _selectedSubtype = isAlreadySelected
+                                        _selectedSubcategoryId = isAlreadySelected
                                             ? null
-                                            : preset.subtype;
+                                            : preset.subcategoryId;
                                       });
                                     },
                                   ),
