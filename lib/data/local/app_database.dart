@@ -27,6 +27,9 @@ class AppDatabase extends _$AppDatabase {
   /// For tests: pass an in-memory executor.
   AppDatabase.forTesting(super.executor);
 
+  /// Version of the portable JSON export format (independent of SQLite schema).
+  static const int exportSchemaVersion = 4;
+
   @override
   int get schemaVersion => 6;
 
@@ -1064,7 +1067,7 @@ class AppDatabase extends _$AppDatabase {
               .get();
 
     final payload = <String, dynamic>{
-      'schemaVersion': schemaVersion,
+      'schemaVersion': exportSchemaVersion,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'households': [
         for (final h in householdRows)
