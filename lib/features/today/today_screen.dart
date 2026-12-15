@@ -184,7 +184,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     required EventType type,
     required String title,
     required DateTime occurredAt,
-    String? subtype,
+    String? subcategoryId,
   }) async {
     final db = ref.read(appDatabaseProvider);
     await db.addEvent(
@@ -192,7 +192,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       petId: pet.id,
       type: type,
       title: title,
-      subtype: subtype,
+      subcategoryId: subcategoryId,
       occurredAt: occurredAt,
     );
     HapticFeedback.mediumImpact();
@@ -219,7 +219,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         petId: pet.id,
         type: EventType.meal,
         title: slot.label,
-        subtype: slot.name,
+        subcategoryId: slot.name,
         occurredAt: occurredAt,
       );
       HapticFeedback.mediumImpact();
@@ -479,7 +479,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     pet: activePet,
                     type: EventType.meal,
                     title: MealSlot.snack.label,
-                    subtype: MealSlot.snack.name,
+                    subcategoryId: MealSlot.snack.name,
                     occurredAt: _timestampForSelectedDate(
                       effectiveSelectedDate,
                     ),
@@ -1711,7 +1711,7 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
   List<Event> _mealSlotEvents(List<Event> meals, MealSlot slot) {
     return meals
         .where(
-          (e) => e.subtype == slot.name || e.title.toLowerCase() == slot.name,
+          (e) => e.subcategoryId == slot.name || e.title.toLowerCase() == slot.name,
         )
         .toList();
   }
@@ -1759,7 +1759,7 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
           (e) =>
               e.type == EventType.treat ||
               (e.type == EventType.meal &&
-                  (e.subtype == MealSlot.snack.name ||
+                  (e.subcategoryId == MealSlot.snack.name ||
                       e.title.toLowerCase() == MealSlot.snack.name)),
         )
         .toList();
