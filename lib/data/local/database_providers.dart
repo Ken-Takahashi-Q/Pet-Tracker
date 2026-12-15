@@ -4,9 +4,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 
 import '../../core/auth/auth_provider.dart';
+import '../../domain/activity_subcategory.dart';
 import '../remote/firestore_sync_service.dart';
 import '../remote/household_invite_service.dart';
 import 'app_database.dart';
+import 'tables.dart';
 
 /// Singleton Drift database instance, closed when the ProviderContainer disposes.
 final appDatabaseProvider = Provider<AppDatabase>((ref) {
@@ -214,6 +216,14 @@ final petsStreamProvider = StreamProvider<List<Pet>>((ref) async* {
   final db = ref.watch(appDatabaseProvider);
   final order = ref.watch(petOrderProvider);
   yield* db.watchPets(householdId).map((pets) => applyPetOrder(pets, order));
+});
+
+/// Live custom subcategories for the active household and event type.
+final activitySubcategoriesStreamProvider =
+    StreamProvider.family<List<ActivitySubcategory>, EventType>((ref, type) async* {
+  final householdId = await ref.watch(localHouseholdIdProvider.future);
+  final db = ref.watch(appDatabaseProvider);
+  yield* db.watchActivitySubcategories(householdId, type: type);
 });
 
 /// Live stream of timeline events, optionally filtered to a single pet.
