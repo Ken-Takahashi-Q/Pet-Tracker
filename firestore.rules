@@ -6,7 +6,7 @@ rules_version = '2';
 //
 // All user data is strictly scoped under /users/{userId}.
 // Note: /users/{userId} is a virtual namespace container (not a stored
-// document) and is denied by default; only the 4 subcollections below
+// document) and is denied by default; only the 5 subcollections below
 // are accessible to the authenticated owner (request.auth.uid == userId).
 //
 // 1. Collection: /users/{userId}/households/{householdId}
@@ -322,6 +322,39 @@ service cloud.firestore {
              isOptionalNullableTimestamp('deletedAt');
     }
 
+    function isValidActivitySubcategory(data, userId, subcategoryId) {
+      return hasRequiredFields([
+               'id',
+               'householdId',
+               'eventType',
+               'nameEn',
+               'nameTh',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'householdId',
+               'eventType',
+               'nameEn',
+               'nameTh',
+               'createdBy',
+               'createdAt',
+               'updatedAt',
+               'deletedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == subcategoryId &&
+             isNonEmptyString(data.householdId, 128) &&
+             isValidEventType(data.eventType) &&
+             isNonEmptyString(data.nameEn, 80) &&
+             isNonEmptyString(data.nameTh, 80) &&
+             isValidCreatedBy(userId) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             isOptionalNullableTimestamp('deletedAt');
+    }
+
     function isValidEvent(data, userId, eventId) {
       return hasRequiredFields([
                'id',
@@ -339,6 +372,7 @@ service cloud.firestore {
                'petId',
                'type',
                'subtype',
+               'subcategoryId',
                'occurredAt',
                'title',
                'note',
@@ -399,6 +433,7 @@ service cloud.firestore {
                'title',
                'eventType',
                'subtype',
+               'subcategoryId',
                'anchor',
                'repeatEvery',
                'repeatUnit',
@@ -560,6 +595,34 @@ service cloud.firestore {
                        request.resource.data.householdId == resource.data.householdId &&
                        isValidEvent(request.resource.data, userId, eventId) &&
                        areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                       createdByNotDowngraded();
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/activitySubcategories/{subcategoryId} {
+      allow read: if isOwner(userId) ||
+                     isHouseholdMember(userId, resource.data.householdId);
+      allow create: if (isOwner(userId) ||
+                        isHouseholdMember(userId, request.resource.data.householdId)) &&
+                       isValidActivitySubcategory(
+                         request.resource.data,
+                         userId,
+                         subcategoryId
+                       );
+      allow update: if (isOwner(userId) ||
+                        isHouseholdMember(userId, resource.data.householdId)) &&
+                       request.resource.data.householdId == resource.data.householdId &&
+                       isValidActivitySubcategory(
+                         request.resource.data,
+                         userId,
+                         subcategoryId
+                       ) &&
+                       areImmutableFieldsUnchanged([
+                         'id',
+                         'householdId',
+                         'eventType',
+                         'createdAt'
+                       ]) &&
                        createdByNotDowngraded();
       allow delete: if isOwner(userId);
     }
