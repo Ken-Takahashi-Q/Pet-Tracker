@@ -47,7 +47,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         userRef.collection('pets').get(),
         userRef.collection('events').get(),
         userRef.collection('reminders').get(),
-      ]);
+      ]).timeout(const Duration(seconds: 12));
 
       final households = <Household>[
         for (final doc in results[0].docs)
@@ -78,13 +78,179 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     }
   }
 
+  FirebaseFirestore? _resolveAnySignedInFirestore() {
+    if (Firebase.apps.isEmpty) return null;
+    if (FirebaseAuth.instance.currentUser == null) return null;
+    return _firestore ?? FirebaseFirestore.instance;
+  }
+
+  /// Pulls a single shared/invited household and all its pets, events, and
+  /// reminders from `users/{ownerUserId}`.
+  Future<UserSyncSnapshot?> pullHouseholdSnapshot({
+    required String ownerUserId,
+    required String householdId,
+  }) async {
+    final fs = _resolveAnySignedInFirestore();
+    if (fs == null || ownerUserId.isEmpty || householdId.isEmpty) return null;
+
+    try {
+      final ownerRef = fs.collection('users').doc(ownerUserId);
+      final householdDocFuture = ownerRef
+          .collection('households')
+          .doc(householdId)
+          .get()
+          .timeout(const Duration(seconds: 12));
+      final petsFuture = ownerRef
+          .collection('pets')
+          .where('householdId', isEqualTo: householdId)
+          .get()
+          .timeout(const Duration(seconds: 12));
+      final eventsFuture = ownerRef
+          .collection('events')
+          .where('householdId', isEqualTo: householdId)
+          .get()
+          .timeout(const Duration(seconds: 12));
+      final remindersFuture = ownerRef
+          .collection('reminders')
+          .where('householdId', isEqualTo: householdId)
+          .get()
+          .timeout(const Duration(seconds: 12));
+
+      final householdSnap = await householdDocFuture;
+      final petsSnap = await petsFuture;
+      final eventsSnap = await eventsFuture;
+      final remindersSnap = await remindersFuture;
+
+      final households = <Household>[
+        if (householdSnap.exists && householdSnap.data() != null)
+          _householdFromMap(
+            householdSnap.id,
+            householdSnap.data()!,
+            fallbackUserId: ownerUserId,
+          ),
+      ];
+      final pets = <Pet>[
+        for (final doc in petsSnap.docs)
+          _petFromMap(doc.id, doc.data(), fallbackUserId: ownerUserId),
+      ];
+      final events = <Event>[
+        for (final doc in eventsSnap.docs)
+          _eventFromMap(doc.id, doc.data(), fallbackUserId: ownerUserId),
+      ];
+      final reminders = <Reminder>[
+        for (final doc in remindersSnap.docs)
+          _reminderFromMap(doc.id, doc.data(), fallbackUserId: ownerUserId),
+      ];
+
+      return UserSyncSnapshot(
+        households: households,
+        pets: pets,
+        events: events,
+        reminders: reminders,
+      );
+    } catch (e) {
+      debugPrint('Firestore shared household pull failed ($ownerUserId/$householdId): $e');
+      return null;
+    }
+  }
+
+  /// Pushes pets, events, and reminders belonging to a shared household back
+  /// under `users/{ownerUserId}` so edits by invited members sync cleanly.
+  Future<void> pushHouseholdSnapshot({
+    required String ownerUserId,
+    required String householdId,
+    required String actingUserId,
+    required UserSyncSnapshot snapshot,
+    bool throwOnError = false,
+  }) async {
+    final fs = _resolveAnySignedInFirestore();
+    if (fs == null) {
+      if (throwOnError) throw StateError('Firestore unavailable');
+      return;
+    }
+    try {
+      final ownerRef = fs.collection('users').doc(ownerUserId);
+      final writes = <({
+        DocumentReference<Map<String, dynamic>> ref,
+        Map<String, dynamic> data,
+        bool merge,
+      })>[];
+
+      final sharedPets = snapshot.pets
+          .where((p) => p.householdId == householdId)
+          .toList();
+      final sharedPetIds = {for (final p in sharedPets) p.id};
+
+      for (final p in sharedPets) {
+        final oversizedPhoto = _isOversizedInlineMedia(p.photoRef);
+        writes.add((
+          ref: ownerRef.collection('pets').doc(p.id),
+          data: _petToMap(p, actingUserId, omitPhotoRef: oversizedPhoto),
+          merge: oversizedPhoto,
+        ));
+      }
+      for (final e in snapshot.events) {
+        if (e.householdId != householdId || !sharedPetIds.contains(e.petId)) {
+          continue;
+        }
+        final oversizedMedia = _isOversizedInlineMedia(e.mediaRef);
+        writes.add((
+          ref: ownerRef.collection('events').doc(e.id),
+          data: _eventToMap(e, actingUserId, omitMediaRef: oversizedMedia),
+          merge: oversizedMedia,
+        ));
+      }
+      for (final r in snapshot.reminders) {
+        if (r.householdId != householdId || !sharedPetIds.contains(r.petId)) {
+          continue;
+        }
+        writes.add((
+          ref: ownerRef.collection('reminders').doc(r.id),
+          data: _reminderToMap(r, actingUserId),
+          merge: false,
+        ));
+      }
+      if (writes.isEmpty) return;
+
+      for (var i = 0; i < writes.length; i += _batchLimit) {
+        final batch = fs.batch();
+        final end = (i + _batchLimit < writes.length)
+            ? i + _batchLimit
+            : writes.length;
+        for (var j = i; j < end; j++) {
+          final w = writes[j];
+          if (w.merge) {
+            batch.set(w.ref, w.data, SetOptions(merge: true));
+          } else {
+            batch.set(w.ref, w.data);
+          }
+        }
+        if (throwOnError) {
+          await batch.commit().timeout(const Duration(seconds: 12));
+        } else {
+          await batch.commit();
+        }
+      }
+      if (throwOnError) {
+        await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));
+      }
+    } catch (e) {
+      debugPrint('Firestore shared household push failed ($ownerUserId/$householdId): $e');
+      if (throwOnError) rethrow;
+    }
+  }
+
   @override
   Future<void> pushUserSnapshot(
     String userId,
-    UserSyncSnapshot snapshot,
-  ) async {
+    UserSyncSnapshot snapshot, {
+    bool throwOnError = false,
+  }) async {
     final fs = _resolveFirestore(userId);
-    if (fs == null) return;
+    if (fs == null) {
+      if (throwOnError) throw StateError('Firestore unavailable for $userId');
+      return;
+    }
 
     try {
       final userRef = fs.collection('users').doc(userId);
@@ -97,14 +263,23 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
             })
           >[];
 
-      for (final h in snapshot.households) {
+      final ownedHouseholds = snapshot.households
+          .where((h) => h.createdBy == userId)
+          .toList();
+      final ownedHouseholdIds = {for (final h in ownedHouseholds) h.id};
+      final ownedPets = snapshot.pets
+          .where((p) => ownedHouseholdIds.contains(p.householdId))
+          .toList();
+      final ownedPetIds = {for (final p in ownedPets) p.id};
+
+      for (final h in ownedHouseholds) {
         writes.add((
           ref: userRef.collection('households').doc(h.id),
           data: _householdToMap(h, userId),
-          merge: false,
+          merge: true,
         ));
       }
-      for (final p in snapshot.pets) {
+      for (final p in ownedPets) {
         final oversizedPhoto = _isOversizedInlineMedia(p.photoRef);
         writes.add((
           ref: userRef.collection('pets').doc(p.id),
@@ -113,6 +288,10 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         ));
       }
       for (final e in snapshot.events) {
+        if (!ownedHouseholdIds.contains(e.householdId) ||
+            !ownedPetIds.contains(e.petId)) {
+          continue;
+        }
         final oversizedMedia = _isOversizedInlineMedia(e.mediaRef);
         writes.add((
           ref: userRef.collection('events').doc(e.id),
@@ -121,11 +300,21 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         ));
       }
       for (final r in snapshot.reminders) {
+        if (!ownedHouseholdIds.contains(r.householdId) ||
+            !ownedPetIds.contains(r.petId)) {
+          continue;
+        }
         writes.add((
           ref: userRef.collection('reminders').doc(r.id),
           data: _reminderToMap(r, userId),
           merge: false,
         ));
+      }
+      if (writes.isEmpty) {
+        if (throwOnError) {
+          await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));
+        }
+        return;
       }
 
       for (var i = 0; i < writes.length; i += _batchLimit) {
@@ -141,10 +330,18 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
             batch.set(w.ref, w.data);
           }
         }
-        await batch.commit();
+        if (throwOnError) {
+          await batch.commit().timeout(const Duration(seconds: 12));
+        } else {
+          await batch.commit();
+        }
+      }
+      if (throwOnError) {
+        await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));
       }
     } catch (e) {
       debugPrint('Firestore push failed for $userId: $e');
+      if (throwOnError) rethrow;
     }
   }
 
@@ -381,33 +578,172 @@ class FirestoreSyncCoordinator {
     required this._db,
     required this._adapter,
     this.onRemoteApplied,
+    this.onEnsureRemoteAuth,
   }) {
     _changesSub = _db.localChanges.listen((_) => _schedulePush());
+    if (Firebase.apps.isNotEmpty) {
+      _authSub = FirebaseAuth.instance.authStateChanges().listen((fbUser) {
+        final active = _activeUserId;
+        if (!_disposed &&
+            fbUser != null &&
+            active != null &&
+            active.isNotEmpty &&
+            fbUser.uid == active) {
+          unawaited(syncForUser(active));
+        }
+      });
+    }
   }
 
   final AppDatabase _db;
   final RemoteSyncAdapter _adapter;
   final VoidCallback? onRemoteApplied;
+  final Future<void> Function(String userId)? onEnsureRemoteAuth;
 
   StreamSubscription<void>? _changesSub;
+  StreamSubscription<User?>? _authSub;
   Timer? _debounceTimer;
   String? _activeUserId;
+  int _userEpoch = 0;
   bool _disposed = false;
   Future<void>? _inFlightSync;
+  Completer<void>? _initialPullCompleter;
+  String? _initialPullUserId;
+  bool _initialPullDone = false;
+  final Map<String, String> _sharedHouseholds = <String, String>{};
+
+  Future<void> _ensureRemoteAuth(String userId) async {
+    if (_disposed || userId.isEmpty) return;
+    if (Firebase.apps.isNotEmpty &&
+        FirebaseAuth.instance.currentUser?.uid == userId) {
+      return;
+    }
+    try {
+      await onEnsureRemoteAuth?.call(userId);
+    } catch (_) {
+      // Non-fatal while offline; sync will retry when connectivity returns.
+    }
+  }
+
+  void _completeInitialPull() {
+    final completer = _initialPullCompleter;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete();
+    }
+  }
+
+  /// Waits until the initial remote pull for [userId] has completed (or failed)
+  /// so callers do not create an empty household before remote data arrives.
+  Future<void> waitForInitialPull(String userId) {
+    if (_disposed || userId.isEmpty) return Future<void>.value();
+    if (_activeUserId != userId) {
+      setActiveUser(userId);
+    }
+    return _initialPullCompleter?.future ?? Future<void>.value();
+  }
+
+  /// Registers invited/shared households (`householdId -> ownerUserId`) and
+  /// pulls their pets, events, and reminders into local SQLite.
+  Future<void> registerAndPullSharedHouseholds(
+    Map<String, String> sharedHomeOwners,
+  ) async {
+    if (_disposed || sharedHomeOwners.isEmpty) return;
+    final activeUid = _activeUserId;
+    final epoch = _userEpoch;
+    final cloudAdapter = _adapter;
+    for (final entry in sharedHomeOwners.entries) {
+      if (entry.key.isEmpty ||
+          entry.value.isEmpty ||
+          entry.value == activeUid) {
+        continue;
+      }
+      _sharedHouseholds[entry.key] = entry.value;
+      if (cloudAdapter is! CloudFirestoreSyncAdapter) continue;
+      final remote = await cloudAdapter.pullHouseholdSnapshot(
+        ownerUserId: entry.value,
+        householdId: entry.key,
+      );
+      if (_disposed || epoch != _userEpoch) return;
+      if (remote == null) continue;
+      await _db.transaction(() async {
+        for (final h in remote.households) {
+          await _db.upsertHouseholdFromRemote(h);
+        }
+        for (final p in remote.pets) {
+          await _db.upsertPetFromRemote(p);
+        }
+        for (final e in remote.events) {
+          await _db.upsertEventFromRemote(e);
+        }
+        for (final r in remote.reminders) {
+          await _db.upsertReminderFromRemote(r);
+        }
+      });
+
+      if (activeUid != null && activeUid.isNotEmpty) {
+        final mergedShared = await _db.getRecordsForHousehold(entry.key);
+        if (mergedShared.pets.isNotEmpty ||
+            mergedShared.events.isNotEmpty ||
+            mergedShared.reminders.isNotEmpty) {
+          await cloudAdapter.pushHouseholdSnapshot(
+            ownerUserId: entry.value,
+            householdId: entry.key,
+            actingUserId: activeUid,
+            snapshot: mergedShared,
+          );
+        }
+      }
+    }
+  }
+
+  /// Best-effort flush of pending local changes (both owned and shared
+  /// households) before sign-out. Returns `false` if offline; local SQLite
+  /// data for [userId] remains preserved in either case.
+  Future<bool> flushBeforeSignOut(String userId) async {
+    if (_disposed || userId.isEmpty) return true;
+    _debounceTimer?.cancel();
+    try {
+      await _ensureRemoteAuth(userId).timeout(const Duration(seconds: 2));
+      final existingSync = _inFlightSync;
+      if (existingSync != null) {
+        await existingSync.timeout(const Duration(seconds: 2));
+      }
+      final existingPush = _inFlightPush;
+      if (existingPush != null) {
+        await existingPush.timeout(const Duration(seconds: 2));
+      }
+      await _pushOnce(userId, throwOnError: true).timeout(
+        const Duration(seconds: 3),
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Pre-sign-out sync flush deferred for $userId: $e');
+      return false;
+    }
+  }
 
   void setActiveUser(String? userId) {
     if (_disposed) return;
     if (_activeUserId == userId) return;
+    _userEpoch++;
+    _completeInitialPull();
+    _sharedHouseholds.clear();
     _activeUserId = userId;
+    _initialPullUserId = userId;
+    _initialPullDone = false;
     _debounceTimer?.cancel();
     if (userId != null && userId.isNotEmpty) {
+      _initialPullCompleter = Completer<void>();
       unawaited(syncForUser(userId));
+    } else {
+      _initialPullCompleter = null;
     }
   }
 
   void _schedulePush() {
     final userId = _activeUserId;
     if (_disposed || userId == null || userId.isEmpty) return;
+    if (!_initialPullDone || _initialPullUserId != userId) return;
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 600), () {
       if (!_disposed && _activeUserId == userId) {
@@ -416,22 +752,95 @@ class FirestoreSyncCoordinator {
     });
   }
 
-  Future<void> _pushOnly(String userId) async {
-    try {
-      final snapshot = await _db.getAllRecordsForUser(userId);
-      await _adapter.pushUserSnapshot(userId, snapshot);
-    } catch (e) {
-      debugPrint('Debounced sync push failed for $userId: $e');
+  bool _pushInFlight = false;
+  bool _pushDirty = false;
+  Future<void>? _inFlightPush;
+
+  Future<void> _pushOnce(String userId, {bool throwOnError = false}) async {
+    await _ensureRemoteAuth(userId);
+    final snapshot = await _db.getAllRecordsForUser(userId);
+    final adapter = _adapter;
+    if (!snapshot.isEmpty || throwOnError) {
+      if (adapter is CloudFirestoreSyncAdapter) {
+        await adapter.pushUserSnapshot(
+          userId,
+          snapshot,
+          throwOnError: throwOnError,
+        );
+      } else if (!snapshot.isEmpty) {
+        await adapter.pushUserSnapshot(userId, snapshot);
+      }
+    }
+
+    if (adapter is CloudFirestoreSyncAdapter && _sharedHouseholds.isNotEmpty) {
+      for (final entry in Map<String, String>.from(_sharedHouseholds).entries) {
+        final sharedSnapshot = await _db.getRecordsForHousehold(entry.key);
+        if (sharedSnapshot.pets.isEmpty &&
+            sharedSnapshot.events.isEmpty &&
+            sharedSnapshot.reminders.isEmpty) {
+          continue;
+        }
+        await adapter.pushHouseholdSnapshot(
+          ownerUserId: entry.value,
+          householdId: entry.key,
+          actingUserId: userId,
+          snapshot: sharedSnapshot,
+          throwOnError: throwOnError,
+        );
+      }
     }
   }
 
+  /// Pushes all local records owned by [userId] and any registered shared
+  /// households. Changes made while a push is in flight coalesce into one
+  /// follow-up push.
+  Future<void> _pushOnly(String userId) async {
+    final epoch = _userEpoch;
+    if (_disposed ||
+        epoch != _userEpoch ||
+        (_activeUserId != null && _activeUserId != userId) ||
+        (_db.currentUserId != null && _db.currentUserId != userId)) {
+      return;
+    }
+    if (_pushInFlight) {
+      _pushDirty = true;
+      return;
+    }
+    _pushInFlight = true;
+    final future = () async {
+      try {
+        do {
+          _pushDirty = false;
+          if (_disposed ||
+              epoch != _userEpoch ||
+              (_activeUserId != null && _activeUserId != userId) ||
+              (_db.currentUserId != null && _db.currentUserId != userId)) {
+            break;
+          }
+          await _pushOnce(userId);
+        } while (_pushDirty);
+      } catch (e) {
+        debugPrint('Debounced sync push failed for $userId: $e');
+      } finally {
+        _pushInFlight = false;
+      }
+    }();
+    _inFlightPush = future.whenComplete(() {
+      if (identical(_inFlightPush, future)) _inFlightPush = null;
+    });
+    await _inFlightPush;
+  }
+
   /// Pulls remote records for [userId] into local SQLite (in foreign-key
-  /// order), then pushes all local records for [userId] back to remote.
+  /// order), then pushes local records owned by [userId] back to remote.
   Future<void> syncForUser(String userId) {
+    final epoch = _userEpoch;
     final existing = _inFlightSync;
     if (existing != null) {
       return existing.then((_) {
-        if (!_disposed && _activeUserId == userId) {
+        if (!_disposed &&
+            epoch == _userEpoch &&
+            (_activeUserId == null || _activeUserId == userId)) {
           return _performSync(userId);
         }
       });
@@ -446,31 +855,54 @@ class FirestoreSyncCoordinator {
   }
 
   Future<void> _performSync(String userId) async {
+    final epoch = _userEpoch;
+    var hasRemoteHouseholds = false;
     try {
-      final remote = await _adapter.pullUserSnapshot(userId);
-      if (_disposed) return;
-      if (remote != null) {
-        await _db.transaction(() async {
-          for (final h in remote.households) {
-            await _db.upsertHouseholdFromRemote(h);
-          }
-          for (final p in remote.pets) {
-            await _db.upsertPetFromRemote(p);
-          }
-          for (final e in remote.events) {
-            await _db.upsertEventFromRemote(e);
-          }
-          for (final r in remote.reminders) {
-            await _db.upsertReminderFromRemote(r);
-          }
-        });
-        if (remote.households.isNotEmpty) {
-          onRemoteApplied?.call();
+      await _ensureRemoteAuth(userId);
+      try {
+        final remote = await _adapter.pullUserSnapshot(userId);
+        if (_disposed ||
+            epoch != _userEpoch ||
+            (_activeUserId != null && _activeUserId != userId)) {
+          return;
+        }
+        if (remote != null) {
+          await _db.transaction(() async {
+            for (final h in remote.households) {
+              await _db.upsertHouseholdFromRemote(h);
+            }
+            for (final p in remote.pets) {
+              await _db.upsertPetFromRemote(p);
+            }
+            for (final e in remote.events) {
+              await _db.upsertEventFromRemote(e);
+            }
+            for (final r in remote.reminders) {
+              await _db.upsertReminderFromRemote(r);
+            }
+          });
+          hasRemoteHouseholds = remote.households.isNotEmpty;
+        }
+      } finally {
+        if (_initialPullUserId == userId) {
+          _initialPullDone = true;
+          _completeInitialPull();
         }
       }
-      if (_disposed) return;
-      final local = await _db.getAllRecordsForUser(userId);
-      await _adapter.pushUserSnapshot(userId, local);
+      if (hasRemoteHouseholds) {
+        onRemoteApplied?.call();
+      }
+      if (_disposed ||
+          epoch != _userEpoch ||
+          (_activeUserId != null && _activeUserId != userId)) {
+        return;
+      }
+      await _pushOnly(userId);
+      if (_sharedHouseholds.isNotEmpty) {
+        await registerAndPullSharedHouseholds(
+          Map<String, String>.from(_sharedHouseholds),
+        );
+      }
     } catch (e) {
       debugPrint('Sync failed for $userId: $e');
     }
@@ -478,8 +910,10 @@ class FirestoreSyncCoordinator {
 
   void dispose() {
     _disposed = true;
+    _completeInitialPull();
     _debounceTimer?.cancel();
     _changesSub?.cancel();
+    _authSub?.cancel();
   }
 }
 
@@ -487,13 +921,18 @@ final remoteSyncAdapterProvider = Provider<RemoteSyncAdapter>((ref) {
   return CloudFirestoreSyncAdapter();
 });
 
-final firestoreSyncProvider = Provider<FirestoreSyncCoordinator>((ref) {
+final Provider<FirestoreSyncCoordinator> firestoreSyncProvider =
+    Provider<FirestoreSyncCoordinator>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final adapter = ref.watch(remoteSyncAdapterProvider);
   final coordinator = FirestoreSyncCoordinator(
     db: db,
     adapter: adapter,
-    onRemoteApplied: () => ref.invalidate(localHouseholdIdProvider),
+    onRemoteApplied: () {
+      Future.microtask(() => ref.invalidate(localHouseholdIdProvider));
+    },
+    onEnsureRemoteAuth: (uid) =>
+        ref.read(authProvider.notifier).ensureFirebaseSessionForUser(uid),
   );
   ref.onDispose(coordinator.dispose);
 

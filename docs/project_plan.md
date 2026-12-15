@@ -152,7 +152,7 @@ The core idea is that the calendar is only the input. The lasting value is a liv
 
 ### 5.6 Households and sharing
 
-- A user can belong to up to two households (a configurable limit)
+- A user can belong to up to two households (a configurable limit) and can own up to two of them; free accounts are limited to two homes in total (owned plus joined)
 - Join through an invitation code or link
 - Roles: owner, member, viewer
 - Owner can revoke invitations and remove members

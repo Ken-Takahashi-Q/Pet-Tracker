@@ -74,6 +74,15 @@ class AppDatabase extends _$AppDatabase {
     }
   }
 
+  /// Refreshes active Drift table streams after another isolate (e.g. Android
+  /// Home Screen Widget background callback) wrote directly to SQLite.
+  void refreshFromExternalChanges({bool triggerRemoteSync = false}) {
+    markTablesUpdated({events, pets, reminders});
+    if (triggerRemoteSync) {
+      _notifyLocalChange();
+    }
+  }
+
   @override
   Future<void> close() async {
     await _localChangesController.close();
@@ -111,6 +120,89 @@ class AppDatabase extends _$AppDatabase {
     return id;
   }
 
+  /// Always creates a new household owned by [ownerUserId], unlike
+  /// [ensureLocalHousehold], which reuses the existing one.
+  Future<String> createLocalHousehold({
+    required String ownerUserId,
+    required String name,
+  }) async {
+    final now = DateTime.now();
+    final id = _uuid.v4();
+    await into(households).insert(
+      HouseholdsCompanion.insert(
+        id: id,
+        name: name,
+        createdBy: Value(ownerUserId),
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    _notifyLocalChange();
+    return id;
+  }
+
+  /// Returns the oldest active household ID owned by [ownerUserId], or `null`
+  /// if none exists locally yet (without creating a new household).
+  Future<String?> findFirstOwnedHouseholdId(String ownerUserId) async {
+    if (ownerUserId.isEmpty) return null;
+    final existing =
+        await (select(households)
+              ..where(
+                (h) => h.deletedAt.isNull() & h.createdBy.equals(ownerUserId),
+              )
+              ..orderBy([(h) => OrderingTerm.asc(h.createdAt)])
+              ..limit(1))
+            .getSingleOrNull();
+    return existing?.id;
+  }
+
+  /// Returns all active households owned by [ownerUserId], oldest first.
+  Future<List<Household>> getOwnedHouseholds(String ownerUserId) async {
+    if (ownerUserId.isEmpty) return const <Household>[];
+    return (select(households)
+          ..where(
+            (h) => h.deletedAt.isNull() & h.createdBy.equals(ownerUserId),
+          )
+          ..orderBy([(h) => OrderingTerm.asc(h.createdAt)]))
+        .get();
+  }
+
+  /// Erases all cached local records in foreign-key-safe order
+  /// without emitting local-change sync notifications.
+  Future<void> clearAllLocalData() async {
+    await transaction(() async {
+      await delete(reminders).go();
+      await delete(events).go();
+      await delete(pets).go();
+      await delete(households).go();
+    });
+  }
+
+  /// Erases cached local records owned by [userId] (used on account deletion).
+  Future<void> clearLocalDataForUser(String userId) async {
+    if (userId.isEmpty) return;
+    await transaction(() async {
+      final ownedHouseholds = await (select(
+        households,
+      )..where((h) => h.createdBy.equals(userId))).get();
+      final householdIds = {for (final h in ownedHouseholds) h.id};
+      if (householdIds.isNotEmpty) {
+        await (delete(
+          reminders,
+        )..where((r) => r.householdId.isIn(householdIds))).go();
+        await (delete(
+          events,
+        )..where((e) => e.householdId.isIn(householdIds))).go();
+        await (delete(
+          pets,
+        )..where((p) => p.householdId.isIn(householdIds))).go();
+        await (delete(
+          households,
+        )..where((h) => h.id.isIn(householdIds))).go();
+      }
+    });
+  }
+
   /// Atomically claims existing local/email-owned records for [userId] so
   /// linking or signing in with Google later preserves all data for sync.
   Future<void> claimLocalDataForUser(
@@ -126,7 +218,9 @@ class AppDatabase extends _$AppDatabase {
         if (previousUserId != null && previousUserId.isNotEmpty) {
           expr = expr | col.equals(previousUserId);
         }
-        if (claimLocalEmailRecords) {
+        if (claimLocalEmailRecords &&
+            previousUserId != null &&
+            previousUserId.startsWith('email:')) {
           expr = expr | col.like('email:%');
         }
         return expr;
@@ -727,7 +821,8 @@ class AppDatabase extends _$AppDatabase {
     _notifyLocalChange();
   }
 
-  /// Updates an existing reminder's pet, title, type, schedule, and repeat cadence.
+  /// Updates an existing reminder's pet, title, type, schedule, repeat cadence,
+  /// optional lead time, and optional note.
   Future<void> updateReminder({
     required String id,
     required String petId,
@@ -737,6 +832,11 @@ class AppDatabase extends _$AppDatabase {
     required DateTime nextDue,
     int? repeatEvery,
     String? repeatUnit,
+    int? leadDays,
+    int? leadMinutes,
+    bool updateLead = false,
+    String? note,
+    bool updateNote = false,
   }) async {
     await (update(reminders)..where((r) => r.id.equals(id))).write(
       RemindersCompanion(
@@ -748,6 +848,11 @@ class AppDatabase extends _$AppDatabase {
         nextDue: Value(nextDue),
         repeatEvery: Value(repeatEvery),
         repeatUnit: Value(repeatUnit),
+        leadDays: updateLead && leadDays != null
+            ? Value(leadDays)
+            : const Value.absent(),
+        leadMinutes: updateLead ? Value(leadMinutes) : const Value.absent(),
+        note: updateNote ? Value(note) : const Value.absent(),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -874,24 +979,43 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Exports all non-deleted households, pets, events, and reminders as pretty JSON.
-  Future<String> exportAllDataAsJson() async {
-    final householdRows = await (select(
-      households,
-    )..where((h) => h.deletedAt.isNull())).get();
-    final petRows = await (select(
-      pets,
-    )..where((p) => p.deletedAt.isNull())).get();
-    final eventRows =
-        await (select(events)
-              ..where((e) => e.deletedAt.isNull())
-              ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
-            .get();
-    final reminderRows =
-        await (select(reminders)
-              ..where((r) => r.deletedAt.isNull())
-              ..orderBy([(r) => OrderingTerm.asc(r.nextDue)]))
-            .get();
+  /// Exports non-deleted households, pets, events, and reminders for the
+  /// active user (or explicit [householdIds]) as pretty JSON.
+  Future<String> exportAllDataAsJson({Set<String>? householdIds}) async {
+    final activeUid = currentUserId;
+    final householdQuery = select(households)..where((h) => h.deletedAt.isNull());
+    if (householdIds != null) {
+      householdQuery.where((h) => h.id.isIn(householdIds));
+    } else if (activeUid != null && activeUid.isNotEmpty) {
+      householdQuery.where((h) => h.createdBy.equals(activeUid));
+    } else {
+      householdQuery.where((h) => h.createdBy.isNull());
+    }
+    final householdRows = await householdQuery.get();
+    final scopedIds = {for (final h in householdRows) h.id};
+
+    final petRows = scopedIds.isEmpty
+        ? const <Pet>[]
+        : await (select(pets)..where(
+                (p) => p.deletedAt.isNull() & p.householdId.isIn(scopedIds),
+              ))
+              .get();
+    final eventRows = scopedIds.isEmpty
+        ? const <Event>[]
+        : await (select(events)
+                ..where(
+                  (e) => e.deletedAt.isNull() & e.householdId.isIn(scopedIds),
+                )
+                ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+              .get();
+    final reminderRows = scopedIds.isEmpty
+        ? const <Reminder>[]
+        : await (select(reminders)
+                ..where(
+                  (r) => r.deletedAt.isNull() & r.householdId.isIn(scopedIds),
+                )
+                ..orderBy([(r) => OrderingTerm.asc(r.nextDue)]))
+              .get();
 
     final payload = <String, dynamic>{
       'schemaVersion': schemaVersion,
@@ -973,41 +1097,97 @@ class AppDatabase extends _$AppDatabase {
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
 
-  /// Returns all local records (including soft-deleted rows) owned by [userId]
-  /// or belonging to households created by [userId].
+  /// Returns local records (including soft-deleted rows) strictly owned by
+  /// [userId] within households owned by [userId]. Invited households and any
+  /// foreign rows are excluded so they are never pushed to `users/{userId}`.
   Future<UserSyncSnapshot> getAllRecordsForUser(String userId) async {
+    if (userId.isEmpty) {
+      return const UserSyncSnapshot(
+        households: [],
+        pets: [],
+        events: [],
+        reminders: [],
+      );
+    }
+
     final householdRows = await (select(
       households,
     )..where((h) => h.createdBy.equals(userId))).get();
+    if (householdRows.isEmpty) {
+      return const UserSyncSnapshot(
+        households: [],
+        pets: [],
+        events: [],
+        reminders: [],
+      );
+    }
     final householdIds = {for (final h in householdRows) h.id};
 
-    final petRows =
-        await (select(pets)..where(
-              (p) => householdIds.isEmpty
-                  ? p.createdBy.equals(userId)
-                  : (p.createdBy.equals(userId) |
-                        p.householdId.isIn(householdIds)),
-            ))
-            .get();
+    final petRows = await (
+      select(pets)..where((p) => p.householdId.isIn(householdIds))
+    ).get();
+    final petIds = {for (final p in petRows) p.id};
 
-    final eventRows =
-        await (select(events)..where(
-              (e) => householdIds.isEmpty
-                  ? e.createdBy.equals(userId)
-                  : (e.createdBy.equals(userId) |
-                        e.householdId.isIn(householdIds)),
-            ))
-            .get();
+    final eventRows = petIds.isEmpty
+        ? const <Event>[]
+        : await (select(events)..where(
+                (e) =>
+                    e.householdId.isIn(householdIds) &
+                    e.petId.isIn(petIds),
+              ))
+              .get();
 
-    final reminderRows =
-        await (select(reminders)..where(
-              (r) => householdIds.isEmpty
-                  ? r.createdBy.equals(userId)
-                  : (r.createdBy.equals(userId) |
-                        r.householdId.isIn(householdIds)),
-            ))
-            .get();
+    final reminderRows = petIds.isEmpty
+        ? const <Reminder>[]
+        : await (select(reminders)..where(
+                (r) =>
+                    r.householdId.isIn(householdIds) &
+                    r.petId.isIn(petIds),
+              ))
+              .get();
 
+    return UserSyncSnapshot(
+      households: householdRows,
+      pets: petRows,
+      events: eventRows,
+      reminders: reminderRows,
+    );
+  }
+
+  /// Returns all local records (including soft-deleted rows) belonging to
+  /// a single [householdId], used to sync invited/shared households.
+  Future<UserSyncSnapshot> getRecordsForHousehold(String householdId) async {
+    if (householdId.isEmpty) {
+      return const UserSyncSnapshot(
+        households: [],
+        pets: [],
+        events: [],
+        reminders: [],
+      );
+    }
+    final householdRows = await (
+      select(households)..where((h) => h.id.equals(householdId))
+    ).get();
+    final petRows = await (
+      select(pets)..where((p) => p.householdId.equals(householdId))
+    ).get();
+    final petIds = {for (final p in petRows) p.id};
+    final eventRows = petIds.isEmpty
+        ? const <Event>[]
+        : await (select(events)..where(
+                (e) =>
+                    e.householdId.equals(householdId) &
+                    e.petId.isIn(petIds),
+              ))
+              .get();
+    final reminderRows = petIds.isEmpty
+        ? const <Reminder>[]
+        : await (select(reminders)..where(
+                (r) =>
+                    r.householdId.equals(householdId) &
+                    r.petId.isIn(petIds),
+              ))
+              .get();
     return UserSyncSnapshot(
       households: householdRows,
       pets: petRows,
@@ -1064,6 +1244,7 @@ class AppDatabase extends _$AppDatabase {
     required String id,
     required String name,
     String? createdBy,
+    bool notify = true,
   }) async {
     final existing =
         await (select(households)
@@ -1082,7 +1263,9 @@ class AppDatabase extends _$AppDatabase {
         deletedAt: const Value(null),
       ),
     );
-    _notifyLocalChange();
+    if (notify) {
+      _notifyLocalChange();
+    }
   }
 
   /// Soft-deletes [householdId] and all active pets, events, and reminders
@@ -1167,4 +1350,7 @@ class UserSyncSnapshot {
   final List<Pet> pets;
   final List<Event> events;
   final List<Reminder> reminders;
+
+  bool get isEmpty =>
+      households.isEmpty && pets.isEmpty && events.isEmpty && reminders.isEmpty;
 }

@@ -8,6 +8,7 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
@@ -160,10 +161,14 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     final theme = Theme.of(context);
     final s = ref.watch(stringsProvider);
     final weightUnit = ref.watch(weightUnitProvider);
-    final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
-    final events =
-        ref.watch(timelineStreamProvider(widget.selectedPetId)).valueOrNull ??
-        const <Event>[];
+    final petsAsync = ref.watch(petsStreamProvider);
+    final eventsAsync = ref.watch(timelineStreamProvider(widget.selectedPetId));
+    if ((petsAsync.isLoading && !petsAsync.hasValue) ||
+        (eventsAsync.isLoading && !eventsAsync.hasValue)) {
+      return const ListLoadingSkeleton();
+    }
+    final pets = petsAsync.valueOrNull ?? const <Pet>[];
+    final events = eventsAsync.valueOrNull ?? const <Event>[];
 
     final petById = {for (final pet in pets) pet.id: pet};
     final selectedPet = widget.selectedPetId != null
@@ -1062,15 +1067,53 @@ class _MilestoneHeroCard extends ConsumerWidget {
           child: Stack(
             children: [
               Positioned.fill(
-                child: event.mediaRef != null && event.mediaRef!.isNotEmpty
-                    ? buildPetPhotoImage(
-                        event.mediaRef!,
-                        width: double.infinity,
-                        height: 200,
-                        fallback: fallback,
-                      )
-                    : fallback,
+                child: Builder(
+                  builder: (context) {
+                    final mediaRefs = decodeEventMediaRefs(event.mediaRef);
+                    if (mediaRefs.isEmpty) return fallback;
+                    return buildPetPhotoImage(
+                      mediaRefs.first,
+                      width: double.infinity,
+                      height: 200,
+                      fallback: fallback,
+                    );
+                  },
+                ),
               ),
+              if (decodeEventMediaRefs(event.mediaRef).length > 1)
+                Positioned(
+                  right: 14,
+                  top: 14,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.photo_library_outlined,
+                          size: 13,
+                          color: Colors.white,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '${decodeEventMediaRefs(event.mediaRef).length}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               Positioned(
                 left: 14,
                 top: 14,
@@ -1220,18 +1263,48 @@ class _TimelineEventRow extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(
           children: [
-            if (event.mediaRef != null && event.mediaRef!.isNotEmpty)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: buildPetPhotoImage(
-                  event.mediaRef!,
-                  width: 48,
-                  height: 48,
-                  fallback: avatarFallback,
-                ),
-              )
-            else
-              avatarFallback,
+            Builder(
+              builder: (context) {
+                final mediaRefs = decodeEventMediaRefs(event.mediaRef);
+                if (mediaRefs.isEmpty) return avatarFallback;
+                return Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: buildPetPhotoImage(
+                        mediaRefs.first,
+                        width: 48,
+                        height: 48,
+                        fallback: avatarFallback,
+                      ),
+                    ),
+                    if (mediaRefs.length > 1)
+                      Positioned(
+                        right: 2,
+                        bottom: 2,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '+${mediaRefs.length - 1}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -1413,29 +1486,96 @@ class _EventDetailSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (event.mediaRef != null && event.mediaRef!.isNotEmpty) ...[
+                if (decodeEventMediaRefs(event.mediaRef)
+                    case final mediaRefs when mediaRefs.isNotEmpty) ...[
                   const SizedBox(height: 14),
-                  GestureDetector(
-                    onTap: () => showPhotoViewer(context, event.mediaRef!),
-                    child: ClipRRect(
-                      borderRadius: BorderRadius.circular(18),
-                      child: buildPetPhotoImage(
-                        event.mediaRef!,
-                        width: double.infinity,
-                        height: 240,
-                        fallback: Container(
-                          height: 120,
-                          color: onSurface.withValues(alpha: 0.08),
-                          child: Center(
-                            child: Icon(
-                              Icons.broken_image_outlined,
-                              color: subtextColor,
+                  if (mediaRefs.length == 1)
+                    GestureDetector(
+                      onTap: () => showPhotoGalleryViewer(
+                        context,
+                        mediaRefs,
+                        initialIndex: 0,
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: buildPetPhotoImage(
+                          mediaRefs.first,
+                          width: double.infinity,
+                          height: 240,
+                          fallback: Container(
+                            height: 120,
+                            color: onSurface.withValues(alpha: 0.08),
+                            child: Center(
+                              child: Icon(
+                                Icons.broken_image_outlined,
+                                color: subtextColor,
+                              ),
                             ),
                           ),
                         ),
                       ),
+                    )
+                  else
+                    SizedBox(
+                      height: 190,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: mediaRefs.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 10),
+                        itemBuilder: (context, index) => GestureDetector(
+                          onTap: () => showPhotoGalleryViewer(
+                            context,
+                            mediaRefs,
+                            initialIndex: index,
+                          ),
+                          child: Stack(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(18),
+                                child: buildPetPhotoImage(
+                                  mediaRefs[index],
+                                  width: 220,
+                                  height: 190,
+                                  fallback: Container(
+                                    width: 220,
+                                    height: 190,
+                                    color: onSurface.withValues(alpha: 0.08),
+                                    child: Center(
+                                      child: Icon(
+                                        Icons.broken_image_outlined,
+                                        color: subtextColor,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 8,
+                                right: 8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.black54,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Text(
+                                    '${index + 1}/${mediaRefs.length}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
                 ],
                 const SizedBox(height: 16),
                 GlassSurface(

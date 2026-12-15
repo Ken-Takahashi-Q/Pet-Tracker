@@ -13,14 +13,104 @@ import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/subscription_modal.dart';
 import '../../data/local/database_providers.dart';
+import '../../data/remote/household_invite_service.dart';
+import '../auth/delete_account_flow.dart';
+
+
 
 /// Screen 17 & 19: Settings, Language (EN/TH), Appearance (System / Light / Dark),
 /// Units, notifications, households, and data export.
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen>
+    with WidgetsBindingObserver {
+  bool? _osNotificationsEnabled;
+  bool _pendingEnableAfterOsSettings = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    Future.microtask(() => _refreshOsNotifications(fromResume: false));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshOsNotifications(fromResume: true);
+    }
+  }
+
+  Future<void> _refreshOsNotifications({required bool fromResume}) async {
+    final service = ref.read(notificationServiceProvider);
+    final osEnabled = await service.areOsNotificationsEnabled();
+    if (!mounted) return;
+    final previousOs = _osNotificationsEnabled;
+    setState(() => _osNotificationsEnabled = osEnabled);
+
+    final appEnabled = ref.read(notificationsEnabledProvider);
+    if (!osEnabled && appEnabled) {
+      await ref.read(notificationsEnabledProvider.notifier).syncFromOs(false);
+      await service.cancelAll();
+    } else if (osEnabled &&
+        fromResume &&
+        (_pendingEnableAfterOsSettings || previousOs == false)) {
+      _pendingEnableAfterOsSettings = false;
+      await ref.read(notificationsEnabledProvider.notifier).syncFromOs(true);
+      await _rescheduleNotifications(ref);
+    }
+    if (fromResume && !osEnabled) {
+      _pendingEnableAfterOsSettings = false;
+    }
+  }
+
+  Future<void> _rescheduleNotifications(WidgetRef targetRef) async {
+    final service = targetRef.read(notificationServiceProvider);
+    final reminders =
+        targetRef.read(upcomingRemindersStreamProvider).valueOrNull ?? const [];
+    final pets = targetRef.read(petsStreamProvider).valueOrNull ?? const [];
+    await service.rescheduleUpcoming(reminders: reminders, pets: pets);
+  }
+
+  Future<void> _showEditDisplayNameDialog(
+    BuildContext context,
+    AuthUser user,
+  ) async {
+    final s = ref.read(stringsProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final updatedName = await showDialog<String>(
+      context: context,
+      builder: (_) => _EditDisplayNameDialog(
+        s: s,
+        initialName: user.displayName,
+      ),
+    );
+    if (updatedName == null || !mounted) return;
+    final trimmed = updatedName.trim();
+    if (trimmed.isEmpty || trimmed == user.displayName) return;
+
+    final ok = await ref.read(authProvider.notifier).updateDisplayName(trimmed);
+    if (!ok || !mounted) return;
+    await ref
+        .read(householdShareControllerProvider.notifier)
+        .updateCurrentUserDisplayName(trimmed);
+    if (!mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(s.displayNameSaved)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final s = ref.watch(stringsProvider);
     final language = ref.watch(languageProvider);
@@ -29,6 +119,8 @@ class SettingsScreen extends ConsumerWidget {
     final weekStart = ref.watch(weekStartProvider);
     final use24Hour = ref.watch(use24HourFormatProvider);
     final notificationsEnabled = ref.watch(notificationsEnabledProvider);
+    final effectiveNotificationsEnabled =
+        notificationsEnabled && (_osNotificationsEnabled ?? true);
     final auth = ref.watch(authProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
@@ -102,7 +194,20 @@ class SettingsScreen extends ConsumerWidget {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      if (auth.user != null)
+                        IconButton(
+                          tooltip: s.editDisplayName,
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              _showEditDisplayNameDialog(context, auth.user!),
+                          icon: Icon(
+                            Icons.edit_outlined,
+                            size: 19,
+                            color: subtextColor,
+                          ),
+                        )
+                      else
+                        const SizedBox(width: 8),
                       Icon(Icons.chevron_right, color: subtextColor),
                     ],
                   ),
@@ -271,16 +376,18 @@ class SettingsScreen extends ConsumerWidget {
                 child: Column(
                   children: [
                     _SettingsTile(
-                      icon: notificationsEnabled
+                      icon: effectiveNotificationsEnabled
                           ? Icons.notifications_outlined
                           : Icons.notifications_off_outlined,
                       title: s.notifications,
-                      subtitle: notificationsEnabled
+                      subtitle: effectiveNotificationsEnabled
                           ? s.allowNotifications
-                          : s.disallowNotifications,
+                          : (_osNotificationsEnabled == false
+                              ? '${s.disallowNotifications} · ${s.osNotificationsDisabledHint}'
+                              : s.disallowNotifications),
                       onSurface: onSurface,
                       subtextColor: subtextColor,
-                      onTap: () => _showNotificationsSheet(context, ref),
+                      onTap: () => _showNotificationsSheet(context),
                     ),
                     _SettingsTile(
                       icon: Icons.home_outlined,
@@ -301,6 +408,20 @@ class SettingsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+              if (auth.isSignedIn) ...[
+                const SizedBox(height: 48),
+                Center(
+                  child: TextButton(
+                    onPressed: auth.isLoading
+                        ? null
+                        : () => confirmDeleteAccount(context, ref),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.overdue,
+                    ),
+                    child: Text(s.deleteAccount),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -308,8 +429,10 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _showNotificationsSheet(BuildContext context, WidgetRef ref) {
-    return showModalBottomSheet<void>(
+  Future<void> _showNotificationsSheet(BuildContext context) async {
+    await _refreshOsNotifications(fromResume: false);
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.ink.withValues(alpha: 0.35),
@@ -317,8 +440,11 @@ class SettingsScreen extends ConsumerWidget {
         builder: (sheetContext, sheetRef, _) {
           final theme = Theme.of(sheetContext);
           final s = sheetRef.watch(stringsProvider);
-          final enabled = sheetRef.watch(notificationsEnabledProvider);
+          final appEnabled = sheetRef.watch(notificationsEnabledProvider);
+          final osEnabled = _osNotificationsEnabled ?? true;
+          final enabled = appEnabled && osEnabled;
           final onSurface = theme.colorScheme.onSurface;
+          final subtextColor = theme.colorScheme.onSurfaceVariant;
           return Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
             child: GlassSurface(
@@ -335,7 +461,14 @@ class SettingsScreen extends ConsumerWidget {
                       color: onSurface,
                     ),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 4),
+                  Text(
+                    s.notificationsOpenSettingsNote,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: subtextColor,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(
@@ -349,6 +482,14 @@ class SettingsScreen extends ConsumerWidget {
                         color: onSurface,
                       ),
                     ),
+                    subtitle: !osEnabled
+                        ? Text(
+                            s.osNotificationsDisabledHint,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: AppColors.overdue,
+                            ),
+                          )
+                        : null,
                     trailing: enabled
                         ? const Icon(
                             Icons.check_rounded,
@@ -356,27 +497,30 @@ class SettingsScreen extends ConsumerWidget {
                           )
                         : null,
                     onTap: () async {
-                      await sheetRef
-                          .read(notificationsEnabledProvider.notifier)
-                          .setEnabled(true);
                       final service = sheetRef.read(
                         notificationServiceProvider,
                       );
                       await service.requestPermissions();
-                      final reminders =
-                          sheetRef
-                              .read(upcomingRemindersStreamProvider)
-                              .valueOrNull ??
-                          const [];
-                      final pets =
-                          sheetRef.read(petsStreamProvider).valueOrNull ??
-                          const [];
-                      await service.rescheduleUpcoming(
-                        reminders: reminders,
-                        pets: pets,
-                      );
-                      if (sheetContext.mounted) {
-                        Navigator.of(sheetContext).pop();
+                      final grantedNow =
+                          await service.areOsNotificationsEnabled();
+                      if (mounted) {
+                        setState(() => _osNotificationsEnabled = grantedNow);
+                      }
+                      if (grantedNow) {
+                        _pendingEnableAfterOsSettings = false;
+                        await sheetRef
+                            .read(notificationsEnabledProvider.notifier)
+                            .setEnabled(true);
+                        await _rescheduleNotifications(sheetRef);
+                        if (sheetContext.mounted) {
+                          Navigator.of(sheetContext).pop();
+                        }
+                      } else {
+                        _pendingEnableAfterOsSettings = true;
+                        if (sheetContext.mounted) {
+                          Navigator.of(sheetContext).pop();
+                        }
+                        await service.openSystemNotificationSettings();
                       }
                     },
                   ),
@@ -400,6 +544,7 @@ class SettingsScreen extends ConsumerWidget {
                           )
                         : null,
                     onTap: () async {
+                      _pendingEnableAfterOsSettings = false;
                       await sheetRef
                           .read(notificationsEnabledProvider.notifier)
                           .setEnabled(false);
@@ -411,12 +556,117 @@ class SettingsScreen extends ConsumerWidget {
                       }
                     },
                   ),
+                  Divider(
+                    height: 12,
+                    thickness: 0.6,
+                    color: onSurface.withValues(alpha: 0.10),
+                  ),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.settings_outlined, color: onSurface),
+                    title: Text(
+                      s.openDeviceNotificationSettings,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                        color: onSurface,
+                      ),
+                    ),
+                    subtitle: Text(
+                      osEnabled
+                          ? s.osNotificationsEnabledHint
+                          : s.osNotificationsDisabledHint,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: subtextColor,
+                      ),
+                    ),
+                    trailing: Icon(
+                      Icons.open_in_new_rounded,
+                      size: 18,
+                      color: subtextColor,
+                    ),
+                    onTap: () async {
+                      if (sheetContext.mounted) {
+                        Navigator.of(sheetContext).pop();
+                      }
+                      await sheetRef
+                          .read(notificationServiceProvider)
+                          .openSystemNotificationSettings();
+                    },
+                  ),
                 ],
               ),
             ),
           );
         },
       ),
+    );
+  }
+}
+
+class _EditDisplayNameDialog extends StatefulWidget {
+  const _EditDisplayNameDialog({
+    required this.s,
+    required this.initialName,
+  });
+
+  final AppStrings s;
+  final String initialName;
+
+  @override
+  State<_EditDisplayNameDialog> createState() => _EditDisplayNameDialogState();
+}
+
+class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _controller.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _error = widget.s.enterDisplayNameWarning);
+      return;
+    }
+    Navigator.of(context).pop(trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return AlertDialog(
+      title: Text(s.editDisplayName),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 60,
+        textCapitalization: TextCapitalization.words,
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: s.displayNameLabel,
+          hintText: s.displayNameHint,
+          errorText: _error,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(s.save),
+        ),
+      ],
     );
   }
 }

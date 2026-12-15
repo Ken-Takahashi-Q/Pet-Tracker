@@ -2,15 +2,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'dart:math' as math;
 
 import '../../app/routes.dart';
+import '../../core/billing/revenuecat_service.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/app_date_picker.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
@@ -21,6 +24,57 @@ import '../../domain/meal.dart';
 import '../events/add_event_form_sheet.dart';
 import '../reminders/add_reminder_sheet.dart';
 import 'log_weight_sheet.dart';
+
+/// Candidate quick-log event types that Pro users can pin onto the Today card.
+const List<EventType> kAvailableTodayExtraTiles = <EventType>[
+  EventType.walk,
+  EventType.potty,
+  EventType.medication,
+  EventType.grooming,
+];
+
+final todayExtraTilesProvider =
+    StateNotifierProvider<TodayExtraTilesNotifier, List<EventType>>((ref) {
+  return TodayExtraTilesNotifier();
+});
+
+class TodayExtraTilesNotifier extends StateNotifier<List<EventType>> {
+  TodayExtraTilesNotifier() : super(const <EventType>[]) {
+    _load();
+  }
+
+  static const String _prefsKey = 'today_extra_tiles_v1';
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(_prefsKey);
+    if (raw == null || !mounted) return;
+    final parsed = <EventType>[];
+    for (final name in raw) {
+      for (final candidate in kAvailableTodayExtraTiles) {
+        if (candidate.name == name && !parsed.contains(candidate)) {
+          parsed.add(candidate);
+        }
+      }
+    }
+    state = List<EventType>.unmodifiable(parsed);
+  }
+
+  Future<void> toggle(EventType type) async {
+    final next = List<EventType>.from(state);
+    if (next.contains(type)) {
+      next.remove(type);
+    } else {
+      next.add(type);
+    }
+    state = List<EventType>.unmodifiable(next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(
+      _prefsKey,
+      [for (final t in next) t.name],
+    );
+  }
+}
 
 /// Screen 3: Today (`Main.dc.html`) — pet carousel, one-tap daily care
 /// (toggleable Water + increment/decrement Walk/Treats), and reminders.
@@ -188,7 +242,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
       reminder: reminder,
       pet: pet,
       onComplete: () => _completeReminder(reminder),
-      onEdit: () => showAddReminderSheet(context, existingReminder: reminder),
+      onEdit: () => showAddEventFormSheet(
+        context,
+        type: reminder.eventType,
+        existingReminder: reminder,
+      ),
       onDelete: () async {
         await ref.read(appDatabaseProvider).softDeleteReminder(reminder.id);
         HapticFeedback.lightImpact();
@@ -201,7 +259,11 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final theme = Theme.of(context);
     final s = ref.watch(stringsProvider);
     final weightUnit = ref.watch(weightUnitProvider);
-    final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
+    final petsAsync = ref.watch(petsStreamProvider);
+    if (petsAsync.isLoading && !petsAsync.hasValue) {
+      return const TodayLoadingSkeleton();
+    }
+    final pets = petsAsync.valueOrNull ?? const <Pet>[];
     final todayEvents =
         ref.watch(todayEventsStreamProvider).valueOrNull ?? const <Event>[];
     final allEvents =
@@ -430,6 +492,14 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                       effectiveSelectedDate,
                     ),
                   ),
+                  onAddQuickType: (quickType) => _logQuickEvent(
+                    pet: activePet,
+                    type: quickType,
+                    title: quickType.label,
+                    occurredAt: _timestampForSelectedDate(
+                      effectiveSelectedDate,
+                    ),
+                  ),
                   onDecrementEvent: _decrementLatest,
                   onOpenWeightSheet: (lastWeightKg) async {
                     await showLogWeightSheet(
@@ -556,7 +626,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                   .map((p) => p.name)
                                   .firstOrNull ??
                               'Pet',
-                          dueLabel: s.relativeDueLabel(reminder.nextDue),
+                          dueLabel:
+                              '${s.relativeDueLabel(reminder.nextDue)} • ${formatReminderTime(context, reminder.nextDue)}',
                           isOverdue: reminder.nextDue.isBefore(
                             DateTime(now.year, now.month, now.day),
                           ),
@@ -1534,6 +1605,7 @@ class _TodayCareCard extends ConsumerStatefulWidget {
     required this.onToggleMealSlot,
     required this.onAddSnack,
     required this.onAddWater,
+    required this.onAddQuickType,
     required this.onDecrementEvent,
     required this.onOpenWeightSheet,
   });
@@ -1552,6 +1624,7 @@ class _TodayCareCard extends ConsumerStatefulWidget {
   final void Function(MealSlot slot, List<Event> slotEvents) onToggleMealSlot;
   final VoidCallback onAddSnack;
   final VoidCallback onAddWater;
+  final ValueChanged<EventType> onAddQuickType;
   final ValueChanged<List<Event>> onDecrementEvent;
   final ValueChanged<double?> onOpenWeightSheet;
 
@@ -1659,7 +1732,11 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
     return s.shortDate(date);
   }
 
-  Widget _buildDayPage(BuildContext context, DateTime pageDate) {
+  Widget _buildDayPage(
+    BuildContext context,
+    DateTime pageDate,
+    List<EventType> extraTiles,
+  ) {
     final s = widget.s;
     final activePet = widget.activePet;
     final petEvents = widget.allEvents
@@ -1792,6 +1869,38 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
               ),
             ],
           ),
+          for (var start = 0; start < extraTiles.length; start += 3) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                for (var col = 0; col < 3; col++) ...[
+                  if (col > 0) const SizedBox(width: 8),
+                  if (start + col < extraTiles.length)
+                    Expanded(
+                      child: Builder(
+                        builder: (context) {
+                          final tileType = extraTiles[start + col];
+                          final matching = petEvents
+                              .where((e) => e.type == tileType)
+                              .toList();
+                          return _QuickStatTile(
+                            label: s.eventTypeLabel(tileType),
+                            value: '${matching.length}',
+                            count: matching.length,
+                            onTap: () => widget.onAddQuickType(tileType),
+                            onDecrement: matching.isNotEmpty
+                                ? () => widget.onDecrementEvent(matching)
+                                : null,
+                          );
+                        },
+                      ),
+                    )
+                  else
+                    const Expanded(child: SizedBox.shrink()),
+                ],
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -1802,6 +1911,12 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
     final theme = Theme.of(context);
     final s = widget.s;
     final activePet = widget.activePet;
+    final isPro = ref.watch(isProProvider);
+    final extraTiles = isPro
+        ? ref.watch(todayExtraTilesProvider)
+        : const <EventType>[];
+    final extraRowCount = (extraTiles.length + 2) ~/ 3;
+    final gridHeight = 138.0 + extraRowCount * 72.0;
     final maxDaysAgo = _maxDaysAgo;
     final canGoPrevious =
         widget.minDate == null || widget.selectedDate.isAfter(widget.minDate!);
@@ -1934,7 +2049,7 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
           ),
           const SizedBox(height: 12),
           SizedBox(
-            height: 138,
+            height: gridHeight,
             child: PageView.builder(
               controller: _pageController,
               reverse: true, // today on the right, older days to the left
@@ -1955,7 +2070,7 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
                   widget.today.month,
                   widget.today.day - index,
                 );
-                return _buildDayPage(context, pageDate);
+                return _buildDayPage(context, pageDate, extraTiles);
               },
             ),
           ),

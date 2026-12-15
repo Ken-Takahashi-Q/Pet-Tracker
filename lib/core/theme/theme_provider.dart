@@ -170,6 +170,16 @@ class NotificationsEnabledNotifier extends StateNotifier<bool> {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_key, enabled);
   }
+
+  Future<void> syncFromOs(bool enabled) async {
+    if (state == enabled && _userChanged) return;
+    _userChanged = true;
+    if (mounted) {
+      state = enabled;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_key, enabled);
+  }
 }
 
 /// Persists whether times are displayed in 24-hour format (true) or 12-hour (false).

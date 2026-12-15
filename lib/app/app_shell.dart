@@ -1,15 +1,22 @@
+import 'dart:async';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/auth/auth_provider.dart';
+import '../core/billing/revenuecat_service.dart';
+import '../core/widgets/home_widget_sync_service.dart';
+import '../core/widgets/subscription_modal.dart';
 import '../core/l10n/app_strings.dart';
 import '../core/notifications/notification_service.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/theme_provider.dart';
 import '../core/widgets/ambient_background.dart';
+import '../core/widgets/app_skeleton.dart';
 import '../core/widgets/glass_surface.dart';
 import '../core/widgets/liquid_glass_nav_bar.dart';
 import '../core/widgets/pet_filter_bar.dart';
@@ -20,6 +27,7 @@ import '../data/remote/household_invite_service.dart';
 import '../domain/household_sharing.dart';
 import '../features/costs/costs_screen.dart';
 import '../features/events/add_event_form_sheet.dart';
+import '../features/household/create_home_dialog.dart';
 import '../features/pets/pets_screen.dart';
 import '../features/timeline/timeline_screen.dart';
 import '../features/today/today_screen.dart';
@@ -47,6 +55,8 @@ class _AppShellState extends ConsumerState<AppShell>
 
   // Per-tab selected pet filter ('null' = All pets).
   final Map<int, String?> _selectedPetByTab = <int, String?>{};
+  StreamSubscription<Uri?>? _widgetClickSub;
+  bool? _lastOsNotificationsEnabled;
 
   @override
   void initState() {
@@ -54,10 +64,12 @@ class _AppShellState extends ConsumerState<AppShell>
     _pageController = PageController(initialPage: _tabIndex);
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(_initAndSyncNotifications);
+    Future.microtask(_initHomeWidget);
   }
 
   @override
   void dispose() {
+    _widgetClickSub?.cancel();
     _pageController.dispose();
     _tab.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -67,20 +79,100 @@ class _AppShellState extends ConsumerState<AppShell>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _syncNotifications();
-      ref.read(householdShareControllerProvider.notifier).refresh();
+      _onAppResumed();
     }
   }
 
-  Future<void> _initAndSyncNotifications() async {
-    await ref.read(notificationServiceProvider).initialize();
-    await _syncNotifications();
+  Future<void> _onAppResumed() async {
+    final widgetMutated = await consumeHomeWidgetDirtyFlag();
+    if (!mounted) return;
+    if (widgetMutated) {
+      ref
+          .read(appDatabaseProvider)
+          .refreshFromExternalChanges(triggerRemoteSync: true);
+      // Let Drift streams re-emit fresh rows from SQLite before syncing widget.
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      if (!mounted) return;
+    }
+    _syncNotifications(checkOs: true);
+    _syncHomeWidget();
+    ref.read(householdShareControllerProvider.notifier).refresh();
   }
 
-  Future<void> _syncNotifications() async {
-    if (!mounted) return;
-    final enabled = ref.read(notificationsEnabledProvider);
+  Future<void> _initHomeWidget() async {
+    if (kIsWeb) return;
+    try {
+      final widgetMutated = await consumeHomeWidgetDirtyFlag();
+      if (widgetMutated && mounted) {
+        ref
+            .read(appDatabaseProvider)
+            .refreshFromExternalChanges(triggerRemoteSync: true);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+      }
+      final initialUri = await HomeWidget.initiallyLaunchedFromHomeWidget();
+      _handleWidgetUri(initialUri);
+      _widgetClickSub = HomeWidget.widgetClicked.listen(_handleWidgetUri);
+    } catch (_) {}
+    await _syncHomeWidget();
+  }
+
+  void _handleWidgetUri(Uri? uri) {
+    if (!mounted || uri == null) return;
+    if (uri.scheme == 'pettracker' && uri.host == 'upgrade') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showSubscriptionModal(context);
+      });
+    }
+  }
+
+  Future<void> _syncHomeWidget() async {
+    if (!mounted || kIsWeb) return;
+    final householdId = ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+    final pets = ref.read(petsStreamProvider).valueOrNull;
+    final todayEvents = ref.read(todayEventsStreamProvider).valueOrNull;
+    final reminders = ref.read(upcomingRemindersStreamProvider).valueOrNull;
+    if (pets == null || todayEvents == null || reminders == null) return;
+    final activePet = pets.where((p) => p.passedAwayAt == null).firstOrNull;
+    final latestWeight = activePet == null
+        ? null
+        : ref.read(latestWeightProvider(activePet.id)).valueOrNull;
+    await syncHomeWidgetData(
+      householdId: householdId,
+      pets: pets,
+      todayEvents: todayEvents,
+      upcomingReminders: reminders,
+      latestWeight: latestWeight,
+      weightUnit: ref.read(weightUnitProvider),
+      isPro: ref.read(isProProvider),
+    );
+  }
+
+  Future<void> _initAndSyncNotifications() async {
     final service = ref.read(notificationServiceProvider);
+    await service.initialize();
+    if (mounted && ref.read(notificationsEnabledProvider)) {
+      await service.ensureBasicPermissions();
+    }
+    await _syncNotifications(checkOs: true);
+  }
+
+  Future<void> _syncNotifications({bool checkOs = false}) async {
+    if (!mounted) return;
+    final service = ref.read(notificationServiceProvider);
+    var enabled = ref.read(notificationsEnabledProvider);
+    if (checkOs) {
+      final osEnabled = await service.areOsNotificationsEnabled();
+      if (!mounted) return;
+      final previousOs = _lastOsNotificationsEnabled;
+      _lastOsNotificationsEnabled = osEnabled;
+      if (!osEnabled && enabled) {
+        await ref.read(notificationsEnabledProvider.notifier).syncFromOs(false);
+        enabled = false;
+      } else if (osEnabled && previousOs == false && !enabled) {
+        await ref.read(notificationsEnabledProvider.notifier).syncFromOs(true);
+        enabled = true;
+      }
+    }
     if (!enabled) {
       await service.cancelAll();
       return;
@@ -95,11 +187,17 @@ class _AppShellState extends ConsumerState<AppShell>
     setState(() => _addSheetOpen = true);
     try {
       // One sheet: pick the type, subtype, pets and date inside the form.
-      await showAddEventFormSheet(
+      final result = await showAddEventFormSheet(
         context,
-        type: EventType.vetVisit,
+        type: EventType.expense,
         initialPetId: _selectedPetByTab[_tabIndex],
       );
+      if (result == '_return_home' && mounted && _tabIndex != 0) {
+        _tab.value = 0;
+        if (_pageController.hasClients) {
+          _pageController.jumpToPage(0);
+        }
+      }
     } finally {
       if (mounted) setState(() => _addSheetOpen = false);
     }
@@ -122,9 +220,17 @@ class _AppShellState extends ConsumerState<AppShell>
               .watch(activeHouseholdStreamProvider)
               .valueOrNull;
           final authUser = sheetRef.watch(authProvider).user;
+          final isSubscribed = sheetRef.watch(isProProvider);
           final activeId =
               activeHousehold?.id ?? shareState.activeRecord?.householdId;
           final homes = shareState.userHomes;
+          final ownedCount = authUser == null
+              ? 0
+              : homes.where((h) => h.ownerUserId == authUser.id).length;
+          final canCreateHome =
+              authUser != null &&
+              ownedCount < maxOwnedHomesPerUser &&
+              (isSubscribed || homes.length < maxHomesPerUser);
 
           String labelFor(String rawName) {
             final trimmed = rawName.trim();
@@ -132,6 +238,20 @@ class _AppShellState extends ConsumerState<AppShell>
               return s.myHousehold;
             }
             return trimmed;
+          }
+
+          String memberNameFor(HouseholdMember m) {
+            if (authUser != null &&
+                m.userId == authUser.id &&
+                authUser.displayName.trim().isNotEmpty) {
+              return authUser.displayName.trim();
+            }
+            final t = m.displayName.trim();
+            if (t.isEmpty || t == 'Owner') {
+              return m.isOwner ? s.ownerRole : s.memberRole;
+            }
+            if (t == 'Member') return s.memberRole;
+            return t;
           }
 
           return SafeArea(
@@ -181,7 +301,9 @@ class _AppShellState extends ConsumerState<AppShell>
                         ),
                         title: Text(labelFor(home.householdName)),
                         subtitle: Text(
-                          '${(authUser != null && home.ownerUserId == authUser.id) ? s.ownerRole : s.memberRole} • ${home.members.length}/$maxHouseholdMembers',
+                          '${(authUser != null && home.ownerUserId == authUser.id) ? s.ownerRole : s.memberRole} • ${home.members.length}/$maxHouseholdMembers · ${home.members.map(memberNameFor).join(', ')}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         trailing: home.householdId == activeId
                             ? const Icon(
@@ -199,6 +321,15 @@ class _AppShellState extends ConsumerState<AppShell>
                               .selectHome(home.householdId);
                         },
                       ),
+                  if (canCreateHome)
+                    ListTile(
+                      leading: const Icon(Icons.add_home_outlined),
+                      title: Text(s.createHome),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        showCreateHomeDialog(context, ref);
+                      },
+                    ),
                   const Divider(height: 16),
                   ListTile(
                     leading: const Icon(Icons.settings_outlined),
@@ -504,14 +635,16 @@ class _AppShellState extends ConsumerState<AppShell>
   Widget build(BuildContext context) {
     final s = ref.watch(stringsProvider);
     final auth = ref.watch(authProvider);
+    ref.watch(subscriptionControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final blurBaseColor = isDark
         ? AppColors.darkBackground
         : AppColors.bgBottom;
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
-    final activeHousehold = ref
-        .watch(activeHouseholdStreamProvider)
-        .valueOrNull;
+    final activeHouseholdAsync = ref.watch(activeHouseholdStreamProvider);
+    final activeHousehold = activeHouseholdAsync.valueOrNull;
+    final isHomeLoading =
+        activeHouseholdAsync.isLoading && !activeHouseholdAsync.hasValue;
     final shareState = ref.watch(householdShareControllerProvider);
     final unreadNotifications = shareState.unreadNotificationCount;
     final rawHomeName = activeHousehold?.name.trim() ?? '';
@@ -521,25 +654,33 @@ class _AppShellState extends ConsumerState<AppShell>
 
     ref.listen<AsyncValue<List<Reminder>>>(upcomingRemindersStreamProvider, (
       _,
-      next,
+      _,
     ) {
-      final reminders = next.valueOrNull;
-      if (reminders != null && ref.read(notificationsEnabledProvider)) {
-        ref
-            .read(notificationServiceProvider)
-            .rescheduleUpcoming(reminders: reminders, pets: pets);
-      }
+      _syncNotifications();
     });
-    ref.listen<AsyncValue<List<Pet>>>(petsStreamProvider, (_, next) {
-      final updatedPets = next.valueOrNull;
-      final reminders = ref.read(upcomingRemindersStreamProvider).valueOrNull;
-      if (updatedPets != null &&
-          reminders != null &&
-          ref.read(notificationsEnabledProvider)) {
-        ref
-            .read(notificationServiceProvider)
-            .rescheduleUpcoming(reminders: reminders, pets: updatedPets);
-      }
+    ref.listen<AsyncValue<List<Pet>>>(petsStreamProvider, (_, _) {
+      _syncNotifications();
+    });
+    ref.listen<bool>(notificationsEnabledProvider, (_, _) {
+      _syncNotifications();
+    });
+    ref.listen<AsyncValue<List<Event>>>(todayEventsStreamProvider, (_, _) {
+      _syncHomeWidget();
+    });
+    ref.listen<AsyncValue<List<Pet>>>(petsStreamProvider, (_, _) {
+      _syncHomeWidget();
+    });
+    ref.listen<AsyncValue<List<Reminder>>>(upcomingRemindersStreamProvider, (_, _) {
+      _syncHomeWidget();
+    });
+    ref.listen<bool>(isProProvider, (_, _) {
+      _syncHomeWidget();
+    });
+    ref.listen<String>(weightUnitProvider, (_, _) {
+      _syncHomeWidget();
+    });
+    ref.listen<AppLanguage>(languageProvider, (_, _) {
+      _syncHomeWidget();
     });
 
     return Scaffold(
@@ -562,11 +703,15 @@ class _AppShellState extends ConsumerState<AppShell>
                         child: SizedBox(
                           height: 40,
                           child: Center(
-                            child: Text(
-                              homeChipLabel,
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(fontWeight: FontWeight.w700),
-                            ),
+                            child: isHomeLoading
+                                ? const HomeChipSkeleton()
+                                : Text(
+                                    homeChipLabel,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
                           ),
                         ),
                       ),

@@ -6,6 +6,10 @@ const int maxHouseholdMembers = 4;
 /// Maximum number of homes a single user account can belong to at once.
 const int maxHomesPerUser = 2;
 
+/// Maximum number of homes a single user can own. Owned homes still count
+/// toward [maxHomesPerUser] for free accounts.
+const int maxOwnedHomesPerUser = 2;
+
 /// Unambiguous uppercase letters used for 6-letter invite codes (excludes I, O).
 const String _inviteAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -38,6 +42,7 @@ enum HouseholdInviteError {
   alreadyRequested,
   homeFull,
   userHomeLimitReached,
+  ownedHomeLimitReached,
   notOwner,
 }
 

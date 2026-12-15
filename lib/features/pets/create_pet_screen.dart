@@ -308,7 +308,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
           child: Column(
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -317,10 +317,10 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                         if (context.canPop()) context.pop();
                       },
                       child: GlassSurface(
-                        borderRadius: 22,
+                        borderRadius: 20,
                         child: SizedBox(
-                          width: 44,
-                          height: 44,
+                          width: 40,
+                          height: 40,
                           child: Center(
                             child: Text(
                               '×',
@@ -340,68 +340,68 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                         color: theme.colorScheme.onSurface,
                       ),
                     ),
-                    const SizedBox(width: 44),
+                    const SizedBox(width: 40),
                   ],
                 ),
               ),
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 8),
                   children: [
                     FadeSlideIn(
-                      child: Center(
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 140,
-                              height: 140,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 4,
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: const Color(0xFF463C32)
-                                        .withValues(alpha: 0.18),
-                                    blurRadius: 20,
-                                    offset: const Offset(0, 8),
-                                  ),
-                                ],
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Container(
+                            width: 84,
+                            height: 84,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: Colors.white,
+                                width: 3,
                               ),
-                              child: AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 280),
-                                switchInCurve: Curves.easeOutBack,
-                                transitionBuilder: (child, anim) =>
-                                    FadeTransition(
-                                      opacity: anim,
-                                      child: ScaleTransition(
-                                        scale: anim,
-                                        child: child,
-                                      ),
-                                    ),
-                                child: PetAvatarArt(
-                                  key: ValueKey('$_species:${_photoRef ?? ''}'),
-                                  species: _species,
-                                  photoRef: _photoRef,
-                                  size: 132,
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF463C32)
+                                      .withValues(alpha: 0.18),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 6),
                                 ),
+                              ],
+                            ),
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 280),
+                              switchInCurve: Curves.easeOutBack,
+                              transitionBuilder: (child, anim) =>
+                                  FadeTransition(
+                                    opacity: anim,
+                                    child: ScaleTransition(
+                                      scale: anim,
+                                      child: child,
+                                    ),
+                                  ),
+                              child: PetAvatarArt(
+                                key: ValueKey('$_species:${_photoRef ?? ''}'),
+                                species: _species,
+                                photoRef: _photoRef,
+                                size: 78,
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            Wrap(
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Wrap(
                               spacing: 8,
-                              runSpacing: 8,
-                              alignment: WrapAlignment.center,
+                              runSpacing: 6,
                               children: [
                                 PressableScale(
                                   onTap: _pickPhoto,
                                   child: GlassSurface(
-                                    borderRadius: 22,
+                                    borderRadius: 20,
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
-                                      vertical: 10,
+                                      horizontal: 12,
+                                      vertical: 8,
                                     ),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
@@ -431,10 +431,10 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                   PressableScale(
                                     onTap: _recropPhoto,
                                     child: GlassSurface(
-                                      borderRadius: 22,
+                                      borderRadius: 20,
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
-                                        vertical: 10,
+                                        vertical: 8,
                                       ),
                                       child: Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -465,10 +465,10 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                       _originalPhotoBytes = null;
                                     }),
                                     child: GlassSurface(
-                                      borderRadius: 22,
+                                      borderRadius: 20,
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 12,
-                                        vertical: 10,
+                                        vertical: 8,
                                       ),
                                       child: Text(
                                         s.removePhoto,
@@ -483,11 +483,11 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                 ],
                               ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(height: 18),
+                    const SizedBox(height: 12),
                     FadeSlideIn(
                       delay: const Duration(milliseconds: 40),
                       child: Column(
@@ -497,7 +497,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                             children: [
                               Expanded(child: _FieldLabel(s.nameLabel)),
                               SizedBox(
-                                width: 92,
+                                width: 88,
                                 child: _FieldLabel(s.genderLabel),
                               ),
                             ],
@@ -512,7 +512,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                       ? AppColors.overdue
                                       : null,
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 16,
+                                    horizontal: 14,
                                   ),
                                   child: TextField(
                                     controller: _nameController,
@@ -526,6 +526,10 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                         ?.copyWith(fontWeight: FontWeight.w700),
                                     decoration: const InputDecoration(
                                       border: InputBorder.none,
+                                      isDense: true,
+                                      contentPadding: EdgeInsets.symmetric(
+                                        vertical: 10,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -543,7 +547,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     FadeSlideIn(
                       delay: const Duration(milliseconds: 80),
                       child: Column(
@@ -571,9 +575,9 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                         duration: const Duration(
                                           milliseconds: 180,
                                         ),
-                                        height: 40,
+                                        height: 34,
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 16,
+                                          horizontal: 14,
                                         ),
                                         decoration: BoxDecoration(
                                           color: _species == value
@@ -582,7 +586,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                                   alpha: 0.55,
                                                 ),
                                           borderRadius: BorderRadius.circular(
-                                            20,
+                                            17,
                                           ),
                                           border: Border.all(
                                             color: _species == value
@@ -649,7 +653,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                   )
                                 : const SizedBox.shrink(),
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: 10),
                           _FieldLabel(s.breedLabel),
                           BreedPickerField(
                             controller: _breedController,
@@ -661,7 +665,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     FadeSlideIn(
                       delay: const Duration(milliseconds: 120),
                       child: Column(
@@ -682,7 +686,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                           horizontal: 12,
                                         ),
                                         child: SizedBox(
-                                          height: 48,
+                                          height: 42,
                                           child: Row(
                                             mainAxisAlignment:
                                                 MainAxisAlignment.spaceBetween,
@@ -743,7 +747,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                                           horizontal: 12,
                                         ),
                                         child: SizedBox(
-                                          height: 48,
+                                          height: 42,
                                           child: Row(
                                             mainAxisAlignment:
                                                 MainAxisAlignment.spaceBetween,
@@ -794,7 +798,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 10),
                     FadeSlideIn(
                       delay: const Duration(milliseconds: 160),
                       child: Column(
@@ -802,6 +806,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                         children: [
                           _FieldLabel(s.sizeLabelTitle),
                           GlassSegmentedControl<String>(
+                            height: 40,
                             options: const ['small', 'medium', 'large'],
                             selected: _sizeClass,
                             labelBuilder: s.sizeLabel,
@@ -815,7 +820,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -827,9 +832,9 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                     PressableScale(
                       onTap: _saving ? null : _savePet,
                       child: Container(
-                        height: 58,
+                        height: 50,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(29),
+                          borderRadius: BorderRadius.circular(25),
                           gradient: const LinearGradient(
                             begin: Alignment.topLeft,
                             end: Alignment.bottomRight,
@@ -860,7 +865,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                             : Text(
                                 ctaLabel,
                                 style: AppTheme.headingStyle(
-                                  fontSize: 20,
+                                  fontSize: 18,
                                   color: AppColors.ink,
                                 ),
                               ),
@@ -902,8 +907,8 @@ class _GenderToggle extends StatelessWidget {
           onTap: () => onChanged(selected ? null : code),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 160),
-            width: 42,
-            height: 46,
+            width: 40,
+            height: 40,
             decoration: BoxDecoration(
               color: selected
                   ? activeColor.withValues(alpha: isDark ? 0.35 : 0.28)
@@ -947,7 +952,7 @@ class _FieldLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(bottom: 4),
       child: Text(
         text,
         style: Theme.of(context).textTheme.labelMedium

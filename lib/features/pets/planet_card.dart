@@ -251,19 +251,6 @@ class PlanetCard extends ConsumerWidget {
                     ),
                   ),
                 ),
-                Align(
-                  alignment: Alignment.bottomCenter,
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 24),
-                    child: Text(
-                      s.tapAnywhereToClose,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: const Color(0xFF6B6377),
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),

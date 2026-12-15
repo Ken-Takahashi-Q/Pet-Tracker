@@ -32,7 +32,9 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
   final items = <ScheduledNotificationItem>[];
 
   for (final reminder in reminders) {
-    if (reminder.status != ReminderStatus.active || reminder.deletedAt != null) {
+    if (reminder.status != ReminderStatus.active ||
+        reminder.deletedAt != null ||
+        (reminder.leadMinutes != null && reminder.leadMinutes! < 0)) {
       continue;
     }
 
@@ -46,16 +48,30 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
     var index = 0;
 
     while (index < maxCount) {
-      final fireAt = due.subtract(lead);
+      final leadFireAt = due.subtract(lead);
+      final DateTime? fireAt;
+      final Duration effectiveLead;
+      if (leadFireAt.isAfter(now)) {
+        fireAt = leadFireAt;
+        effectiveLead = lead;
+      } else if (due.isAfter(now)) {
+        // Lead window already passed, but the reminder itself is still upcoming:
+        // notify at the actual due time instead of dropping it silently.
+        fireAt = due;
+        effectiveLead = Duration.zero;
+      } else {
+        fireAt = null;
+        effectiveLead = lead;
+      }
 
-      if (fireAt.isAfter(now)) {
+      if (fireAt != null) {
         if (fireAt.isAfter(horizon)) break;
         items.add(
           ScheduledNotificationItem(
             id: notificationIdFor(reminder.id, index),
             reminderId: reminder.id,
             title: '$petName · ${reminder.title}',
-            body: dueBody(lead),
+            body: dueBody(effectiveLead),
             scheduledAt: fireAt,
           ),
         );
@@ -79,10 +95,10 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
 }
 
 /// How long before [Reminder.nextDue] to notify: [Reminder.leadMinutes] when
-/// set, otherwise [Reminder.leadDays].
+/// set (`>= 0`, where `0` means on time), otherwise [Reminder.leadDays].
 Duration reminderLead(Reminder reminder) {
   final minutes = reminder.leadMinutes;
-  if (minutes != null && minutes > 0) return Duration(minutes: minutes);
+  if (minutes != null && minutes >= 0) return Duration(minutes: minutes);
   return Duration(days: reminder.leadDays);
 }
 
@@ -90,13 +106,13 @@ Duration reminderLead(Reminder reminder) {
 String dueBody(Duration lead) {
   final minutes = lead.inMinutes;
   if (minutes <= 0) return 'Due today';
-  if (minutes < 60) return 'Due in $minutes minutes';
+  if (minutes < 60) return 'In $minutes minutes';
   if (minutes < 1440) {
     final hours = minutes ~/ 60;
-    return 'Due in $hours ${hours == 1 ? 'hour' : 'hours'}';
+    return 'In $hours ${hours == 1 ? 'hour' : 'hours'}';
   }
   final days = minutes ~/ 1440;
-  return 'Due in $days ${days == 1 ? 'day' : 'days'}';
+  return 'In $days ${days == 1 ? 'day' : 'days'}';
 }
 
 /// Advances [base] by [every] [unit]s (`day`, `week`, `month`, `year`).

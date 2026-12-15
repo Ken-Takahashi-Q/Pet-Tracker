@@ -8,7 +8,9 @@ import 'package:uuid/uuid.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
+import '../../core/billing/revenuecat_service.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/notifications/notification_service.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/event_type_style.dart';
 import '../../core/theme/theme_provider.dart';
@@ -19,6 +21,7 @@ import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../core/widgets/pet_avatar_picker.dart';
 import '../../core/widgets/pet_photo_image.dart';
+import '../../core/widgets/subscription_modal.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
@@ -28,8 +31,8 @@ import '../../domain/event_display.dart';
 import '../../domain/presets.dart';
 import '../../domain/reminder_schedule.dart';
 
-/// Opens the contextual Add/Edit Event form sheet for [type] and returns the
-/// saved event ID.
+/// Opens the contextual Add/Edit Event (or Reminder) form sheet for [type]
+/// and returns the saved event or reminder ID.
 Future<String?> showAddEventFormSheet(
   BuildContext context, {
   required EventType type,
@@ -38,6 +41,9 @@ Future<String?> showAddEventFormSheet(
   String? presetSubtype,
   DateTime? initialDate,
   Event? existingEvent,
+  Reminder? existingReminder,
+  bool editThisOccurrenceOnly = false,
+  DateTime? occurrenceDate,
 }) {
   return showModalBottomSheet<String>(
     context: context,
@@ -51,6 +57,9 @@ Future<String?> showAddEventFormSheet(
       presetSubtype: presetSubtype,
       initialDate: initialDate,
       existingEvent: existingEvent,
+      existingReminder: existingReminder,
+      editThisOccurrenceOnly: editThisOccurrenceOnly,
+      occurrenceDate: occurrenceDate,
     ),
   );
 }
@@ -63,6 +72,9 @@ class _AddEventFormSheet extends ConsumerStatefulWidget {
     this.presetSubtype,
     this.initialDate,
     this.existingEvent,
+    this.existingReminder,
+    this.editThisOccurrenceOnly = false,
+    this.occurrenceDate,
   });
 
   final EventType type;
@@ -71,6 +83,9 @@ class _AddEventFormSheet extends ConsumerStatefulWidget {
   final String? presetSubtype;
   final DateTime? initialDate;
   final Event? existingEvent;
+  final Reminder? existingReminder;
+  final bool editThisOccurrenceOnly;
+  final DateTime? occurrenceDate;
 
   @override
   ConsumerState<_AddEventFormSheet> createState() => _AddEventFormSheetState();
@@ -87,10 +102,10 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   String? _selectedSubtype;
   DateTime _occurredAt = DateTime.now();
   String _weightUnit = 'kg';
-  bool _remindMe = false;
-  int _leadMinutes = 15;
+  bool _remindMe = true;
+  int _leadMinutes = 0;
   String? _repeatUnit;
-  String? _mediaRef;
+  List<String> _mediaRefs = <String>[];
   bool _mediaChanged = false;
   late EventType _type;
   String? _groupId;
@@ -102,11 +117,13 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   String? _mediaError;
 
   static const int _maxFreePhotos = 1;
+  static const int _maxProPhotos = 3;
   static const double _maxImageDimension = 1280;
   static const int _imageQuality = 75;
   static const int _maxImageBytes = 2 * 1024 * 1024;
 
-  static const List<int> _leadOptions = [15, 30, 60, 360, 1440];
+  static const int _leadOffSentinel = -1;
+  static const List<int> _leadOptions = [0, 15, 30, 60, 360, 1440];
   static const List<String?> _repeatOptions = [
     null,
     'day',
@@ -120,6 +137,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     super.initState();
     _type = widget.type;
     final existing = widget.existingEvent;
+    final existingRem = widget.existingReminder;
     if (existing != null) {
       _selectedPetIds.add(existing.petId);
       _petsInitialized = true;
@@ -136,8 +154,43 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       if (existing.note != null) {
         _noteController.text = existing.note!;
       }
-      _mediaRef = existing.mediaRef;
+      _mediaRefs = List<String>.from(decodeEventMediaRefs(existing.mediaRef));
       _loadGroup(existing);
+    } else if (existingRem != null) {
+      _type = existingRem.eventType;
+      _selectedPetIds.add(existingRem.petId);
+      _petsInitialized = true;
+      _selectedSubtype = existingRem.subtype;
+      final occ = widget.occurrenceDate;
+      _occurredAt = occ != null
+          ? DateTime(
+              occ.year,
+              occ.month,
+              occ.day,
+              existingRem.nextDue.hour,
+              existingRem.nextDue.minute,
+            )
+          : existingRem.nextDue;
+      _repeatUnit =
+          widget.editThisOccurrenceOnly ? null : existingRem.repeatUnit;
+      final mins = existingRem.leadMinutes;
+      if (mins != null) {
+        if (mins < 0) {
+          _remindMe = false;
+        } else {
+          _remindMe = true;
+          _leadMinutes = mins;
+        }
+      } else if (existingRem.leadDays > 0) {
+        _remindMe = true;
+        _leadMinutes = existingRem.leadDays * 1440;
+      } else {
+        _remindMe = true;
+        _leadMinutes = 0;
+      }
+      if (existingRem.note != null) {
+        _noteController.text = existingRem.note!;
+      }
     } else {
       _selectedSubtype = widget.presetSubtype;
       _weightUnit = ref.read(weightUnitProvider);
@@ -197,13 +250,21 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     return [for (var i = 0; i < petCount; i++) i < remainder ? base + 1 : base];
   }
 
-  /// A new item dated in the future is saved as a reminder, not an event.
+  bool get _isEditingReminder => widget.existingReminder != null;
+
+  /// A new item dated in the future (or an existing reminder) is saved as a
+  /// reminder, not an event.
   bool get _isFutureReminder =>
-      widget.existingEvent == null && _occurredAt.isAfter(DateTime.now());
+      widget.existingEvent == null &&
+      (_isEditingReminder || _occurredAt.isAfter(DateTime.now()));
 
   Future<void> _pickMoreType() async {
     final pick = await context.push<MoreEventPick>(AppRoutes.moreEventTypes);
     if (pick == null || !mounted) return;
+    if (pick.returnHome) {
+      Navigator.of(context).pop('_return_home');
+      return;
+    }
     setState(() {
       _type = pick.type;
       _selectedSubtype = pick.subtype;
@@ -230,11 +291,18 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
   Future<void> _pickDate() async {
     final now = DateTime.now();
+    final firstDate = DateTime(now.year - 25);
+    final lastDate = _isEditingReminder
+        ? DateTime(now.year + 10)
+        : now.add(const Duration(days: 365));
+    var initialDate = _occurredAt;
+    if (initialDate.isBefore(firstDate)) initialDate = firstDate;
+    if (initialDate.isAfter(lastDate)) initialDate = lastDate;
     final picked = await showDatePicker(
       context: context,
-      initialDate: _occurredAt,
-      firstDate: DateTime(now.year - 25),
-      lastDate: now.add(const Duration(days: 365)),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (picked != null && mounted) {
       setState(() {
@@ -249,35 +317,75 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     }
   }
 
-  Future<void> _pickEventImage(ImageSource source) async {
+  Future<void> _pickEventImages({int? replaceIndex}) async {
+    final isPro = ref.read(isProProvider);
+    final maxPhotos = isPro ? _maxProPhotos : _maxFreePhotos;
+    final remaining = replaceIndex != null
+        ? 1
+        : (maxPhotos - _mediaRefs.length);
+    if (remaining <= 0) return;
+
     try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: _maxImageDimension,
-        maxHeight: _maxImageDimension,
-        imageQuality: _imageQuality,
-      );
-      if (picked == null || !mounted) return;
-      final sizeBytes = await picked.length();
-      if (!mounted) return;
-      if (sizeBytes > _maxImageBytes) {
-        setState(() {
-          _mediaError = ref.read(stringsProvider).imageTooLargeWarning;
-        });
+      final picker = ImagePicker();
+      final List<XFile> pickedFiles;
+      if (remaining > 1) {
+        pickedFiles = await picker.pickMultiImage(
+          maxWidth: _maxImageDimension,
+          maxHeight: _maxImageDimension,
+          imageQuality: _imageQuality,
+        );
+      } else {
+        final single = await picker.pickImage(
+          source: ImageSource.gallery,
+          maxWidth: _maxImageDimension,
+          maxHeight: _maxImageDimension,
+          imageQuality: _imageQuality,
+        );
+        pickedFiles = single != null ? <XFile>[single] : const <XFile>[];
+      }
+      if (pickedFiles.isEmpty || !mounted) return;
+
+      final accepted = <String>[];
+      var rejectedOversized = false;
+      for (final file in pickedFiles.take(remaining)) {
+        final sizeBytes = await file.length();
+        if (!mounted) return;
+        if (sizeBytes > _maxImageBytes) {
+          rejectedOversized = true;
+          continue;
+        }
+        accepted.add(file.path);
+      }
+
+      if (accepted.isEmpty) {
+        if (rejectedOversized) {
+          setState(() {
+            _mediaError = ref.read(stringsProvider).imageTooLargeWarning;
+          });
+        }
         return;
       }
+
       setState(() {
-        _mediaRef = picked.path;
+        if (replaceIndex != null &&
+            replaceIndex >= 0 &&
+            replaceIndex < _mediaRefs.length) {
+          _mediaRefs[replaceIndex] = accepted.first;
+        } else {
+          _mediaRefs = <String>[..._mediaRefs, ...accepted].take(maxPhotos).toList();
+        }
         _mediaChanged = true;
-        _mediaError = null;
+        _mediaError = rejectedOversized
+            ? ref.read(stringsProvider).imageTooLargeWarning
+            : null;
       });
     } catch (_) {
       // Ignore canceled or unavailable image picker invocation.
     }
   }
 
-  Future<void> _chooseImageSource() async {
-    await _pickEventImage(ImageSource.gallery);
+  Future<void> _chooseImageSource({int? replaceIndex}) async {
+    await _pickEventImages(replaceIndex: replaceIndex);
   }
 
   Future<void> _showReminderLeadSelector() async {
@@ -348,7 +456,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                         selectedColor: AppColors.secondary.withValues(
                           alpha: 0.35,
                         ),
-                        onSelected: (_) => Navigator.of(sheetCtx).pop(0),
+                        onSelected: (_) =>
+                            Navigator.of(sheetCtx).pop(_leadOffSentinel),
                       ),
                       for (final minutes in _leadOptions)
                         ChoiceChip(
@@ -372,7 +481,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     );
     if (selected == null || !mounted) return;
     setState(() {
-      if (selected == 0) {
+      if (selected < 0) {
         _remindMe = false;
       } else {
         _remindMe = true;
@@ -458,8 +567,78 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     try {
       final db = ref.read(appDatabaseProvider);
       final existing = widget.existingEvent;
+      final existingRem = widget.existingReminder;
       late final String eventId;
-      if (_isFutureReminder) {
+      if (existingRem != null) {
+        final leadMins = _remindMe ? _leadMinutes : _leadOffSentinel;
+        final repeatUnit = widget.editThisOccurrenceOnly ? null : _repeatUnit;
+        final repeatEvery = repeatUnit != null ? 1 : null;
+        final noteVal = note.isEmpty ? null : note;
+        final finalTitle = (_type == existingRem.eventType &&
+                _selectedSubtype == existingRem.subtype &&
+                existingRem.title.trim().isNotEmpty)
+            ? existingRem.title
+            : storedTitle;
+
+        if (widget.editThisOccurrenceOnly) {
+          await db.skipOccurrenceWithoutEvent(
+            existingRem,
+            occurrenceDate: widget.occurrenceDate,
+          );
+          String? firstReminderId;
+          for (final pet in targetPets) {
+            final createdId = await db.addReminder(
+              householdId: pet.householdId,
+              petId: pet.id,
+              title: finalTitle,
+              eventType: _type,
+              subtype: _selectedSubtype,
+              nextDue: _occurredAt,
+              leadDays: 0,
+              leadMinutes: leadMins,
+              note: noteVal,
+            );
+            firstReminderId ??= createdId;
+          }
+          eventId = firstReminderId ?? existingRem.id;
+        } else {
+          final primaryPet =
+              targetPets.where((p) => p.id == existingRem.petId).firstOrNull ??
+              targetPets.first;
+          await db.updateReminder(
+            id: existingRem.id,
+            petId: primaryPet.id,
+            title: finalTitle,
+            eventType: _type,
+            subtype: _selectedSubtype,
+            nextDue: _occurredAt,
+            repeatEvery: repeatEvery,
+            repeatUnit: repeatUnit,
+            leadDays: 0,
+            leadMinutes: leadMins,
+            updateLead: true,
+            note: noteVal,
+            updateNote: true,
+          );
+          for (final pet in targetPets) {
+            if (pet.id == primaryPet.id) continue;
+            await db.addReminder(
+              householdId: pet.householdId,
+              petId: pet.id,
+              title: finalTitle,
+              eventType: _type,
+              subtype: _selectedSubtype,
+              nextDue: _occurredAt,
+              repeatEvery: repeatEvery,
+              repeatUnit: repeatUnit,
+              leadDays: 0,
+              leadMinutes: leadMins,
+              note: noteVal,
+            );
+          }
+          eventId = existingRem.id;
+        }
+      } else if (_isFutureReminder) {
         // Dated in the future: one reminder per selected pet.
         String? firstReminderId;
         for (final pet in targetPets) {
@@ -472,7 +651,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             nextDue: _occurredAt,
             repeatEvery: _repeatUnit != null ? 1 : null,
             repeatUnit: _repeatUnit,
-            leadMinutes: _remindMe ? _leadMinutes : 0,
+            leadMinutes: _remindMe ? _leadMinutes : _leadOffSentinel,
             note: note.isEmpty ? null : note,
           );
           firstReminderId ??= reminderId;
@@ -488,6 +667,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             : null;
         final shares = _splitMinor(amountMinor, targetPets.length);
         String? keptId;
+        final encodedMediaRef = encodeEventMediaRefs(_mediaRefs);
         for (var i = 0; i < targetPets.length; i++) {
           final pet = targetPets[i];
           final match = byPet[pet.id];
@@ -503,7 +683,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               value: weightKg,
               amountMinor: shares[i],
               currency: currency,
-              mediaRef: _mediaRef,
+              mediaRef: encodedMediaRef,
               updateMedia: _mediaChanged,
               groupId: groupId,
               updateGroupId: true,
@@ -521,7 +701,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               value: weightKg,
               amountMinor: shares[i],
               currency: currency,
-              mediaRef: _mediaRef,
+              mediaRef: encodedMediaRef,
               groupId: groupId,
             );
             keptId ??= createdId;
@@ -542,7 +722,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               nextDue: nextDue,
               repeatEvery: 1,
               repeatUnit: _repeatUnit,
-              leadMinutes: _remindMe ? _leadMinutes : 0,
+              leadMinutes: _remindMe ? _leadMinutes : _leadOffSentinel,
               note: note.isEmpty ? null : note,
             );
           }
@@ -566,6 +746,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             ? amountMinor % petCount
             : 0;
 
+        final encodedMediaRef = encodeEventMediaRefs(_mediaRefs);
         for (var i = 0; i < petCount; i++) {
           final pet = targetPets[i];
           final petAmountMinor = baseMinor == null
@@ -582,7 +763,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             value: weightKg,
             amountMinor: petAmountMinor,
             currency: currency,
-            mediaRef: _mediaRef,
+            mediaRef: encodedMediaRef,
             groupId: groupId,
           );
           if (i == 0) {
@@ -605,12 +786,27 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               nextDue: nextDue,
               repeatEvery: 1,
               repeatUnit: _repeatUnit,
-              leadMinutes: _remindMe ? _leadMinutes : 0,
+              leadMinutes: _remindMe ? _leadMinutes : _leadOffSentinel,
               note: note.isEmpty ? null : note,
             );
           }
         }
         eventId = firstCreatedId;
+      }
+
+      if ((_isEditingReminder || _isFutureReminder || _repeatUnit != null) &&
+          targetPets.isNotEmpty &&
+          ref.read(notificationsEnabledProvider)) {
+        try {
+          final service = ref.read(notificationServiceProvider);
+          await service.requestPermissions();
+          final reminders = await db
+              .watchUpcomingReminders(targetPets.first.householdId)
+              .first;
+          await service.rescheduleUpcoming(reminders: reminders, pets: pets);
+        } catch (_) {
+          // Non-fatal on unsupported targets or headless tests.
+        }
       }
 
       HapticFeedback.mediumImpact();
@@ -789,8 +985,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             color: typeStyle.tile,
                             borderRadius: BorderRadius.circular(14),
                           ),
-                          child: Icon(
-                            typeStyle.icon,
+                          alignment: Alignment.center,
+                          child: EventTypeIcon(
+                            type: _type,
                             size: 22,
                             color: AppColors.ink,
                           ),
@@ -846,15 +1043,17 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                 : null,
                             onTapBell: _showReminderLeadSelector,
                           ),
-                          const SizedBox(height: 12),
-                          _SheetLabel(s.repeatLabel),
-                          _RepeatPillRow(
-                            options: _repeatOptions,
-                            selected: _repeatUnit,
-                            labelFor: s.repeatUnitLabel,
-                            onSelect: (unit) =>
-                                setState(() => _repeatUnit = unit),
-                          ),
+                          if (!widget.editThisOccurrenceOnly) ...[
+                            const SizedBox(height: 12),
+                            _SheetLabel(s.repeatLabel),
+                            _RepeatPillRow(
+                              options: _repeatOptions,
+                              selected: _repeatUnit,
+                              labelFor: s.repeatUnitLabel,
+                              onSelect: (unit) =>
+                                  setState(() => _repeatUnit = unit),
+                            ),
+                          ],
                           if (matchingPresets.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             _SheetLabel(s.eventSubcategoryLabel),
@@ -1060,154 +1259,302 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             ),
                           const SizedBox(height: 14),
                           if (!_isFutureReminder)
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
+                            Builder(
+                              builder: (context) {
+                                final isPro = ref.watch(isProProvider);
+                                final maxPhotos =
+                                    isPro ? _maxProPhotos : _maxFreePhotos;
+                                final photoLimitHint = isPro
+                                    ? s.proPhotoLimitHint
+                                    : s.freePhotoLimitHint;
+                                final canAddMore =
+                                    _mediaRefs.length < maxPhotos;
+
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    _SheetLabel(s.eventPhotoLabel),
-                                    Text(
-                                      '${_mediaRef != null ? 1 : 0}/$_maxFreePhotos',
-                                      style: theme.textTheme.labelSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                            color: subtextColor,
-                                          ),
-                                    ),
-                                  ],
-                                ),
-                                if (_mediaRef == null)
-                                  PressableScale(
-                                    onTap: _chooseImageSource,
-                                    child: GlassSurface(
-                                      borderRadius: 16,
-                                      enableBlur: false,
-                                      borderColor: _mediaError != null
-                                          ? AppColors.overdue
-                                          : null,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 12,
-                                      ),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.add_photo_alternate_outlined,
-                                            color: onSurface,
-                                          ),
-                                          const SizedBox(width: 12),
-                                          Expanded(
-                                            child: Column(
-                                              crossAxisAlignment:
-                                                  CrossAxisAlignment.start,
-                                              children: [
-                                                Text(
-                                                  s.addEventPhoto,
-                                                  style: theme
-                                                      .textTheme
-                                                      .bodyMedium
-                                                      ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: onSurface,
-                                                      ),
-                                                ),
-                                                Text(
-                                                  s.freePhotoLimitHint,
-                                                  style: theme
-                                                      .textTheme
-                                                      .bodySmall
-                                                      ?.copyWith(
-                                                        color: subtextColor,
-                                                      ),
-                                                ),
-                                              ],
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  )
-                                else
-                                  GlassSurface(
-                                    borderRadius: 18,
-                                    enableBlur: false,
-                                    padding: const EdgeInsets.all(10),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
+                                    Row(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.spaceBetween,
                                       children: [
-                                        GestureDetector(
-                                          onTap: () => showPhotoViewer(
-                                            context,
-                                            _mediaRef!,
-                                          ),
-                                          child: ClipRRect(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                            child: buildPetPhotoImage(
-                                              _mediaRef!,
-                                              width: double.infinity,
-                                              height: 150,
-                                              fallback: Container(
-                                                height: 150,
-                                                color: onSurface.withValues(
-                                                  alpha: 0.08,
-                                                ),
-                                                child: Center(
-                                                  child: Icon(
-                                                    Icons.image_outlined,
-                                                    size: 36,
-                                                    color: subtextColor,
-                                                  ),
-                                                ),
+                                        _SheetLabel(s.eventPhotoLabel),
+                                        Text(
+                                          '${_mediaRefs.length}/$maxPhotos',
+                                          style: theme.textTheme.labelSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w700,
+                                                color: subtextColor,
                                               ),
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Row(
-                                          children: [
-                                            Expanded(
-                                              child: Text(
-                                                s.freePhotoLimitHint,
-                                                style: theme
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      color: subtextColor,
-                                                    ),
-                                              ),
-                                            ),
-                                            TextButton(
-                                              onPressed: _chooseImageSource,
-                                              child: Text(s.changeEventPhoto),
-                                            ),
-                                            TextButton(
-                                              onPressed: () {
-                                                setState(() {
-                                                  _mediaRef = null;
-                                                  _mediaChanged = true;
-                                                  _mediaError = null;
-                                                });
-                                              },
-                                              child: Text(
-                                                s.removeEventPhoto,
-                                                style: const TextStyle(
-                                                  color: AppColors.overdue,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
                                         ),
                                       ],
                                     ),
-                                  ),
-                                InlineFieldError(message: _mediaError),
-                              ],
+                                    if (_mediaRefs.isEmpty)
+                                      PressableScale(
+                                        onTap: () => _chooseImageSource(),
+                                        child: GlassSurface(
+                                          borderRadius: 16,
+                                          enableBlur: false,
+                                          borderColor: _mediaError != null
+                                              ? AppColors.overdue
+                                              : null,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 14,
+                                            vertical: 12,
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              Icon(
+                                                Icons
+                                                    .add_photo_alternate_outlined,
+                                                color: onSurface,
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      s.addEventPhoto,
+                                                      style: theme
+                                                          .textTheme
+                                                          .bodyMedium
+                                                          ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                            color: onSurface,
+                                                          ),
+                                                    ),
+                                                    Text(
+                                                      photoLimitHint,
+                                                      style: theme
+                                                          .textTheme
+                                                          .bodySmall
+                                                          ?.copyWith(
+                                                            color: subtextColor,
+                                                          ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      GlassSurface(
+                                        borderRadius: 18,
+                                        enableBlur: false,
+                                        padding: const EdgeInsets.all(10),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            SizedBox(
+                                              height: 110,
+                                              child: ListView.separated(
+                                                scrollDirection:
+                                                    Axis.horizontal,
+                                                itemCount:
+                                                    _mediaRefs.length +
+                                                    (canAddMore || !isPro
+                                                        ? 1
+                                                        : 0),
+                                                separatorBuilder: (_, _) =>
+                                                    const SizedBox(width: 8),
+                                                itemBuilder: (context, index) {
+                                                  if (index >=
+                                                      _mediaRefs.length) {
+                                                    return PressableScale(
+                                                      onTap: canAddMore
+                                                          ? () =>
+                                                              _chooseImageSource()
+                                                          : () =>
+                                                              showSubscriptionModal(
+                                                                context,
+                                                              ),
+                                                      child: Container(
+                                                        width: 102,
+                                                        decoration:
+                                                            BoxDecoration(
+                                                              color: onSurface
+                                                                  .withValues(
+                                                                    alpha: 0.06,
+                                                                  ),
+                                                              borderRadius:
+                                                                  BorderRadius.circular(
+                                                                    12,
+                                                                  ),
+                                                              border: Border.all(
+                                                                color: onSurface
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.14,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                        child: Column(
+                                                          mainAxisAlignment:
+                                                              MainAxisAlignment
+                                                                  .center,
+                                                          children: [
+                                                            Icon(
+                                                              canAddMore
+                                                                  ? Icons
+                                                                      .add_photo_alternate_outlined
+                                                                  : Icons
+                                                                      .workspace_premium_outlined,
+                                                              size: 24,
+                                                              color: canAddMore
+                                                                  ? onSurface
+                                                                  : AppColors
+                                                                      .ctaEnd,
+                                                            ),
+                                                            const SizedBox(
+                                                              height: 4,
+                                                            ),
+                                                            Text(
+                                                              canAddMore
+                                                                  ? s.add
+                                                                  : '${s.proBadge} (3)',
+                                                              style: theme
+                                                                  .textTheme
+                                                                  .labelSmall
+                                                                  ?.copyWith(
+                                                                    fontWeight:
+                                                                        FontWeight
+                                                                            .w800,
+                                                                    color: canAddMore
+                                                                        ? onSurface
+                                                                        : AppColors
+                                                                            .ctaEnd,
+                                                                  ),
+                                                            ),
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                  final refPath =
+                                                      _mediaRefs[index];
+                                                  return Stack(
+                                                    children: [
+                                                      GestureDetector(
+                                                        onTap: () =>
+                                                            showPhotoGalleryViewer(
+                                                              context,
+                                                              _mediaRefs,
+                                                              initialIndex:
+                                                                  index,
+                                                            ),
+                                                        child: ClipRRect(
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                12,
+                                                              ),
+                                                          child:
+                                                              buildPetPhotoImage(
+                                                                refPath,
+                                                                width: 110,
+                                                                height: 110,
+                                                                fallback: Container(
+                                                                  width: 110,
+                                                                  height: 110,
+                                                                  color: onSurface
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.08,
+                                                                      ),
+                                                                  child: Center(
+                                                                    child: Icon(
+                                                                      Icons
+                                                                          .image_outlined,
+                                                                      size: 30,
+                                                                      color:
+                                                                          subtextColor,
+                                                                    ),
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                        ),
+                                                      ),
+                                                      Positioned(
+                                                        top: 4,
+                                                        right: 4,
+                                                        child: GestureDetector(
+                                                          onTap: () {
+                                                            setState(() {
+                                                              _mediaRefs
+                                                                  .removeAt(
+                                                                    index,
+                                                                  );
+                                                              _mediaChanged =
+                                                                  true;
+                                                              _mediaError =
+                                                                  null;
+                                                            });
+                                                          },
+                                                          child: Container(
+                                                            width: 24,
+                                                            height: 24,
+                                                            decoration:
+                                                                const BoxDecoration(
+                                                                  shape: BoxShape
+                                                                      .circle,
+                                                                  color: Colors
+                                                                      .black54,
+                                                                ),
+                                                            alignment: Alignment
+                                                                .center,
+                                                            child: const Icon(
+                                                              Icons
+                                                                  .close_rounded,
+                                                              size: 15,
+                                                              color:
+                                                                  Colors.white,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                            const SizedBox(height: 6),
+                                            Row(
+                                              children: [
+                                                Expanded(
+                                                  child: Text(
+                                                    photoLimitHint,
+                                                    style: theme
+                                                        .textTheme
+                                                        .labelSmall
+                                                        ?.copyWith(
+                                                          color: subtextColor,
+                                                        ),
+                                                  ),
+                                                ),
+                                                if (_mediaRefs.length == 1 &&
+                                                    !isPro)
+                                                  TextButton(
+                                                    onPressed: () =>
+                                                        _chooseImageSource(
+                                                          replaceIndex: 0,
+                                                        ),
+                                                    child: Text(
+                                                      s.changeEventPhoto,
+                                                    ),
+                                                  ),
+                                              ],
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    InlineFieldError(message: _mediaError),
+                                  ],
+                                );
+                              },
                             ),
                         ],
                       ),
@@ -1235,7 +1582,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                         ),
                         alignment: Alignment.center,
                         child: Text(
-                          widget.existingEvent != null
+                          (widget.existingEvent != null || _isEditingReminder)
                               ? s.saveChangesButton
                               : (_isFutureReminder
                                     ? s.setReminderButton
@@ -1554,11 +1901,11 @@ class _TypeGrid extends StatelessWidget {
   final VoidCallback onMore;
 
   static const List<EventType> _types = [
+    EventType.expense,
+    EventType.medication,
+    EventType.milestone,
     EventType.vetVisit,
     EventType.vaccine,
-    EventType.medication,
-    EventType.expense,
-    EventType.milestone,
   ];
 
   @override
@@ -1571,7 +1918,7 @@ class _TypeGrid extends StatelessWidget {
     final fromMore = !_types.contains(selected);
 
     Widget tile({
-      required IconData icon,
+      required Widget iconWidget,
       required Color color,
       required String label,
       required bool isSelected,
@@ -1600,11 +1947,7 @@ class _TypeGrid extends StatelessWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                icon,
-                size: 16,
-                color: isSelected ? AppColors.ink : onSurface,
-              ),
+              iconWidget,
               const SizedBox(width: 4),
               Flexible(
                 child: Text(
@@ -1635,14 +1978,28 @@ class _TypeGrid extends StatelessWidget {
       children: [
         for (final type in _types)
           tile(
-            icon: eventTypeStyle(type).icon,
+            iconWidget: EventTypeIcon(
+              type: type,
+              size: 16,
+              color: type == selected ? AppColors.ink : onSurface,
+            ),
             color: eventTypeStyle(type).tile,
             label: labelFor(type),
             isSelected: type == selected,
             onTap: () => onSelect(type),
           ),
         tile(
-          icon: fromMore ? moreStyle.icon : Icons.more_horiz_rounded,
+          iconWidget: fromMore
+              ? EventTypeIcon(
+                  type: selected,
+                  size: 16,
+                  color: AppColors.ink,
+                )
+              : Icon(
+                  Icons.more_horiz_rounded,
+                  size: 16,
+                  color: onSurface,
+                ),
           color: fromMore ? moreStyle.tile : AppColors.tileMore,
           label: fromMore ? labelFor(selected) : moreLabel,
           isSelected: fromMore,

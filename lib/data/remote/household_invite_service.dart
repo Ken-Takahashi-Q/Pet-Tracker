@@ -11,12 +11,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/auth/auth_provider.dart';
+import '../../core/billing/revenuecat_service.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../domain/household_sharing.dart';
 import '../local/app_database.dart';
 import '../local/database_providers.dart';
+import 'firestore_sync_service.dart';
+
+typedef RemoteMemberHomesFetcher = Future<List<HouseholdShareRecord>?> Function(
+  String userId,
+);
 
 /// Persists household invite codes, member rosters (max 4), and join requests
 /// in local `SharedPreferences` while best-effort mirroring to Cloud Firestore
@@ -25,10 +31,12 @@ class HouseholdInviteRepository {
   HouseholdInviteRepository({
     this._firestore,
     this._random,
+    this._remoteMemberHomesFetcher,
   });
 
   final FirebaseFirestore? _firestore;
   final Random? _random;
+  final RemoteMemberHomesFetcher? _remoteMemberHomesFetcher;
 
   static const String _prefsKey = 'household_sharing_v1';
   static const String _notificationsPrefsKey = 'household_notifications_v1';
@@ -68,6 +76,13 @@ class HouseholdInviteRepository {
       for (final entry in records.entries) entry.key: entry.value.toJson(),
     });
     await prefs.setString(_prefsKey, encoded);
+  }
+
+  /// Removes locally cached household share records and notifications.
+  Future<void> clearLocalCache() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_prefsKey);
+    await prefs.remove(_notificationsPrefsKey);
   }
 
   String _uniqueCode(Iterable<String> existingCodes) {
@@ -126,12 +141,14 @@ class HouseholdInviteRepository {
     }
 
     var nextMembers = List<HouseholdMember>.from(existing.members);
-    if (!nextMembers.any((m) => m.userId == ownerUserId)) {
+    final trimmedOwnerName = ownerName.trim();
+    final ownerIdx = nextMembers.indexWhere((m) => m.userId == ownerUserId);
+    if (ownerIdx < 0) {
       nextMembers.insert(
         0,
         HouseholdMember(
           userId: ownerUserId,
-          displayName: ownerName.trim().isEmpty ? 'Owner' : ownerName.trim(),
+          displayName: trimmedOwnerName.isEmpty ? 'Owner' : trimmedOwnerName,
           email: ownerEmail,
           role: 'owner',
           joinedAt: now,
@@ -141,6 +158,23 @@ class HouseholdInviteRepository {
         nextMembers = nextMembers.take(maxHouseholdMembers).toList();
       }
       changed = true;
+    } else if (!_isPlaceholderMemberName(trimmedOwnerName)) {
+      final currentOwner = nextMembers[ownerIdx];
+      final effectiveEmail =
+          (ownerEmail != null && ownerEmail.trim().isNotEmpty)
+              ? ownerEmail.trim()
+              : currentOwner.email;
+      if (currentOwner.displayName != trimmedOwnerName ||
+          currentOwner.email != effectiveEmail) {
+        nextMembers[ownerIdx] = HouseholdMember(
+          userId: currentOwner.userId,
+          displayName: trimmedOwnerName,
+          email: effectiveEmail,
+          role: currentOwner.role,
+          joinedAt: currentOwner.joinedAt,
+        );
+        changed = true;
+      }
     }
 
     if (changed) {
@@ -219,6 +253,7 @@ class HouseholdInviteRepository {
     required String requesterUserId,
     required String requesterName,
     String? requesterEmail,
+    bool ignoreUserHomeLimit = false,
   }) async {
     final code = normalizeInviteCode(rawCode);
     if (!isValidInviteCode(code)) {
@@ -258,11 +293,13 @@ class HouseholdInviteRepository {
       );
     }
 
-    final requesterHomes = await homesForUser(requesterUserId);
-    if (requesterHomes.length >= maxHomesPerUser) {
-      return const HouseholdActionResult.failure(
-        HouseholdInviteError.userHomeLimitReached,
-      );
+    if (!ignoreUserHomeLimit) {
+      final requesterHomes = await homesForUser(requesterUserId);
+      if (requesterHomes.length >= maxHomesPerUser) {
+        return const HouseholdActionResult.failure(
+          HouseholdInviteError.userHomeLimitReached,
+        );
+      }
     }
 
     final alreadyPending = target.requests.any(
@@ -450,6 +487,56 @@ class HouseholdInviteRepository {
     return result;
   }
 
+  Future<void> updateMemberDisplayName({
+    required String userId,
+    required String displayName,
+    String? email,
+  }) async {
+    final trimmed = displayName.trim();
+    if (userId.isEmpty || trimmed.isEmpty) return;
+    final records = await loadAll();
+    final updatedRecords = <HouseholdShareRecord>[];
+
+    for (final entry in records.entries.toList()) {
+      final rec = entry.value;
+      var recChanged = false;
+      final nextMembers = <HouseholdMember>[];
+      for (final m in rec.members) {
+        if (m.userId == userId) {
+          final nextEmail = (email != null && email.trim().isNotEmpty)
+              ? email.trim()
+              : m.email;
+          if (m.displayName != trimmed || m.email != nextEmail) {
+            recChanged = true;
+          }
+          nextMembers.add(
+            HouseholdMember(
+              userId: m.userId,
+              displayName: trimmed,
+              email: nextEmail,
+              role: m.role,
+              joinedAt: m.joinedAt,
+            ),
+          );
+        } else {
+          nextMembers.add(m);
+        }
+      }
+      if (recChanged) {
+        final nextRec = rec.copyWith(members: nextMembers);
+        records[entry.key] = nextRec;
+        updatedRecords.add(nextRec);
+      }
+    }
+
+    if (updatedRecords.isNotEmpty) {
+      await _saveAll(records);
+      for (final rec in updatedRecords) {
+        await _mirrorInviteDocToRemote(rec);
+      }
+    }
+  }
+
   Future<HouseholdActionResult> leaveHousehold({
     required String householdId,
     required String userId,
@@ -614,6 +701,11 @@ class HouseholdInviteRepository {
     }
   }
 
+  static bool _isPlaceholderMemberName(String? name) {
+    final trimmed = name?.trim() ?? '';
+    return trimmed.isEmpty || trimmed == 'Owner' || trimmed == 'Member';
+  }
+
   Future<void> _mirrorInviteDocToRemote(
     HouseholdShareRecord record, {
     DateTime? createdAt,
@@ -623,18 +715,83 @@ class HouseholdInviteRepository {
     try {
       final docRef = fs.collection('householdInvites').doc(record.inviteCode);
       final now = Timestamp.now();
-      await docRef.set(
-        {
-          'inviteCode': record.inviteCode,
-          'householdId': record.householdId,
-          'householdName': record.householdName,
-          'ownerUserId': record.ownerUserId,
-          'memberIds': [for (final m in record.members) m.userId],
-          if (createdAt != null) 'createdAt': Timestamp.fromDate(createdAt),
-          'updatedAt': now,
-        },
-        SetOptions(merge: createdAt == null),
+      final memberIds = [for (final m in record.members) m.userId];
+      final memberNames = <String, String>{
+        for (final m in record.members)
+          if (!_isPlaceholderMemberName(m.displayName))
+            m.userId: m.displayName.trim(),
+      };
+      final basePayload = <String, dynamic>{
+        'inviteCode': record.inviteCode,
+        'householdId': record.householdId,
+        'householdName': record.householdName,
+        'ownerUserId': record.ownerUserId,
+        'memberIds': memberIds,
+        if (createdAt != null) 'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': now,
+      };
+      final payloadWithNames = <String, dynamic>{
+        ...basePayload,
+        if (memberNames.isNotEmpty) 'memberNames': memberNames,
+      };
+      // Not awaited: offline, a Firestore write only completes once the
+      // connection returns (the SDK queues it), and home screens must not wait.
+      unawaited(
+        docRef
+            .set(payloadWithNames, SetOptions(merge: createdAt == null))
+            .catchError((Object e) async {
+          if (e is FirebaseException &&
+              e.code == 'permission-denied' &&
+              memberNames.isNotEmpty) {
+            try {
+              await docRef.set(
+                basePayload,
+                SetOptions(merge: createdAt == null),
+              );
+              return;
+            } catch (fallbackErr) {
+              debugPrint('Remote invite doc fallback skipped: $fallbackErr');
+            }
+          }
+          debugPrint('Remote invite doc mirror skipped: $e');
+        }),
       );
+
+      // Also mirror memberIds onto the owner's household document so Firestore
+      // rules grant invited members read/write access to pets/events/reminders.
+      final currentUid = FirebaseAuth.instance.currentUser?.uid;
+      if (currentUid != null && currentUid == record.ownerUserId) {
+        final ownerHomeRef = fs
+            .collection('users')
+            .doc(record.ownerUserId)
+            .collection('households')
+            .doc(record.householdId);
+        unawaited(
+          ownerHomeRef
+              .update({'memberIds': memberIds, 'updatedAt': now})
+              .catchError((Object e) async {
+                if (e is FirebaseException && e.code == 'not-found') {
+                  try {
+                    await ownerHomeRef.set({
+                      'id': record.householdId,
+                      'name': record.householdName,
+                      'memberIds': memberIds,
+                      'createdBy': record.ownerUserId,
+                      'createdAt': createdAt != null
+                          ? Timestamp.fromDate(createdAt)
+                          : now,
+                      'updatedAt': now,
+                      'deletedAt': null,
+                    });
+                  } catch (inner) {
+                    debugPrint('Owner household memberIds create skipped: $inner');
+                  }
+                } else {
+                  debugPrint('Owner household memberIds update skipped: $e');
+                }
+              }),
+        );
+      }
     } catch (e) {
       debugPrint('Remote invite doc mirror skipped: $e');
     }
@@ -644,10 +801,57 @@ class HouseholdInviteRepository {
     final fs = _resolveFirestore();
     if (fs == null || inviteCode.isEmpty) return;
     try {
-      await fs.collection('householdInvites').doc(inviteCode).delete();
+      unawaited(
+        fs.collection('householdInvites').doc(inviteCode).delete().catchError(
+          (Object e) {
+            debugPrint('Remote invite doc delete skipped: $e');
+          },
+        ),
+      );
     } catch (e) {
       debugPrint('Remote invite doc delete skipped: $e');
     }
+  }
+
+  HouseholdShareRecord _shareRecordFromRemoteMap(
+    String fallbackCode,
+    Map<String, dynamic> data,
+  ) {
+    final code = normalizeInviteCode(
+      data['inviteCode'] as String? ?? fallbackCode,
+    );
+    final memberIds = (data['memberIds'] as List<dynamic>? ?? const [])
+        .whereType<String>()
+        .toList();
+    final memberNames = <String, String>{};
+    final rawMemberNames = data['memberNames'];
+    if (rawMemberNames is Map) {
+      for (final entry in rawMemberNames.entries) {
+        final key = entry.key?.toString().trim() ?? '';
+        final val = entry.value?.toString().trim() ?? '';
+        if (key.isNotEmpty && val.isNotEmpty) {
+          memberNames[key] = val;
+        }
+      }
+    }
+    final ownerId = data['ownerUserId'] as String? ?? '';
+    return HouseholdShareRecord(
+      householdId: data['householdId'] as String? ?? code,
+      householdName: data['householdName'] as String? ?? 'My household',
+      ownerUserId: ownerId,
+      inviteCode: code,
+      members: [
+        for (final id in memberIds)
+          HouseholdMember(
+            userId: id,
+            displayName:
+                memberNames[id] ?? (id == ownerId ? 'Owner' : 'Member'),
+            role: id == ownerId ? 'owner' : 'member',
+            joinedAt: DateTime.now(),
+          ),
+      ],
+      requests: const [],
+    );
   }
 
   Future<HouseholdShareRecord?> _fetchRemoteInviteByCode(String code) async {
@@ -656,31 +860,190 @@ class HouseholdInviteRepository {
     try {
       final snap = await fs.collection('householdInvites').doc(code).get();
       if (!snap.exists || snap.data() == null) return null;
-      final data = snap.data()!;
-      final memberIds = (data['memberIds'] as List<dynamic>? ?? const [])
-          .whereType<String>()
-          .toList();
-      final ownerId = data['ownerUserId'] as String? ?? '';
-      return HouseholdShareRecord(
-        householdId: data['householdId'] as String? ?? code,
-        householdName: data['householdName'] as String? ?? 'My household',
-        ownerUserId: ownerId,
-        inviteCode: code,
-        members: [
-          for (final id in memberIds)
-            HouseholdMember(
-              userId: id,
-              displayName: id == ownerId ? 'Owner' : 'Member',
-              role: id == ownerId ? 'owner' : 'member',
-              joinedAt: DateTime.now(),
-            ),
-        ],
-        requests: const [],
-      );
+      return _shareRecordFromRemoteMap(code, snap.data()!);
     } catch (e) {
       debugPrint('Remote invite lookup failed: $e');
       return null;
     }
+  }
+
+  Future<({List<HouseholdShareRecord> homes, bool fromCache})?>
+      _fetchRemoteHomesForUser(String userId) async {
+    final customFetcher = _remoteMemberHomesFetcher;
+    if (customFetcher != null) {
+      final homes = await customFetcher(userId);
+      if (homes == null) return null;
+      return (homes: homes, fromCache: false);
+    }
+    final fs = _resolveFirestore();
+    if (fs == null) return null;
+    try {
+      final snap = await fs
+          .collection('householdInvites')
+          .where('memberIds', arrayContains: userId)
+          .get()
+          .timeout(const Duration(seconds: 10));
+      final homes = [
+        for (final doc in snap.docs)
+          _shareRecordFromRemoteMap(doc.id, doc.data()),
+      ];
+      return (homes: homes, fromCache: snap.metadata.isFromCache);
+    } catch (e) {
+      debugPrint('Remote member homes pull failed: $e');
+      return null;
+    }
+  }
+
+  /// Pulls owned and invited households for [userId] from Firestore
+  /// `/householdInvites` (where `memberIds` contains `userId`) and merges them
+  /// into the local share cache.
+  Future<List<HouseholdShareRecord>> syncUserHouseholdsFromRemote(
+    String userId, {
+    String? currentUserName,
+    String? currentUserEmail,
+  }) async {
+    if (userId.isEmpty) return const <HouseholdShareRecord>[];
+    final remoteResult = await _fetchRemoteHomesForUser(userId);
+    if (remoteResult == null) {
+      return homesForUser(userId);
+    }
+
+    final records = await loadAll();
+    var changed = false;
+    final remoteIds = <String>{};
+    final trimmedUserName = currentUserName?.trim() ?? '';
+
+    for (final remote in remoteResult.homes) {
+      if (remote.householdId.isEmpty) continue;
+      remoteIds.add(remote.householdId);
+      final existing = records[remote.householdId];
+
+      if (existing == null) {
+        var needsNameMirror = false;
+        final enrichedMembers = [
+          for (final m in remote.members)
+            if (m.userId == userId &&
+                !_isPlaceholderMemberName(trimmedUserName))
+              (() {
+                if (_isPlaceholderMemberName(m.displayName) ||
+                    m.displayName.trim() != trimmedUserName) {
+                  needsNameMirror = true;
+                }
+                return HouseholdMember(
+                  userId: m.userId,
+                  displayName: trimmedUserName,
+                  email: currentUserEmail ?? m.email,
+                  role: m.role,
+                  joinedAt: m.joinedAt,
+                );
+              })()
+            else
+              m,
+        ];
+        final created = remote.copyWith(members: enrichedMembers);
+        records[remote.householdId] = created;
+        if (needsNameMirror) {
+          unawaited(_mirrorInviteDocToRemote(created));
+        }
+        changed = true;
+        continue;
+      }
+
+      final existingById = {for (final m in existing.members) m.userId: m};
+      final mergedMembers = <HouseholdMember>[];
+      var needsNameMirror = false;
+      for (final m in remote.members) {
+        final prev = existingById[m.userId];
+        if (m.userId == userId && !_isPlaceholderMemberName(trimmedUserName)) {
+          if (_isPlaceholderMemberName(m.displayName) ||
+              m.displayName.trim() != trimmedUserName) {
+            needsNameMirror = true;
+          }
+          mergedMembers.add(
+            HouseholdMember(
+              userId: m.userId,
+              displayName: trimmedUserName,
+              email: currentUserEmail ?? prev?.email ?? m.email,
+              role: m.role,
+              joinedAt: prev?.joinedAt ?? m.joinedAt,
+            ),
+          );
+        } else if (!_isPlaceholderMemberName(m.displayName)) {
+          mergedMembers.add(
+            HouseholdMember(
+              userId: m.userId,
+              displayName: m.displayName.trim(),
+              email: prev?.email ?? m.email,
+              role: m.role,
+              joinedAt: prev?.joinedAt ?? m.joinedAt,
+            ),
+          );
+        } else if (prev != null && !_isPlaceholderMemberName(prev.displayName)) {
+          mergedMembers.add(prev);
+        } else {
+          mergedMembers.add(m);
+        }
+      }
+
+      final updatedRequests = [
+        for (final req in existing.requests)
+          if (req.requesterUserId == userId &&
+              req.status == JoinRequestStatus.pending)
+            req.copyWith(
+              status: JoinRequestStatus.accepted,
+              respondedAt: req.respondedAt ?? DateTime.now(),
+            )
+          else
+            req,
+      ];
+
+      final nextName = remote.householdName.trim().isNotEmpty
+          ? remote.householdName
+          : existing.householdName;
+      final nextCode = remote.inviteCode.isNotEmpty
+          ? remote.inviteCode
+          : existing.inviteCode;
+
+      final updated = existing.copyWith(
+        householdName: nextName,
+        inviteCode: nextCode,
+        members: mergedMembers,
+        requests: updatedRequests,
+      );
+      if (jsonEncode(updated.toJson()) != jsonEncode(existing.toJson())) {
+        records[remote.householdId] = updated;
+        changed = true;
+      }
+      if (needsNameMirror) {
+        unawaited(_mirrorInviteDocToRemote(updated));
+      }
+    }
+
+    // If authoritative server data says the user is no longer in a non-owned
+    // home (e.g. removed by owner or deleted), drop membership locally.
+    if (!remoteResult.fromCache) {
+      for (final entry in records.entries.toList()) {
+        final rec = entry.value;
+        if (rec.ownerUserId == userId) continue;
+        if (remoteIds.contains(rec.householdId)) continue;
+        if (rec.members.any((m) => m.userId == userId)) {
+          final remaining =
+              rec.members.where((m) => m.userId != userId).toList();
+          records[entry.key] = rec.copyWith(members: remaining);
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      await _saveAll(records);
+    }
+    return [
+      for (final r in records.values)
+        if (r.ownerUserId == userId ||
+            r.members.any((m) => m.userId == userId))
+          r,
+    ];
   }
 
   Future<void> _mirrorJoinRequestToRemote(HouseholdJoinRequest req) async {
@@ -830,6 +1193,7 @@ final householdInviteRepositoryProvider =
 class HouseholdSharingState {
   const HouseholdSharingState({
     this.isLoading = true,
+    this.switchingHouseholdId,
     this.activeRecord,
     this.userHomes = const [],
     this.sentRequests = const [],
@@ -837,13 +1201,37 @@ class HouseholdSharingState {
   });
 
   final bool isLoading;
+  final String? switchingHouseholdId;
   final HouseholdShareRecord? activeRecord;
   final List<HouseholdShareRecord> userHomes;
   final List<HouseholdJoinRequest> sentRequests;
   final List<HouseholdNotification> notifications;
 
+  bool get isSwitching => switchingHouseholdId != null;
+
   int get unreadNotificationCount =>
       notifications.where((n) => !n.isRead).length;
+
+  HouseholdSharingState copyWith({
+    bool? isLoading,
+    String? switchingHouseholdId,
+    bool clearSwitchingHouseholdId = false,
+    HouseholdShareRecord? activeRecord,
+    List<HouseholdShareRecord>? userHomes,
+    List<HouseholdJoinRequest>? sentRequests,
+    List<HouseholdNotification>? notifications,
+  }) {
+    return HouseholdSharingState(
+      isLoading: isLoading ?? this.isLoading,
+      switchingHouseholdId: clearSwitchingHouseholdId
+          ? null
+          : (switchingHouseholdId ?? this.switchingHouseholdId),
+      activeRecord: activeRecord ?? this.activeRecord,
+      userHomes: userHomes ?? this.userHomes,
+      sentRequests: sentRequests ?? this.sentRequests,
+      notifications: notifications ?? this.notifications,
+    );
+  }
 }
 
 class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
@@ -854,33 +1242,75 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
 
   final Ref _ref;
   final Set<String> _dispatchedOsNotificationIds = <String>{};
+  int _refreshSeq = 0;
+  String? _switchingHouseholdId;
 
   HouseholdInviteRepository get _repo =>
       _ref.read(householdInviteRepositoryProvider);
 
   Future<void> refresh() async {
+    final seq = ++_refreshSeq;
     try {
       final db = _ref.read(appDatabaseProvider);
       final user = _ref.read(authProvider).user;
       if (user == null) {
-        if (mounted) {
+        if (mounted && seq == _refreshSeq) {
           state = const HouseholdSharingState(isLoading: false);
         }
         return;
       }
 
-      final selectedId = _ref.read(selectedHouseholdIdProvider);
-      Household? household;
-      if (selectedId != null && selectedId.isNotEmpty) {
-        household = await db.getHousehold(selectedId);
+      final trimmedDisplay = user.displayName.trim();
+      final ownerName =
+          trimmedDisplay.isNotEmpty ? trimmedDisplay : user.email;
+
+      // Wait for localHouseholdIdProvider so we never create a duplicate empty
+      // home before initial remote pull completes.
+      final activeId = await _ref.read(localHouseholdIdProvider.future);
+      if (!mounted || seq != _refreshSeq) return;
+
+      // Sync both owned and invited households from /householdInvites.
+      final remoteHomes = await _repo.syncUserHouseholdsFromRemote(
+        user.id,
+        currentUserName: ownerName,
+        currentUserEmail: user.email,
+      );
+      if (!mounted || seq != _refreshSeq) return;
+      final sharedHomeOwners = <String, String>{};
+      for (final remoteHome in remoteHomes) {
+        if (remoteHome.ownerUserId != user.id) {
+          await db.ensureHouseholdRow(
+            id: remoteHome.householdId,
+            name: remoteHome.householdName,
+            createdBy: remoteHome.ownerUserId,
+            notify: false,
+          );
+          sharedHomeOwners[remoteHome.householdId] = remoteHome.ownerUserId;
+        }
       }
-      if (household == null) {
-        final fallbackId =
-            await db.ensureLocalHousehold(ownerUserId: user.id);
-        household = await db.getHousehold(fallbackId);
+      if (sharedHomeOwners.isNotEmpty) {
+        await _ref
+            .read(firestoreSyncProvider)
+            .registerAndPullSharedHouseholds(sharedHomeOwners);
+        if (!mounted || seq != _refreshSeq) return;
       }
+
+      // Ensure share records exist for all locally owned households (e.g. 2 owned homes).
+      final ownedLocal = await db.getOwnedHouseholds(user.id);
+      for (final owned in ownedLocal) {
+        await _repo.ensureHouseholdShare(
+          householdId: owned.id,
+          householdName: owned.name,
+          ownerUserId: user.id,
+          ownerName: ownerName,
+          ownerEmail: user.email,
+        );
+      }
+      if (!mounted || seq != _refreshSeq) return;
+
+      final household = await db.getHousehold(activeId);
       if (household == null) {
-        if (mounted) {
+        if (mounted && seq == _refreshSeq) {
           state = const HouseholdSharingState(isLoading: false);
         }
         return;
@@ -890,10 +1320,8 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       final existingRecord = allRecords[household.id];
       late final HouseholdShareRecord record;
       if (existingRecord == null || household.createdBy == user.id) {
-        final ownerId = existingRecord?.ownerUserId ?? household.createdBy ?? user.id;
-        final trimmedDisplay = user.displayName.trim();
-        final ownerName =
-            trimmedDisplay.isNotEmpty ? trimmedDisplay : user.email;
+        final ownerId =
+            existingRecord?.ownerUserId ?? household.createdBy ?? user.id;
         record = await _repo.ensureHouseholdShare(
           householdId: household.id,
           householdName: household.name,
@@ -908,9 +1336,19 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       final userHomes = await _repo.homesForUser(user.id);
       final sent = await _repo.sentRequestsForUser(user.id);
       final notifications = await _repo.notificationsForUser(user.id);
-      if (mounted) {
+      if (mounted && seq == _refreshSeq) {
+        final streamedHomeId =
+            _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+        final targetReached = _switchingHouseholdId != null &&
+            activeId == _switchingHouseholdId &&
+            streamedHomeId == _switchingHouseholdId;
+        if (targetReached) {
+          _switchingHouseholdId = null;
+        }
+        final stillSwitching = _switchingHouseholdId;
         state = HouseholdSharingState(
           isLoading: false,
+          switchingHouseholdId: stillSwitching,
           activeRecord: record,
           userHomes: userHomes,
           sentRequests: sent,
@@ -919,7 +1357,7 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       }
       await _dispatchOsNotifications(notifications);
     } catch (_) {
-      if (mounted) {
+      if (mounted && seq == _refreshSeq) {
         state = const HouseholdSharingState(isLoading: false);
       }
     }
@@ -1007,6 +1445,7 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       requesterUserId: user.id,
       requesterName: requesterName,
       requesterEmail: user.email,
+      ignoreUserHomeLimit: _ref.read(isProProvider),
     );
     await refresh();
     return result;
@@ -1052,41 +1491,130 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
 
   Future<void> selectHome(String householdId) async {
     final user = _ref.read(authProvider).user;
-    if (user == null) return;
-    final homes = await _repo.homesForUser(user.id);
-    final chosen = homes.where((h) => h.householdId == householdId).firstOrNull;
-    if (chosen == null) return;
+    if (user == null || householdId.isEmpty) return;
+    if (_switchingHouseholdId == householdId) return;
+    _switchingHouseholdId = householdId;
+    if (mounted) {
+      state = state.copyWith(switchingHouseholdId: householdId);
+    }
+    try {
+      final homes = await _repo.homesForUser(user.id);
+      final chosen = homes.where((h) => h.householdId == householdId).firstOrNull;
+      if (chosen == null) return;
 
+      final db = _ref.read(appDatabaseProvider);
+      await db.ensureHouseholdRow(
+        id: chosen.householdId,
+        name: chosen.householdName,
+        createdBy: chosen.ownerUserId,
+        notify: chosen.ownerUserId == user.id,
+      );
+      if (chosen.ownerUserId != user.id) {
+        await _ref
+            .read(firestoreSyncProvider)
+            .registerAndPullSharedHouseholds(
+              {chosen.householdId: chosen.ownerUserId},
+            );
+      }
+      await _ref
+          .read(selectedHouseholdIdProvider.notifier)
+          .selectHousehold(chosen.householdId);
+      _ref.invalidate(localHouseholdIdProvider);
+      await _ref.read(localHouseholdIdProvider.future);
+      try {
+        await _ref
+            .read(activeHouseholdStreamProvider.future)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      await refresh();
+      final currentStreamId =
+          _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+      if (currentStreamId == chosen.householdId) {
+        _switchingHouseholdId = null;
+        if (mounted && state.switchingHouseholdId != null) {
+          state = state.copyWith(clearSwitchingHouseholdId: true);
+        }
+      }
+    } catch (_) {
+      _switchingHouseholdId = null;
+      if (mounted && state.switchingHouseholdId != null) {
+        state = state.copyWith(clearSwitchingHouseholdId: true);
+      }
+      rethrow;
+    }
+  }
+
+  /// Creates an additional home owned by the signed-in user and makes it
+  /// active. A user can own up to [maxOwnedHomesPerUser] homes; free accounts
+  /// can also be in at most [maxHomesPerUser] homes in total (owned + joined).
+  Future<HouseholdActionResult> createHome(String name) async {
+    final user = _ref.read(authProvider).user;
+    if (user == null) {
+      return const HouseholdActionResult.failure(
+        HouseholdInviteError.notOwner,
+      );
+    }
+    final homes = await _repo.homesForUser(user.id);
+    final owned = homes.where((h) => h.ownerUserId == user.id).length;
+    if (owned >= maxOwnedHomesPerUser) {
+      return const HouseholdActionResult.failure(
+        HouseholdInviteError.ownedHomeLimitReached,
+      );
+    }
+    if (!_ref.read(isProProvider) && homes.length >= maxHomesPerUser) {
+      return const HouseholdActionResult.failure(
+        HouseholdInviteError.userHomeLimitReached,
+      );
+    }
+    final trimmed = name.trim();
     final db = _ref.read(appDatabaseProvider);
-    await db.ensureHouseholdRow(
-      id: chosen.householdId,
-      name: chosen.householdName,
-      createdBy: chosen.ownerUserId,
+    final id = await db.createLocalHousehold(
+      ownerUserId: user.id,
+      name: trimmed.isEmpty ? 'My household' : trimmed,
     );
-    await _ref
-        .read(selectedHouseholdIdProvider.notifier)
-        .selectHousehold(chosen.householdId);
+    await _ref.read(selectedHouseholdIdProvider.notifier).selectHousehold(id);
+    await refresh();
+    return const HouseholdActionResult.success();
+  }
+
+  Future<void> updateCurrentUserDisplayName(String displayName) async {
+    final user = _ref.read(authProvider).user;
+    if (user == null) return;
+    await _repo.updateMemberDisplayName(
+      userId: user.id,
+      displayName: displayName,
+      email: user.email,
+    );
     await refresh();
   }
 
-  Future<HouseholdActionResult> leaveActiveHome() async {
-    final record = state.activeRecord;
+  Future<HouseholdActionResult> leaveHome(String householdId) async {
     final user = _ref.read(authProvider).user;
-    if (record == null || user == null) {
+    if (user == null || householdId.isEmpty) {
       return const HouseholdActionResult.failure(
         HouseholdInviteError.codeNotFound,
       );
     }
     final result = await _repo.leaveHousehold(
-      householdId: record.householdId,
+      householdId: householdId,
       userId: user.id,
     );
-    if (result.ok) {
+    if (result.ok && state.activeRecord?.householdId == householdId) {
       final remaining = await _repo.homesForUser(user.id);
       await _fallbackToRemainingHome(remaining);
     }
     await refresh();
     return result;
+  }
+
+  Future<HouseholdActionResult> leaveActiveHome() async {
+    final record = state.activeRecord;
+    if (record == null) {
+      return const HouseholdActionResult.failure(
+        HouseholdInviteError.codeNotFound,
+      );
+    }
+    return leaveHome(record.householdId);
   }
 
   Future<HouseholdActionResult> deleteActiveHome() async {

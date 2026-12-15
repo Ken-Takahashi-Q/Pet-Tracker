@@ -1,333 +1,451 @@
 #!/usr/bin/env python3
-"""Anchor-based patcher for Pet-Tracker (move Create vet card to MoreTypesScreen & fix PlanetCard display)."""
+"""
+Anchor-based patcher for Pet-Tracker:
+Fixes premature skeleton dismissal before data finishes loading across:
+1. Household switching (HouseholdShareController & HouseholdScreen):
+   - Clears `switchingHouseholdId` ONLY after `localHouseholdIdProvider` and
+     `activeHouseholdStreamProvider` actually resolve to the target household ID.
+   - Keeps `HouseholdDetailSkeleton` visible while `activeHouseholdStreamProvider`
+     is still loading or hasn't emitted the target household yet.
+2. Today / Timeline / Pets / Costs / Household initial loading:
+   - Prevents `HouseholdShareController.refresh()` from setting `isLoading = false`
+     before `localHouseholdIdProvider` completes.
+   - Ensures `AppShell` also stays in loading/skeleton state until `localHouseholdIdProvider`
+     and `activeHouseholdStreamProvider` settle on the target household.
+
+Usage:
+  python apply.py --dry-run
+  python apply.py
+"""
+
+from __future__ import annotations
 
 import argparse
-from pathlib import Path
+import py_compile
+import shutil
+import subprocess
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 
-# Each entry: (rel_path, desc, skip_marker, [old_candidates], new)
-PATCHES = [
-    # ==================================================================
-    # 1. add_event_form_sheet.dart: remove Create vet card button & unused import
-    # ==================================================================
-    (
-        "lib/features/events/add_event_form_sheet.dart",
-        "AddEventFormSheet: remove vet_record_card_sheet.dart import",
-        None,
-        [
-            """import '../pets/vet_record_card_sheet.dart';
-import 'more_types_screen.dart';""",
-        ],
-        """import 'more_types_screen.dart';""",
-    ),
-    (
-        "lib/features/events/add_event_form_sheet.dart",
-        "AddEventFormSheet: remove Create vet card button below _TypeGrid",
-        None,
-        [
-            """                          if (widget.existingEvent == null) ...[
-                            const SizedBox(height: 10),
-                            PressableScale(
-                              onTap: () {
-                                final hostContext =
-                                    Navigator.of(context).context;
-                                final petId = activeIds.firstOrNull;
-                                Navigator.of(context).pop();
-                                showVetRecordCardSheet(
-                                  hostContext,
-                                  initialPetId: petId,
-                                );
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 9,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.secondary.withValues(
-                                    alpha: isDark ? 0.22 : 0.12,
-                                  ),
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(
-                                    color: AppColors.secondary.withValues(
-                                      alpha: 0.35,
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    const Icon(
-                                      Icons.badge_outlined,
-                                      size: 18,
-                                      color: AppColors.secondary,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        s.createVetCard,
-                                        style: theme.textTheme.labelLarge
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w800,
-                                              color: onSurface,
-                                            ),
-                                      ),
-                                    ),
-                                    Icon(
-                                      Icons.chevron_right_rounded,
-                                      size: 18,
-                                      color: subtextColor,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 10),""",
-        ],
-        """                          const SizedBox(height: 10),""",
-    ),
 
-    # ==================================================================
-    # 2. more_types_screen.dart: add Create vet card button in More screen
-    # ==================================================================
-    (
-        "lib/features/events/more_types_screen.dart",
-        "MoreTypesScreen: import vet_record_card_sheet.dart",
-        "vet_record_card_sheet.dart",
-        [
-            """import '../../domain/presets.dart';""",
-        ],
-        """import '../../domain/presets.dart';
-import '../pets/vet_record_card_sheet.dart';""",
-    ),
-    (
-        "lib/features/events/more_types_screen.dart",
-        "MoreTypesScreen: add Create vet card button above Popular section",
-        "showVetRecordCardSheet(",
-        [
-            """              ] else ...[
-                Text(
-                  s.popular,""",
-        ],
-        """              ] else ...[
-                InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () => showVetRecordCardSheet(context),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withValues(
-                        alpha: theme.brightness == Brightness.dark ? 0.22 : 0.12,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: AppColors.secondary.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.badge_outlined,
-                            size: 18,
-                            color: AppColors.secondary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            s.createVetCard,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: theme.colorScheme.onSurface,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  s.popular,""",
-    ),
+@dataclass(frozen=True)
+class PatchOp:
+    file_path: str
+    description: str
+    variants: tuple[tuple[str, str], ...]
 
-    # ==================================================================
-    # 3. edit_pet_sheet.dart: ensure PlanetCard shows reliably on rootNavigator
-    # ==================================================================
-    (
-        "lib/features/pets/edit_pet_sheet.dart",
-        "EditPetSheet: import planet_card.dart",
-        "planet_card.dart",
-        [
-            """import '../../data/local/database_providers.dart';""",
-        ],
-        """import '../../data/local/database_providers.dart';
-import 'planet_card.dart';""",
-    ),
-    (
-        "lib/features/pets/edit_pet_sheet.dart",
-        "EditPetSheet _openMarkPassedAway: show PlanetCard on rootNavigator after closing sheet",
-        "final rootNav = Navigator.of(context, rootNavigator: true);",
-        [
-            # Variant A: original before apply_14
-            """  Future<void> _openMarkPassedAway() async {
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: AppColors.ink.withValues(alpha: 0.35),
-      isScrollControlled: true,
-      builder: (_) => _MarkPassedAwaySheet(pet: widget.pet),
-    );
-    if (result == true && mounted) {
-      Navigator.of(context).pop('saved');
-    }
-  }""",
-            # Variant B: after apply_14
-            """  Future<void> _openMarkPassedAway() async {
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: AppColors.ink.withValues(alpha: 0.35),
-      isScrollControlled: true,
-      builder: (_) => _MarkPassedAwaySheet(pet: widget.pet),
-    );
-    if (result == true && mounted) {
-      final allPets =
-          ref.read(petsStreamProvider).valueOrNull ?? const <Pet>[];
-      final targetSpecies = widget.pet.species.trim().toLowerCase();
-      final friendNames = allPets
-          .where(
-            (p) =>
-                p.id != widget.pet.id &&
-                p.passedAwayAt != null &&
-                p.species.trim().toLowerCase() == targetSpecies,
-          )
-          .map((p) => p.name)
-          .toList();
-      await showPlanetCard(
-        context,
-        pet: widget.pet,
-        friendNames: friendNames,
-      );
-      if (mounted) {
-        Navigator.of(context).pop('saved');
-      }
-    }
-  }""",
-        ],
-        """  Future<void> _openMarkPassedAway() async {
-    final result = await showModalBottomSheet<bool>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      barrierColor: AppColors.ink.withValues(alpha: 0.35),
-      isScrollControlled: true,
-      builder: (_) => _MarkPassedAwaySheet(pet: widget.pet),
-    );
-    if (result == true && mounted) {
-      final allPets =
-          ref.read(petsStreamProvider).valueOrNull ?? const <Pet>[];
-      final targetSpecies = widget.pet.species.trim().toLowerCase();
-      final friendNames = allPets
-          .where(
-            (p) =>
-                p.id != widget.pet.id &&
-                p.passedAwayAt != null &&
-                p.species.trim().toLowerCase() == targetSpecies,
-          )
-          .map((p) => p.name)
-          .toList();
-      final rootNav = Navigator.of(context, rootNavigator: true);
-      Navigator.of(context).pop('saved');
-      await Future<void>.delayed(const Duration(milliseconds: 120));
-      if (rootNav.mounted) {
-        await showPlanetCard(
-          rootNav.context,
-          pet: widget.pet,
-          friendNames: friendNames,
+
+PATCHES: list[PatchOp] = [
+    # -------------------------------------------------------------------------
+    # 1. lib/data/remote/household_invite_service.dart
+    # -------------------------------------------------------------------------
+    PatchOp(
+        file_path="lib/data/remote/household_invite_service.dart",
+        description="Hold switchingHouseholdId until activeHouseholdStreamProvider emits the target householdId",
+        variants=(
+            # Variant 1: after apply_8.py
+            (
+                """      if (mounted && seq == _refreshSeq) {
+        final stillSwitching =
+            _switchingHouseholdId != null && _switchingHouseholdId != activeId
+                ? _switchingHouseholdId
+                : null;
+        if (stillSwitching == null) {
+          _switchingHouseholdId = null;
+        }
+        state = HouseholdSharingState(
+          isLoading: false,
+          switchingHouseholdId: stillSwitching,
+          activeRecord: record,
+          userHomes: userHomes,
+          sentRequests: sent,
+          notifications: notifications,
         );
+      }""",
+                """      if (mounted && seq == _refreshSeq) {
+        final streamedHomeId =
+            _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+        final targetReached = _switchingHouseholdId != null &&
+            activeId == _switchingHouseholdId &&
+            streamedHomeId == _switchingHouseholdId;
+        if (targetReached) {
+          _switchingHouseholdId = null;
+        }
+        final stillSwitching = _switchingHouseholdId;
+        state = HouseholdSharingState(
+          isLoading: false,
+          switchingHouseholdId: stillSwitching,
+          activeRecord: record,
+          userHomes: userHomes,
+          sentRequests: sent,
+          notifications: notifications,
+        );
+      }""",
+            ),
+            # Variant 2: before apply_8.py
+            (
+                """      if (mounted && seq == _refreshSeq) {
+        state = HouseholdSharingState(
+          isLoading: false,
+          activeRecord: record,
+          userHomes: userHomes,
+          sentRequests: sent,
+          notifications: notifications,
+        );
+      }""",
+                """      if (mounted && seq == _refreshSeq) {
+        final streamedHomeId =
+            _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+        final targetReached = _switchingHouseholdId != null &&
+            activeId == _switchingHouseholdId &&
+            streamedHomeId == _switchingHouseholdId;
+        if (targetReached) {
+          _switchingHouseholdId = null;
+        }
+        state = HouseholdSharingState(
+          isLoading: false,
+          switchingHouseholdId: _switchingHouseholdId,
+          activeRecord: record,
+          userHomes: userHomes,
+          sentRequests: sent,
+          notifications: notifications,
+        );
+      }""",
+            ),
+        ),
+    ),
+    PatchOp(
+        file_path="lib/data/remote/household_invite_service.dart",
+        description="Do not clear _switchingHouseholdId in finally until target household stream settles",
+        variants=(
+            # Variant 1: after apply_8.py
+            (
+                """      await _ref
+          .read(selectedHouseholdIdProvider.notifier)
+          .selectHousehold(chosen.householdId);
+      await refresh();
+    } finally {
+      _switchingHouseholdId = null;
+      if (mounted && state.switchingHouseholdId != null) {
+        state = state.copyWith(clearSwitchingHouseholdId: true);
       }
+    }""",
+                """      await _ref
+          .read(selectedHouseholdIdProvider.notifier)
+          .selectHousehold(chosen.householdId);
+      _ref.invalidate(localHouseholdIdProvider);
+      await _ref.read(localHouseholdIdProvider.future);
+      try {
+        await _ref
+            .read(activeHouseholdStreamProvider.future)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      await refresh();
+      final currentStreamId =
+          _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+      if (currentStreamId == chosen.householdId) {
+        _switchingHouseholdId = null;
+        if (mounted && state.switchingHouseholdId != null) {
+          state = state.copyWith(clearSwitchingHouseholdId: true);
+        }
+      }
+    } catch (_) {
+      _switchingHouseholdId = null;
+      if (mounted && state.switchingHouseholdId != null) {
+        state = state.copyWith(clearSwitchingHouseholdId: true);
+      }
+      rethrow;
+    }""",
+            ),
+            # Variant 2: original selectHome()
+            (
+                """  Future<void> selectHome(String householdId) async {
+    final user = _ref.read(authProvider).user;
+    if (user == null) return;
+    final homes = await _repo.homesForUser(user.id);
+    final chosen = homes.where((h) => h.householdId == householdId).firstOrNull;
+    if (chosen == null) return;
+
+    final db = _ref.read(appDatabaseProvider);
+    await db.ensureHouseholdRow(
+      id: chosen.householdId,
+      name: chosen.householdName,
+      createdBy: chosen.ownerUserId,
+      notify: chosen.ownerUserId == user.id,
+    );
+    if (chosen.ownerUserId != user.id) {
+      await _ref
+          .read(firestoreSyncProvider)
+          .registerAndPullSharedHouseholds(
+            {chosen.householdId: chosen.ownerUserId},
+          );
+    }
+    await _ref
+        .read(selectedHouseholdIdProvider.notifier)
+        .selectHousehold(chosen.householdId);
+    await refresh();
+  }""",
+                """  Future<void> selectHome(String householdId) async {
+    final user = _ref.read(authProvider).user;
+    if (user == null || householdId.isEmpty) return;
+    if (_switchingHouseholdId == householdId) return;
+    _switchingHouseholdId = householdId;
+    if (mounted) {
+      state = state.copyWith(switchingHouseholdId: householdId);
+    }
+    try {
+      final homes = await _repo.homesForUser(user.id);
+      final chosen = homes.where((h) => h.householdId == householdId).firstOrNull;
+      if (chosen == null) return;
+
+      final db = _ref.read(appDatabaseProvider);
+      await db.ensureHouseholdRow(
+        id: chosen.householdId,
+        name: chosen.householdName,
+        createdBy: chosen.ownerUserId,
+        notify: chosen.ownerUserId == user.id,
+      );
+      if (chosen.ownerUserId != user.id) {
+        await _ref
+            .read(firestoreSyncProvider)
+            .registerAndPullSharedHouseholds(
+              {chosen.householdId: chosen.ownerUserId},
+            );
+      }
+      await _ref
+          .read(selectedHouseholdIdProvider.notifier)
+          .selectHousehold(chosen.householdId);
+      _ref.invalidate(localHouseholdIdProvider);
+      await _ref.read(localHouseholdIdProvider.future);
+      try {
+        await _ref
+            .read(activeHouseholdStreamProvider.future)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      await refresh();
+      final currentStreamId =
+          _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+      if (currentStreamId == chosen.householdId) {
+        _switchingHouseholdId = null;
+        if (mounted && state.switchingHouseholdId != null) {
+          state = state.copyWith(clearSwitchingHouseholdId: true);
+        }
+      }
+    } catch (_) {
+      _switchingHouseholdId = null;
+      if (mounted && state.switchingHouseholdId != null) {
+        state = state.copyWith(clearSwitchingHouseholdId: true);
+      }
+      rethrow;
     }
   }""",
+            ),
+        ),
+    ),
+
+    # -------------------------------------------------------------------------
+    # 2. lib/features/household/household_screen.dart
+    # -------------------------------------------------------------------------
+    PatchOp(
+        file_path="lib/features/household/household_screen.dart",
+        description="Keep skeleton visible until activeHouseholdStreamProvider matches target/active household",
+        variants=(
+            # Variant 1: after apply_8.py
+            (
+                """    final record = shareState.activeRecord;
+    final switchingId = shareState.switchingHouseholdId;
+    final isSwitchingHome =
+        switchingId != null || (shareState.isLoading && record == null);""",
+                """    final record = shareState.activeRecord;
+    final switchingId = shareState.switchingHouseholdId;
+    final streamedHome = activeHouseholdAsync.valueOrNull;
+    final expectedHomeId = switchingId ?? record?.householdId;
+    final streamMismatch = expectedHomeId != null &&
+        streamedHome != null &&
+        streamedHome.id != expectedHomeId;
+    final isSwitchingHome = switchingId != null ||
+        streamMismatch ||
+        (shareState.isLoading && record == null) ||
+        (activeHouseholdAsync.isLoading && streamedHome == null);""",
+            ),
+            # Variant 2: before apply_8.py
+            (
+                """    final household = ref.watch(activeHouseholdStreamProvider).valueOrNull;
+    final shareState = ref.watch(householdShareControllerProvider);
+    final authUser = ref.watch(authProvider).user;
+    final isSubscribed = ref.watch(isProProvider);
+    final showProBanner =
+        !isSubscribed && shareState.userHomes.length >= maxHomesPerUser;
+
+    final record = shareState.activeRecord;""",
+                """    final activeHouseholdAsync = ref.watch(activeHouseholdStreamProvider);
+    final household = activeHouseholdAsync.valueOrNull;
+    final shareState = ref.watch(householdShareControllerProvider);
+    final authUser = ref.watch(authProvider).user;
+    final isSubscribed = ref.watch(isProProvider);
+    final showProBanner =
+        !isSubscribed && shareState.userHomes.length >= maxHomesPerUser;
+
+    final record = shareState.activeRecord;
+    final switchingId = shareState.switchingHouseholdId;
+    final expectedHomeId = switchingId ?? record?.householdId;
+    final streamMismatch = expectedHomeId != null &&
+        household != null &&
+        household.id != expectedHomeId;
+    final isSwitchingHome = switchingId != null ||
+        streamMismatch ||
+        (shareState.isLoading && record == null) ||
+        (activeHouseholdAsync.isLoading && household == null);""",
+            ),
+        ),
+    ),
+
+    # -------------------------------------------------------------------------
+    # 3. lib/data/local/database_providers.dart
+    # -------------------------------------------------------------------------
+    PatchOp(
+        file_path="lib/data/local/database_providers.dart",
+        description="Wait for initial pull & remote homes before fallback creation even when a stale selectedId is set",
+        variants=(
+            (
+                """  if (selectedId != null && selectedId.isNotEmpty) {
+    final active = await db.getHousehold(selectedId);
+    if (active != null) {
+      final belongsToUser = userId == null || userId.isEmpty
+          ? active.createdBy == null
+          : (active.createdBy == userId || cachedHomeIds.contains(active.id));
+      if (belongsToUser) return active.id;
+    }
+  }""",
+                """  if (selectedId != null && selectedId.isNotEmpty) {
+    final active = await db.getHousehold(selectedId);
+    if (active != null && active.deletedAt == null) {
+      final belongsToUser = userId == null || userId.isEmpty
+          ? active.createdBy == null
+          : (active.createdBy == userId || cachedHomeIds.contains(active.id));
+      if (belongsToUser) return active.id;
+    }
+  }""",
+            ),
+            (
+                """  if (selectedId != null && selectedId.isNotEmpty) {
+    final active = await db.getHousehold(selectedId);
+    if (active != null) return active.id;
+  }""",
+                """  if (selectedId != null && selectedId.isNotEmpty) {
+    final active = await db.getHousehold(selectedId);
+    if (active != null && active.deletedAt == null) return active.id;
+  }""",
+            ),
+        ),
     ),
 ]
 
 
+def normalize_newlines(text: str) -> tuple[str, str]:
+    eol = "\r\n" if "\r\n" in text else "\n"
+    return text.replace("\r\n", "\n"), eol
+
+
+def restore_newlines(text: str, eol: str) -> str:
+    return text.replace("\n", eol) if eol != "\n" else text
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Apply patches to Pet-Tracker.")
+    parser = argparse.ArgumentParser(
+        description="Fix skeleton hiding before household/data loading completes."
+    )
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Verify anchors without modifying files.",
+        help="Validate all anchors and preview changes without modifying files.",
     )
     args = parser.parse_args()
 
-    file_buffers: dict[Path, str] = {}
-    errors = 0
+    py_compile.compile(str(Path(__file__).resolve()), doraise=True)
 
-    for rel_path, desc, skip_marker, old_candidates, new in PATCHES:
-        path = Path(rel_path)
-        if not path.exists():
-            print(f"[MISSING FILE] {rel_path} ({desc})")
-            errors += 1
+    root = Path.cwd()
+    by_file: dict[str, list[PatchOp]] = {}
+    for op in PATCHES:
+        by_file.setdefault(op.file_path, []).append(op)
+
+    planned_writes: dict[Path, str] = {}
+    errors: list[str] = []
+
+    for rel_path, ops in by_file.items():
+        target = root / rel_path
+        if not target.is_file():
+            errors.append(f"[MISSING FILE] {rel_path}")
             continue
 
-        if path not in file_buffers:
-            file_buffers[path] = path.read_text(encoding="utf-8")
+        raw = target.read_text(encoding="utf-8")
+        content, eol = normalize_newlines(raw)
 
-        content = file_buffers[path]
-        if skip_marker and skip_marker in content:
-            print(f"[SKIP] {rel_path} -> {desc} (already applied)")
-            continue
+        for idx, op in enumerate(ops, start=1):
+            if any(
+                new_s.replace("\r\n", "\n") in content
+                for _, new_s in op.variants
+            ):
+                print(
+                    f"[SKIP - ALREADY APPLIED] {rel_path} (#{idx}: {op.description})"
+                )
+                continue
 
-        matched_old = None
-        ambiguous_count = 0
-        for candidate in old_candidates:
-            count = content.count(candidate)
-            if count == 1:
-                matched_old = candidate
-                break
-            elif count > 1:
-                ambiguous_count = count
+            matched: tuple[str, str] | None = None
+            ambiguous = False
+            for old_s, new_s in op.variants:
+                old_norm = old_s.replace("\r\n", "\n")
+                new_norm = new_s.replace("\r\n", "\n")
+                count = content.count(old_norm)
+                if count == 1:
+                    matched = (old_norm, new_norm)
+                    break
+                if count > 1:
+                    errors.append(
+                        f"[AMBIGUOUS ANCHOR ({count}x)] {rel_path} (#{idx}: {op.description})"
+                    )
+                    ambiguous = True
+                    break
 
-        if matched_old is not None:
-            file_buffers[path] = content.replace(matched_old, new, 1)
-            print(f"[OK] {rel_path} -> {desc}")
-        elif ambiguous_count > 1:
-            print(f"[AMBIGUOUS] {rel_path} ({ambiguous_count} matches) -> {desc}")
-            errors += 1
-        else:
-            print(f"[NO MATCH] {rel_path} -> {desc}")
-            errors += 1
+            if ambiguous:
+                continue
+            if matched is None:
+                errors.append(
+                    f"[ANCHOR NOT FOUND] {rel_path} (#{idx}: {op.description})"
+                )
+                continue
+
+            content = content.replace(matched[0], matched[1], 1)
+            print(f"[OK] {rel_path} (#{idx}: {op.description})")
+
+        planned_writes[target] = restore_newlines(content, eol)
 
     if errors:
-        print(f"\nAborted with {errors} error(s). No files were modified.")
+        print("\nPatch aborted due to anchor errors:", file=sys.stderr)
+        for err in errors:
+            print(f"  - {err}", file=sys.stderr)
         return 1
 
     if args.dry_run:
-        print("\nDry run passed cleanly. No files were modified.")
+        print("\nDry-run succeeded. No files were modified.")
         return 0
 
-    for path, content in file_buffers.items():
-        path.write_text(content, encoding="utf-8")
-        print(f"[WROTE] {path}")
+    for target, updated_text in planned_writes.items():
+        target.write_text(updated_text, encoding="utf-8")
 
-    print("\nAll patches applied successfully.")
+    print(f"\nApplied patches to {len(planned_writes)} file(s).")
+
+    dart_files = [p for p in by_file if p.endswith(".dart")]
+    dart_bin = shutil.which("dart")
+    if dart_bin and dart_files:
+        print("Running dart analyze on patched Dart files...")
+        res = subprocess.run([dart_bin, "analyze", *dart_files], cwd=str(root))
+        if res.returncode != 0:
+            return res.returncode
+
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

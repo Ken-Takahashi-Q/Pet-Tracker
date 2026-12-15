@@ -1,8 +1,19 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:pet_tracker/core/auth/auth_provider.dart';
+import 'package:pet_tracker/core/widgets/app_skeleton.dart';
 import 'package:pet_tracker/data/local/app_database.dart';
+import 'package:pet_tracker/data/local/database_providers.dart';
 import 'package:pet_tracker/data/local/tables.dart';
 import 'package:pet_tracker/data/remote/firestore_sync_service.dart';
+import 'package:pet_tracker/data/remote/household_invite_service.dart';
+import 'package:pet_tracker/features/today/today_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _InMemoryRemoteSyncAdapter implements RemoteSyncAdapter {
   final Map<String, UserSyncSnapshot> store = {};
@@ -99,4 +110,253 @@ void main() {
     expect(restoredReminders.length, 1);
     expect(restoredReminders.single.title, 'Booster');
   });
+
+  test('getAllRecordsForUser strictly excludes foreign and invited household records',
+      () async {
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    // Owner 1 creates a household with a pet, event, and reminder.
+    db.currentUserId = 'user-1';
+    final h1 = await db.ensureLocalHousehold(ownerUserId: 'user-1');
+    final pet1 = await db.addPet(householdId: h1, name: 'Mochi', species: 'dog');
+    await db.addEvent(
+      householdId: h1,
+      petId: pet1,
+      type: EventType.meal,
+      title: 'Breakfast',
+    );
+    await db.addReminder(
+      householdId: h1,
+      petId: pet1,
+      title: 'Checkup',
+      eventType: EventType.vetVisit,
+      nextDue: DateTime(2027, 2, 1, 9, 0),
+    );
+
+    // Invited household owned by user-2; user-1 also logs an event inside it.
+    await db.ensureHouseholdRow(
+      id: 'invited-hh',
+      name: 'Friend Villa',
+      createdBy: 'user-2',
+    );
+    db.currentUserId = 'user-2';
+    final invitedPet = await db.addPet(
+      householdId: 'invited-hh',
+      name: 'Luna',
+      species: 'cat',
+    );
+    db.currentUserId = 'user-1';
+    await db.addEvent(
+      householdId: 'invited-hh',
+      petId: invitedPet,
+      type: EventType.walk,
+      title: 'Walk Luna',
+    );
+
+    final snap1 = await db.getAllRecordsForUser('user-1');
+    expect(snap1.households.map((h) => h.id), [h1]);
+    expect(snap1.pets.map((p) => p.id), [pet1]);
+    expect(snap1.events.length, 1);
+    expect(snap1.events.single.householdId, h1);
+    expect(snap1.reminders.length, 1);
+    expect(snap1.reminders.single.householdId, h1);
+
+    // User-3 has no owned households -> empty snapshot (even though invited-hh exists).
+    final snap3 = await db.getAllRecordsForUser('user-3');
+    expect(snap3.isEmpty, isTrue);
+  });
+
+  test('signOut clears local DB and user-scoped prefs while preserving device UI settings',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'app_language': 'th',
+      'theme_mode': 'dark',
+      'weight_unit': 'lb',
+      'household_sharing_v1': '{"h1":{}}',
+      'household_notifications_v1': '[]',
+      'pet_order_v1': ['p1'],
+      'selected_household_u-1': 'h1',
+    });
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final container = ProviderContainer(
+      overrides: [
+        appDatabaseProvider.overrideWithValue(db),
+        googleAuthAdapterProvider.overrideWithValue(
+          _TestGoogleAdapter(
+            const AuthUser(
+              id: 'u-1',
+              email: 'u1@example.com',
+              displayName: 'Ken',
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final notifier = container.read(authProvider.notifier);
+    await notifier.ready;
+    expect(await notifier.signInWithGoogle(), isTrue);
+
+    final h1 = await db.ensureLocalHousehold(ownerUserId: 'u-1');
+    await db.addPet(householdId: h1, name: 'Mochi', species: 'dog');
+    expect((await db.select(db.households).get()).length, 1);
+    expect((await db.select(db.pets).get()).length, 1);
+
+    await notifier.signOut();
+
+    expect(db.currentUserId, isNull);
+    expect(await db.select(db.households).get(), isEmpty);
+    expect(await db.select(db.pets).get(), isEmpty);
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('auth_user_v1'), isNull);
+    expect(prefs.getString('household_sharing_v1'), isNull);
+    expect(prefs.getString('household_notifications_v1'), isNull);
+    expect(prefs.getStringList('pet_order_v1'), isNull);
+    expect(prefs.getString('selected_household_u-1'), isNull);
+    // Device-level UI preferences remain intact.
+    expect(prefs.getString('app_language'), 'th');
+    expect(prefs.getString('theme_mode'), 'dark');
+    expect(prefs.getString('weight_unit'), 'lb');
+  });
+
+  testWidgets(
+      'localHouseholdIdProvider waits for initial pull before creating home and TodayScreen shows skeleton while loading',
+      (tester) async {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    SharedPreferences.setMockInitialValues({});
+    final pullGate = Completer<void>();
+    final remote = _GatedRemoteSyncAdapter(pullGate);
+    const userId = 'u-returning';
+    final now = DateTime(2026, 5, 1, 10, 0);
+    remote.store[userId] = UserSyncSnapshot(
+      households: [
+        Household(
+          id: 'remote-hh-1',
+          name: 'Remote Paws',
+          createdBy: userId,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ],
+      pets: [
+        Pet(
+          id: 'remote-pet-1',
+          householdId: 'remote-hh-1',
+          name: 'Mochi',
+          species: 'dog',
+          foodPortion: 'medium',
+          createdBy: userId,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ],
+      events: const [],
+      reminders: const [],
+    );
+
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    const authUser = AuthUser(
+      id: userId,
+      email: 'u@example.com',
+      displayName: 'Ken',
+      provider: 'email',
+    );
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          remoteSyncAdapterProvider.overrideWithValue(remote),
+          authProvider.overrideWith((_) => _FixedAuthNotifier(authUser)),
+          householdInviteRepositoryProvider.overrideWithValue(
+            HouseholdInviteRepository(
+              remoteMemberHomesFetcher: (_) async => const [],
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: TodayScreen(selectedPetId: null, onAddTask: () {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // While remote pull has not resolved, skeleton is displayed and no extra
+    // empty household was created locally.
+    expect(find.byType(TodayLoadingSkeleton), findsOneWidget);
+    final rowsBeforePull = await tester.runAsync(
+      () => db.select(db.households).get(),
+    );
+    expect(rowsBeforePull, isEmpty);
+
+    // Complete pull -> remote household + pet load without creating a second home.
+    pullGate.complete();
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      if (find.byType(TodayLoadingSkeleton).evaluate().isEmpty &&
+          find.text('Mochi').evaluate().isNotEmpty) {
+        break;
+      }
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.byType(TodayLoadingSkeleton), findsNothing);
+    expect(find.text('Mochi'), findsWidgets);
+    final rowsAfterPull = await tester.runAsync(
+      () => db.select(db.households).get(),
+    );
+    expect(rowsAfterPull?.map((h) => h.id).toList(), ['remote-hh-1']);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+}
+
+class _TestGoogleAdapter implements GoogleAuthAdapter {
+  _TestGoogleAdapter(this.user);
+  final AuthUser user;
+
+  @override
+  Future<AuthUser?> signIn() async => user;
+
+  @override
+  Future<AuthUser?> signInSilently() async => null;
+
+  @override
+  Future<void> signOut() async {}
+}
+
+class _FixedAuthNotifier extends AuthNotifier {
+  _FixedAuthNotifier(AuthUser user) : super(_TestGoogleAdapter(user)) {
+    state = AuthState(isInitialized: true, user: user);
+  }
+}
+
+class _GatedRemoteSyncAdapter implements RemoteSyncAdapter {
+  _GatedRemoteSyncAdapter(this.pullGate);
+  final Completer<void> pullGate;
+  final Map<String, UserSyncSnapshot> store = {};
+
+  @override
+  Future<UserSyncSnapshot?> pullUserSnapshot(String userId) async {
+    await pullGate.future;
+    return store[userId];
+  }
+
+  @override
+  Future<void> pushUserSnapshot(String userId, UserSyncSnapshot snapshot) async {
+    store[userId] = snapshot;
+  }
 }

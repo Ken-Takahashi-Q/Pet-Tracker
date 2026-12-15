@@ -130,4 +130,94 @@ void main() {
     expect(items.single.scheduledAt, DateTime(2027, 3, 10, 11, 30));
     expect(items.single.body, 'Due in 30 minutes');
   });
+
+  test(
+      'falls back to due time when lead window already passed but due time is still upcoming',
+      () {
+    final now = DateTime(2027, 3, 10, 14, 0);
+    // Tomorrow at 09:00 with leadDays: 1 -> lead fireAt is today 09:00 (past),
+    // but due time tomorrow 09:00 is still upcoming.
+    final nextDay = makeReminder(
+      id: 'rem-next-day',
+      title: 'Morning meds',
+      nextDue: DateTime(2027, 3, 11, 9, 0),
+      leadDays: 1,
+    );
+    // 5 minutes from now with leadMinutes: 15 -> lead fireAt is 10 mins ago,
+    // so it should schedule at the due time instead of dropping silently.
+    final soon = makeReminder(
+      id: 'rem-soon',
+      title: 'Eye drops',
+      nextDue: DateTime(2027, 3, 10, 14, 5),
+    ).copyWith(leadMinutes: const Value(15));
+
+    final items = buildUpcomingNotifications(
+      reminders: [nextDay, soon],
+      petNames: {'pet-1': 'Mochi'},
+      now: now,
+    );
+
+    expect(items.length, 2);
+    expect(items[0].reminderId, 'rem-soon');
+    expect(items[0].scheduledAt, DateTime(2027, 3, 10, 14, 5));
+    expect(items[0].body, 'Due today');
+    expect(items[1].reminderId, 'rem-next-day');
+    expect(items[1].scheduledAt, DateTime(2027, 3, 11, 9, 0));
+    expect(items[1].body, 'Due today');
+  });
+
+  test('still skips one-off reminder when both lead time and due time are past',
+      () {
+    final now = DateTime(2027, 3, 10, 14, 0);
+    final past = makeReminder(
+      id: 'rem-past-both',
+      nextDue: DateTime(2027, 3, 10, 13, 30),
+      leadDays: 1,
+    );
+
+    final items = buildUpcomingNotifications(
+      reminders: [past],
+      petNames: {'pet-1': 'Mochi'},
+      now: now,
+    );
+
+    expect(items, isEmpty);
+  });
+
+  test('schedules at exact due time when leadMinutes is 0 (On time) even if leadDays > 0',
+      () {
+    final now = DateTime(2027, 3, 10, 9, 0);
+    final due = DateTime(2027, 3, 12, 10, 30);
+    final onTime = makeReminder(
+      id: 'rem-ontime',
+      nextDue: due,
+      leadDays: 3,
+    ).copyWith(leadMinutes: const Value(0));
+
+    final items = buildUpcomingNotifications(
+      reminders: [onTime],
+      petNames: {'pet-1': 'Mochi'},
+      now: now,
+    );
+
+    expect(items.single.scheduledAt, due);
+    expect(items.single.body, 'Due today');
+  });
+
+  test('skips reminders with negative leadMinutes (Off)', () {
+    final now = DateTime(2027, 3, 10, 9, 0);
+    final muted = makeReminder(
+      id: 'rem-off',
+      nextDue: DateTime(2027, 3, 12, 10, 30),
+      leadDays: 1,
+    ).copyWith(leadMinutes: const Value(-1));
+
+    final items = buildUpcomingNotifications(
+      reminders: [muted],
+      petNames: {'pet-1': 'Mochi'},
+      now: now,
+    );
+
+    expect(items, isEmpty);
+  });
 }

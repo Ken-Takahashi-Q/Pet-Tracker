@@ -9,6 +9,7 @@ import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/ambient_background.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/google_logo.dart';
@@ -171,9 +172,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         child: Scaffold(
           body: AmbientBackground(
             child: SafeArea(
-              child: Center(
-                child: CircularProgressIndicator(color: AppColors.peach),
-              ),
+              child: TodayLoadingSkeleton(),
             ),
           ),
         ),

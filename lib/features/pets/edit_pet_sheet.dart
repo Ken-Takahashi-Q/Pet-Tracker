@@ -405,18 +405,59 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                     ),
                   ),
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        s.editPetTitle(widget.pet.name),
-                        style: AppTheme.headingStyle(
-                          fontSize: 22,
-                          color: onSurface,
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            s.editPetTitle(widget.pet.name),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: AppTheme.headingStyle(
+                              fontSize: 22,
+                              color: onSurface,
+                            ),
+                          ),
                         ),
-                      ),
+                        const SizedBox(width: 12),
+                        PressableScale(
+                          onTap: _saving ? null : _save,
+                          child: Container(
+                            height: 36,
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(18),
+                              gradient: const LinearGradient(
+                                colors: [AppColors.ctaStart, AppColors.ctaEnd],
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: _saving
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: AppColors.ink,
+                                    ),
+                                  )
+                                : Text(
+                                    s.saveChangesButton,
+                                    style: AppTheme.headingStyle(
+                                      fontSize: 14,
+                                      color: AppColors.ink,
+                                    ),
+                                  ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
+                  if (_submitError != null)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+                      child: InlineFieldError(message: _submitError),
+                    ),
                   Flexible(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
@@ -701,31 +742,6 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                             ),
                           ],
                           const SizedBox(height: 18),
-                          if (_submitError != null) ...[
-                            InlineFieldError(message: _submitError),
-                            const SizedBox(height: 8),
-                          ],
-                          PressableScale(
-                            onTap: _saving ? null : _save,
-                            child: Container(
-                              height: 54,
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(27),
-                                gradient: const LinearGradient(
-                                  colors: [AppColors.ctaStart, AppColors.ctaEnd],
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                s.saveChangesButton,
-                                style: AppTheme.headingStyle(
-                                  fontSize: 18,
-                                  color: AppColors.ink,
-                                ),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(height: 22),
                           Divider(
                             height: 1,
                             color: onSurface.withValues(alpha: 0.12),

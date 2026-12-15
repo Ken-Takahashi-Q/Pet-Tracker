@@ -1,5 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +12,7 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/local/database_providers.dart';
+import '../../data/remote/firestore_sync_service.dart';
 
 /// Authenticated user profile.
 class AuthUser {
@@ -36,12 +41,13 @@ class AuthUser {
   }
 
   AuthUser copyWith({
+    String? displayName,
     String? idToken,
   }) {
     return AuthUser(
       id: id,
       email: email,
-      displayName: displayName,
+      displayName: displayName ?? this.displayName,
       photoUrl: photoUrl,
       idToken: idToken ?? this.idToken,
       provider: provider,
@@ -74,6 +80,7 @@ class AuthState {
     this.pendingVerificationEmail,
     this.isLoading = false,
     this.isInitialized = false,
+    this.signedOut = false,
     this.errorMessage,
   });
 
@@ -81,6 +88,7 @@ class AuthState {
   final String? pendingVerificationEmail;
   final bool isLoading;
   final bool isInitialized;
+  final bool signedOut;
   final String? errorMessage;
 
   bool get isSignedIn => user != null;
@@ -92,6 +100,7 @@ class AuthState {
     bool clearPendingVerification = false,
     bool? isLoading,
     bool? isInitialized,
+    bool? signedOut,
     String? errorMessage,
     bool clearError = false,
   }) {
@@ -102,6 +111,7 @@ class AuthState {
           : (pendingVerificationEmail ?? this.pendingVerificationEmail),
       isLoading: isLoading ?? this.isLoading,
       isInitialized: isInitialized ?? this.isInitialized,
+      signedOut: signedOut ?? this.signedOut,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
     );
   }
@@ -235,6 +245,7 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
 
   @override
   Future<AuthUser?> signInSilently() async {
+    if (Firebase.apps.isEmpty) return null;
     if (kIsWeb && _webClientId.isEmpty) return null;
     final account = await _ensureClient().signInSilently();
     if (account == null) return null;
@@ -244,10 +255,16 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
   @override
   Future<void> signOut() async {
     if (!kIsWeb && (!kIsWeb || _webClientId.isNotEmpty)) {
-      await _ensureClient().signOut();
+      try {
+        await _ensureClient().signOut().timeout(const Duration(seconds: 3));
+      } catch (_) {}
     }
     if (Firebase.apps.isNotEmpty) {
-      await FirebaseAuth.instance.signOut();
+      try {
+        await FirebaseAuth.instance
+            .signOut()
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
     }
   }
 }
@@ -369,7 +386,13 @@ class FirebaseEmailAuthAdapter implements EmailAuthAdapter {
 
   @override
   Future<void> signOut() async {
-    await FirebaseAuth.instance.signOut();
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        await FirebaseAuth.instance
+            .signOut()
+            .timeout(const Duration(seconds: 3));
+      } catch (_) {}
+    }
   }
 }
 
@@ -429,27 +452,36 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
     emailAdapter: ref.watch(emailAuthAdapterProvider),
     onUserAuthenticated: (user, {previousUserId}) async {
       db.currentUserId = user.id;
-      await db.claimLocalDataForUser(
-        user.id,
-        previousUserId: previousUserId,
-        claimLocalEmailRecords:
-            user.provider == 'google' && previousUserId != null,
-      );
+      if (previousUserId != null && previousUserId != user.id) {
+        await db.claimLocalDataForUser(
+          user.id,
+          previousUserId: previousUserId,
+          claimLocalEmailRecords: user.provider == 'google',
+        );
+      }
     },
-    onSignedOut: () {
+    onBeforeSignOut: (userId) async {
+      return ref.read(firestoreSyncProvider).flushBeforeSignOut(userId);
+    },
+    onSignedOut: () async {
       db.currentUserId = null;
+    },
+    onPurgeUserData: (userId) async {
+      await db.clearLocalDataForUser(userId);
     },
   );
 });
 
 /// Manages Google and Email sign-in state, email verification, local metadata
-/// persistence, and ownership handoff when connecting a Google account for sync.
+/// persistence, offline re-login cache, and ownership handoff for sync.
 class AuthNotifier extends StateNotifier<AuthState> {
   AuthNotifier(
     this._adapter, {
     EmailAuthAdapter? emailAdapter,
     this.onUserAuthenticated,
+    this.onBeforeSignOut,
     this.onSignedOut,
+    this.onPurgeUserData,
   })  : _emailAdapter = emailAdapter ?? _FallbackLocalEmailAuthAdapter(),
         super(const AuthState()) {
     _ready = _restore();
@@ -457,12 +489,19 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   static const String _storageKey = 'auth_user_v1';
   static const String _linkedEmailStorageKey = 'auth_linked_email_v1';
+  static const String _knownUsersStorageKey = 'auth_known_users_v1';
+
+  /// Days an account stays restorable after the user requests deletion.
+  /// Keep in sync with the deletion copy in `AppStrings` and the web page.
+  static const int deletionGraceDays = 30;
 
   final GoogleAuthAdapter _adapter;
   final EmailAuthAdapter _emailAdapter;
   final Future<void> Function(AuthUser user, {String? previousUserId})?
       onUserAuthenticated;
-  final VoidCallback? onSignedOut;
+  final Future<bool> Function(String userId)? onBeforeSignOut;
+  final FutureOr<void> Function()? onSignedOut;
+  final Future<void> Function(String userId)? onPurgeUserData;
   late final Future<void> _ready;
   bool _userActed = false;
 
@@ -491,24 +530,41 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final raw = prefs.getString(_storageKey);
       if (raw != null && raw.isNotEmpty && !_userActed) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
-        final cached = AuthUser.fromMetadataJson(decoded);
+        final cached = _applyCustomDisplayName(
+          prefs,
+          AuthUser.fromMetadataJson(decoded),
+        );
         if (cached.id.isNotEmpty && mounted && !_userActed) {
           restoredEmailUser = cached.provider == 'email';
           await onUserAuthenticated?.call(cached);
           if (!mounted || _userActed) return;
-          state = state.copyWith(user: cached, isInitialized: true);
+          state = state.copyWith(
+            user: cached,
+            isInitialized: true,
+            signedOut: false,
+          );
         }
       }
       if (!restoredEmailUser) {
-        final silent = await _adapter.signInSilently();
+        // Offline, silent sign-in can stall; the cached user is already active.
+        final silent = await _adapter.signInSilently().timeout(
+              const Duration(seconds: 8),
+              onTimeout: () => null,
+            );
         if (silent != null && mounted && !_userActed) {
+          final effectiveSilent = _applyCustomDisplayName(prefs, silent);
           await prefs.setString(
             _storageKey,
-            jsonEncode(silent.toMetadataJson()),
+            jsonEncode(effectiveSilent.toMetadataJson()),
           );
-          await onUserAuthenticated?.call(silent);
+          await _rememberKnownUser(prefs, effectiveSilent);
+          await onUserAuthenticated?.call(effectiveSilent);
           if (!mounted || _userActed) return;
-          state = state.copyWith(user: silent, isInitialized: true);
+          state = state.copyWith(
+            user: effectiveSilent,
+            isInitialized: true,
+            signedOut: false,
+          );
         }
       }
     } catch (_) {
@@ -520,21 +576,127 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  /// Attempts to silently re-establish a live Firebase session when connectivity
+  /// returns after an offline sign-in.
+  Future<void> ensureFirebaseSessionForUser(String userId) async {
+    if (userId.isEmpty || Firebase.apps.isEmpty) return;
+    if (FirebaseAuth.instance.currentUser?.uid == userId) return;
+    final current = state.user;
+    if (current == null || current.id != userId) return;
+    if (current.provider == 'google') {
+      try {
+        await _adapter.signInSilently().timeout(const Duration(seconds: 6));
+      } catch (_) {}
+    }
+  }
+
   Future<void> _completeSignIn(
     AuthUser user, {
     String? previousUserId,
+    String? emailPasswordForOfflineCache,
+    bool isOfflineLogin = false,
   }) async {
+    if (!isOfflineLogin) {
+      await _cancelPendingDeletion(user.id);
+    }
     final prefs = await SharedPreferences.getInstance();
+    final effectiveUser = _applyCustomDisplayName(prefs, user);
     await prefs.setString(
       _storageKey,
-      jsonEncode(user.toMetadataJson()),
+      jsonEncode(effectiveUser.toMetadataJson()),
+    );
+    await _rememberKnownUser(
+      prefs,
+      effectiveUser,
+      emailPassword: emailPasswordForOfflineCache,
     );
     await onUserAuthenticated?.call(
-      user,
+      effectiveUser,
       previousUserId: previousUserId,
     );
     if (!mounted) return;
-    state = AuthState(user: user, isInitialized: true);
+    state = AuthState(user: effectiveUser, isInitialized: true);
+  }
+
+  /// Removes the pending-deletion marker for [userId], if one exists.
+  Future<void> _cancelPendingDeletion(String userId) async {
+    if (Firebase.apps.isEmpty) return;
+    final fbUser = FirebaseAuth.instance.currentUser;
+    if (fbUser == null || fbUser.uid != userId) return;
+    final ref =
+        FirebaseFirestore.instance.collection('accountDeletions').doc(userId);
+    try {
+      final snap = await ref.get().timeout(const Duration(seconds: 6));
+      if (snap.exists) await ref.delete();
+    } on TimeoutException {
+      debugPrint('accountDeletions check skipped: offline timeout');
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied' ||
+          e.code == 'unavailable' ||
+          e.code == 'deadline-exceeded') {
+        debugPrint('accountDeletions check skipped: ${e.code}');
+        return;
+      }
+      rethrow;
+    }
+  }
+
+  /// Starts the [deletionGraceDays]-day deletion period for the signed-in
+  /// account, then signs the user out. A server-side job is expected to erase
+  /// the data once the period has passed (see `accountDeletions` in
+  /// firestore.rules). Returns false and sets [AuthState.errorMessage] if the
+  /// request could not be recorded.
+  Future<bool> requestAccountDeletion() async {
+    _userActed = true;
+    await _ready;
+    if (!mounted) return false;
+    final user = state.user;
+    if (user == null) return false;
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final fbUser =
+          Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
+      if (fbUser == null || fbUser.uid != user.id) {
+        throw StateError(
+          'Deleting an account needs an internet connection and an active '
+          'sign-in. Please sign in again and retry.',
+        );
+      }
+      // A transaction (unlike a plain set) is never queued while offline, so the
+      // request is either recorded now or fails. It cannot be flushed later,
+      // after the user has already been signed out.
+      final deletionRef = FirebaseFirestore.instance
+          .collection('accountDeletions')
+          .doc(user.id);
+      await FirebaseFirestore.instance.runTransaction(
+        (tx) async {
+          tx.set(deletionRef, {
+            'userId': user.id,
+            'email': user.email,
+            'requestedAt': FieldValue.serverTimestamp(),
+          });
+        },
+        timeout: const Duration(seconds: 15),
+      );
+    } on FirebaseException catch (e) {
+      if (!mounted) return false;
+      final offline = e.code == 'unavailable' || e.code == 'deadline-exceeded';
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: offline
+            ? 'You are offline. Connect to the internet to delete your account.'
+            : _cleanError(e),
+      );
+      return false;
+    } catch (e) {
+      if (!mounted) return false;
+      state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
+      return false;
+    }
+
+    await signOut(skipFlush: true, purgeLocalUserData: true);
+    return true;
   }
 
   /// Registers a new email/password account and sends a verification email.
@@ -576,7 +738,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// Signs in with an email address and password. Unverified accounts are routed
-  /// to the email verification gate instead of entering the app.
+  /// to the email verification gate instead of entering the app. When offline,
+  /// allows signing back into an account previously verified on this device.
   Future<bool> signInWithEmail({
     required String email,
     required String password,
@@ -602,10 +765,42 @@ class AuthNotifier extends StateNotifier<AuthState> {
         return false;
       }
 
-      await _completeSignIn(result.user!, previousUserId: previousUserId);
+      await _completeSignIn(
+        result.user!,
+        previousUserId: previousUserId,
+        emailPasswordForOfflineCache: password,
+      );
       return true;
     } catch (e) {
       if (!mounted) return false;
+      if (_isOfflineAuthError(e)) {
+        final offlineOutcome = await _tryOfflineEmailSignIn(
+          email: email,
+          password: password,
+        );
+        if (!mounted) return false;
+        if (offlineOutcome.user != null) {
+          await _completeSignIn(
+            offlineOutcome.user!,
+            previousUserId: previousUserId,
+            isOfflineLogin: true,
+          );
+          return true;
+        }
+        if (offlineOutcome.wrongPassword) {
+          state = state.copyWith(
+            isLoading: false,
+            errorMessage: 'Incorrect email or password.',
+          );
+          return false;
+        }
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage:
+              'You are offline. Connect to the internet to sign in to this account for the first time.',
+        );
+        return false;
+      }
       state = state.copyWith(
         isLoading: false,
         errorMessage: _cleanError(e),
@@ -686,6 +881,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   /// Launches Google Sign-In. Cancelling the picker leaves state unchanged without error.
+  /// When offline, falls back to a Google account previously authenticated on this device.
   Future<bool> signInWithGoogle() async {
     _userActed = true;
     await _ready;
@@ -706,6 +902,24 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       if (!mounted) return false;
+      if (_isOfflineAuthError(e)) {
+        final offlineGoogleUser = await _findOfflineGoogleUser();
+        if (!mounted) return false;
+        if (offlineGoogleUser != null) {
+          await _completeSignIn(
+            offlineGoogleUser,
+            previousUserId: previousUserId,
+            isOfflineLogin: true,
+          );
+          return true;
+        }
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage:
+              'You are offline. Connect to the internet to sign in with Google for the first time.',
+        );
+        return false;
+      }
       state = state.copyWith(
         isLoading: false,
         errorMessage: _cleanError(e),
@@ -804,36 +1018,338 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return;
     }
 
-    await prefs.remove(_storageKey);
-    onSignedOut?.call();
+    await _clearUserPrefs(prefs);
+    await onSignedOut?.call();
     if (!mounted) return;
-    state = const AuthState(isInitialized: true);
+    state = const AuthState(isInitialized: true, signedOut: true);
   }
 
-  Future<void> signOut() async {
-    _userActed = true;
-    await _ready;
-    if (!mounted) return;
-
-    final isGoogleProvider = state.user?.provider == 'google';
-    state = state.copyWith(isLoading: true, clearError: true);
-    if (isGoogleProvider) {
-      try {
-        await _adapter.signOut();
-      } catch (_) {
-        // Clear local session even if provider signOut throws offline.
-      }
-    } else {
-      try {
-        await _emailAdapter.signOut();
-      } catch (_) {}
-    }
-    final prefs = await SharedPreferences.getInstance();
+  static Future<void> _clearUserPrefs(
+    SharedPreferences prefs, {
+    String? purgeUserId,
+  }) async {
     await prefs.remove(_storageKey);
     await prefs.remove(_linkedEmailStorageKey);
-    onSignedOut?.call();
+    if (purgeUserId != null && purgeUserId.isNotEmpty) {
+      await prefs.remove('selected_household_$purgeUserId');
+      await prefs.remove('pet_order_$purgeUserId');
+      await _forgetKnownUser(prefs, purgeUserId);
+    }
+  }
+
+  Future<void> signOut({
+    bool skipFlush = false,
+    bool purgeLocalUserData = false,
+  }) async {
+    _userActed = true;
+    await _ready.timeout(const Duration(seconds: 2), onTimeout: () {});
     if (!mounted) return;
-    state = const AuthState(isInitialized: true);
+
+    final currentUser = state.user;
+    final isGoogleProvider = currentUser?.provider == 'google';
+    state = state.copyWith(isLoading: true, clearError: true);
+
+    try {
+      if (!skipFlush && currentUser != null && onBeforeSignOut != null) {
+        // Best-effort flush when online; when offline, local SQLite records for
+        // currentUser remain intact and will sync on next sign-in.
+        try {
+          await onBeforeSignOut!(currentUser.id).timeout(
+            const Duration(seconds: 3),
+            onTimeout: () => false,
+          );
+        } catch (_) {}
+        if (!mounted) return;
+      }
+
+      if (isGoogleProvider) {
+        try {
+          await _adapter.signOut().timeout(const Duration(seconds: 4));
+        } catch (_) {
+          // Clear local session even if provider signOut throws or stalls offline.
+        }
+      } else {
+        try {
+          await _emailAdapter.signOut().timeout(const Duration(seconds: 4));
+        } catch (_) {}
+      }
+
+      final prefs = await SharedPreferences.getInstance();
+      await _clearUserPrefs(
+        prefs,
+        purgeUserId: purgeLocalUserData ? currentUser?.id : null,
+      );
+      if (purgeLocalUserData && currentUser != null && onPurgeUserData != null) {
+        try {
+          await onPurgeUserData!(currentUser.id);
+        } catch (_) {}
+      }
+      try {
+        await onSignedOut?.call();
+      } catch (_) {}
+    } finally {
+      if (mounted) {
+        state = const AuthState(isInitialized: true, signedOut: true);
+      }
+    }
+  }
+
+  static bool _isOfflineAuthError(Object error) {
+    if (error is TimeoutException) return true;
+    if (error is FirebaseException) {
+      const offlineCodes = {
+        'network-request-failed',
+        'unavailable',
+        'deadline-exceeded',
+      };
+      if (offlineCodes.contains(error.code)) return true;
+    }
+    final lower = error.toString().toLowerCase();
+    return lower.contains('network-request-failed') ||
+        lower.contains('network_error') ||
+        lower.contains('socketexception') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('unavailable') ||
+        lower.contains('network is unreachable') ||
+        lower.contains('connection failed') ||
+        lower.contains('timed out');
+  }
+
+  static Map<String, dynamic> _readKnownUsersMap(SharedPreferences prefs) {
+    final raw = prefs.getString(_knownUsersStorageKey);
+    if (raw == null || raw.isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      return decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  static Future<void> _rememberKnownUser(
+    SharedPreferences prefs,
+    AuthUser user, {
+    String? emailPassword,
+  }) async {
+    if (user.id.isEmpty) return;
+    final map = _readKnownUsersMap(prefs);
+    final prev = map[user.id] is Map<String, dynamic>
+        ? map[user.id] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    var salt = prev['passwordSalt'] as String?;
+    var hash = prev['passwordHash'] as String?;
+    if (emailPassword != null && emailPassword.isNotEmpty) {
+      salt = _generateSalt();
+      hash = _sha256Hex('$salt:$emailPassword');
+    }
+    final entry = <String, dynamic>{
+      'user': user.toMetadataJson(),
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    if (salt != null) entry['passwordSalt'] = salt;
+    if (hash != null) entry['passwordHash'] = hash;
+    map[user.id] = entry;
+    await prefs.setString(_knownUsersStorageKey, jsonEncode(map));
+  }
+
+  static Future<void> _forgetKnownUser(
+    SharedPreferences prefs,
+    String userId,
+  ) async {
+    final map = _readKnownUsersMap(prefs);
+    if (map.remove(userId) != null) {
+      await prefs.setString(_knownUsersStorageKey, jsonEncode(map));
+    }
+  }
+
+  static Future<({AuthUser? user, bool wrongPassword})> _tryOfflineEmailSignIn({
+    required String email,
+    required String password,
+  }) async {
+    final normalized = email.trim().toLowerCase();
+    final prefs = await SharedPreferences.getInstance();
+    final map = _readKnownUsersMap(prefs);
+    for (final entry in map.values) {
+      if (entry is! Map<String, dynamic>) continue;
+      final userRaw = entry['user'];
+      if (userRaw is! Map<String, dynamic>) continue;
+      final candidate = AuthUser.fromMetadataJson(userRaw);
+      if (candidate.provider != 'email' ||
+          candidate.email.trim().toLowerCase() != normalized) {
+        continue;
+      }
+      final salt = entry['passwordSalt'] as String?;
+      final expectedHash = entry['passwordHash'] as String?;
+      if (salt == null || expectedHash == null) {
+        return (user: null, wrongPassword: false);
+      }
+      final actualHash = _sha256Hex('$salt:$password');
+      if (actualHash == expectedHash) {
+        return (user: candidate, wrongPassword: false);
+      }
+      return (user: null, wrongPassword: true);
+    }
+    return (user: null, wrongPassword: false);
+  }
+
+  static Future<AuthUser?> _findOfflineGoogleUser() async {
+    final prefs = await SharedPreferences.getInstance();
+    final map = _readKnownUsersMap(prefs);
+    AuthUser? bestUser;
+    var bestTimestamp = -1;
+    for (final entry in map.values) {
+      if (entry is! Map<String, dynamic>) continue;
+      final userRaw = entry['user'];
+      if (userRaw is! Map<String, dynamic>) continue;
+      final candidate = AuthUser.fromMetadataJson(userRaw);
+      if (candidate.provider != 'google' || candidate.id.isEmpty) continue;
+      final ts = (entry['updatedAt'] as num?)?.toInt() ?? 0;
+      if (ts >= bestTimestamp) {
+        bestTimestamp = ts;
+        bestUser = candidate;
+      }
+    }
+    return bestUser;
+  }
+
+  static String _generateSalt() {
+    final rng = Random.secure();
+    final bytes = List<int>.generate(16, (_) => rng.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  static String _sha256Hex(String input) {
+    const k = <int>[
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    int rotr(int x, int n) => ((x & 0xffffffff) >>> n) | ((x << (32 - n)) & 0xffffffff);
+
+    final msg = utf8.encode(input);
+    final bitLen = msg.length * 8;
+    final padLen = ((msg.length + 9 + 63) ~/ 64) * 64;
+    final padded = Uint8List(padLen)..setAll(0, msg);
+    padded[msg.length] = 0x80;
+    final bd = ByteData.sublistView(padded);
+    bd.setUint32(padLen - 8, (bitLen ~/ 0x100000000) & 0xffffffff);
+    bd.setUint32(padLen - 4, bitLen & 0xffffffff);
+
+    var h0 = 0x6a09e667;
+    var h1 = 0xbb67ae85;
+    var h2 = 0x3c6ef372;
+    var h3 = 0xa54ff53a;
+    var h4 = 0x510e527f;
+    var h5 = 0x9b05688c;
+    var h6 = 0x1f83d9ab;
+    var h7 = 0x5be0cd19;
+    final w = Uint32List(64);
+
+    for (var offset = 0; offset < padLen; offset += 64) {
+      for (var i = 0; i < 16; i++) {
+        w[i] = bd.getUint32(offset + i * 4);
+      }
+      for (var i = 16; i < 64; i++) {
+        final s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        final s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) & 0xffffffff;
+      }
+      var a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (var i = 0; i < 64; i++) {
+        final s1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        final ch = (e & f) ^ ((~e) & g);
+        final temp1 = (h + s1 + ch + k[i] + w[i]) & 0xffffffff;
+        final s0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        final maj = (a & b) ^ (a & c) ^ (b & c);
+        final temp2 = (s0 + maj) & 0xffffffff;
+        h = g;
+        g = f;
+        f = e;
+        e = (d + temp1) & 0xffffffff;
+        d = c;
+        c = b;
+        b = a;
+        a = (temp1 + temp2) & 0xffffffff;
+      }
+      h0 = (h0 + a) & 0xffffffff;
+      h1 = (h1 + b) & 0xffffffff;
+      h2 = (h2 + c) & 0xffffffff;
+      h3 = (h3 + d) & 0xffffffff;
+      h4 = (h4 + e) & 0xffffffff;
+      h5 = (h5 + f) & 0xffffffff;
+      h6 = (h6 + g) & 0xffffffff;
+      h7 = (h7 + h) & 0xffffffff;
+    }
+
+    return [h0, h1, h2, h3, h4, h5, h6, h7]
+        .map((v) => v.toRadixString(16).padLeft(8, '0'))
+        .join();
+  }
+
+  static String _customDisplayNameKey(String userId) =>
+      'auth_display_name_$userId';
+
+  static AuthUser _applyCustomDisplayName(
+    SharedPreferences prefs,
+    AuthUser user,
+  ) {
+    if (user.id.isEmpty) return user;
+    final custom = prefs.getString(_customDisplayNameKey(user.id))?.trim();
+    if (custom != null && custom.isNotEmpty) {
+      return user.copyWith(displayName: custom);
+    }
+    return user;
+  }
+
+  /// Updates the signed-in user's in-app display name, persists it locally,
+  /// and best-effort mirrors it to Firebase Auth.
+  Future<bool> updateDisplayName(String newName) async {
+    await _ready;
+    if (!mounted) return false;
+    final current = state.user;
+    final trimmed = newName.trim();
+    if (current == null || trimmed.isEmpty) return false;
+
+    final updated = current.copyWith(displayName: trimmed);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_customDisplayNameKey(current.id), trimmed);
+    await prefs.setString(_storageKey, jsonEncode(updated.toMetadataJson()));
+
+    final knownRaw = prefs.getString('auth_known_users_v1');
+    if (knownRaw != null && knownRaw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(knownRaw);
+        if (decoded is Map<String, dynamic>) {
+          final existing = decoded[current.id];
+          if (existing is Map<String, dynamic>) {
+            existing['user'] = updated.toMetadataJson();
+            decoded[current.id] = existing;
+            await prefs.setString('auth_known_users_v1', jsonEncode(decoded));
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      state = state.copyWith(user: updated, clearError: true);
+    }
+
+    if (Firebase.apps.isNotEmpty) {
+      final fbUser = FirebaseAuth.instance.currentUser;
+      if (fbUser != null && fbUser.uid == current.id) {
+        try {
+          await fbUser
+              .updateDisplayName(trimmed)
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {}
+      }
+    }
+    return true;
   }
 
   static String _cleanError(Object error) {

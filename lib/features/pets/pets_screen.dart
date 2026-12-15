@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
@@ -26,7 +27,11 @@ class PetsScreen extends ConsumerWidget {
     final s = ref.watch(stringsProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
-    final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
+    final petsAsync = ref.watch(petsStreamProvider);
+    if (petsAsync.isLoading && !petsAsync.hasValue) {
+      return const PetsLoadingSkeleton();
+    }
+    final pets = petsAsync.valueOrNull ?? const <Pet>[];
 
     if (pets.isEmpty) {
       return EmptyState(

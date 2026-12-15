@@ -154,12 +154,21 @@ service cloud.firestore {
              request.resource.data[field] is timestamp;
     }
 
-    // Validate optional/nullable createdBy field matches path owner when non-null.
+    // Check if the authenticated user is a listed member of ownerUserId's household.
+    function isHouseholdMember(ownerUserId, householdId) {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/users/$(ownerUserId)/households/$(householdId)) &&
+             'memberIds' in get(/databases/$(database)/documents/users/$(ownerUserId)/households/$(householdId)).data &&
+             request.auth.uid in get(/databases/$(database)/documents/users/$(ownerUserId)/households/$(householdId)).data.memberIds;
+    }
+
+    // Validate optional/nullable createdBy field matches path owner or acting member.
     function isValidCreatedBy(userId) {
       return !('createdBy' in request.resource.data) ||
              request.resource.data.createdBy == null ||
              (request.resource.data.createdBy is string &&
-              request.resource.data.createdBy == userId);
+              (request.resource.data.createdBy == userId ||
+               request.resource.data.createdBy == request.auth.uid));
     }
 
     // Prevent changing or clearing createdBy once it has been set non-null.
@@ -242,6 +251,7 @@ service cloud.firestore {
              hasOnlyAllowedFields([
                'id',
                'name',
+               'memberIds',
                'createdBy',
                'createdAt',
                'updatedAt',
@@ -250,6 +260,9 @@ service cloud.firestore {
              isNonEmptyString(data.id, 128) &&
              data.id == householdId &&
              isNonEmptyString(data.name, 120) &&
+             (!('memberIds' in data) ||
+              data.memberIds == null ||
+              isValidMemberIds(data.memberIds)) &&
              isValidCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
@@ -270,6 +283,7 @@ service cloud.firestore {
                'id',
                'householdId',
                'name',
+               'gender',
                'species',
                'breed',
                'birthDate',
@@ -279,6 +293,8 @@ service cloud.firestore {
                'microchip',
                'photoRef',
                'notes',
+               'passedAwayAt',
+               'memorialNote',
                'createdBy',
                'createdAt',
                'updatedAt',
@@ -288,6 +304,7 @@ service cloud.firestore {
              data.id == petId &&
              isNonEmptyString(data.householdId, 128) &&
              isNonEmptyString(data.name, 120) &&
+             isOptionalNullableString('gender', 32) &&
              isNonEmptyString(data.species, 60) &&
              isOptionalNullableString('breed', 120) &&
              isOptionalNullableTimestamp('birthDate') &&
@@ -297,6 +314,8 @@ service cloud.firestore {
              isOptionalNullableString('microchip', 64) &&
              isOptionalNullableString('photoRef', 750000) &&
              isOptionalNullableString('notes', 2000) &&
+             isOptionalNullableTimestamp('passedAwayAt') &&
+             isOptionalNullableString('memorialNote', 2000) &&
              isValidCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
@@ -328,6 +347,7 @@ service cloud.firestore {
                'currency',
                'mediaRef',
                'reminderId',
+               'groupId',
                'createdBy',
                'createdAt',
                'updatedAt',
@@ -351,6 +371,7 @@ service cloud.firestore {
              isOptionalNullableString('currency', 10) &&
              isOptionalNullableString('mediaRef', 750000) &&
              isOptionalNullableString('reminderId', 128) &&
+             isOptionalNullableString('groupId', 128) &&
              isValidCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
@@ -383,6 +404,8 @@ service cloud.firestore {
                'repeatUnit',
                'nextDue',
                'leadDays',
+               'leadMinutes',
+               'note',
                'status',
                'createdBy',
                'createdAt',
@@ -407,6 +430,10 @@ service cloud.firestore {
              data.leadDays is int &&
              data.leadDays >= 0 &&
              data.leadDays <= 365 &&
+             (!('leadMinutes' in data) ||
+              data.leadMinutes == null ||
+              (data.leadMinutes is int && data.leadMinutes >= -1 && data.leadMinutes <= 525600)) &&
+             isOptionalNullableString('note', 2000) &&
              data.status is string &&
              data.status in ['active', 'paused', 'done'] &&
              isValidCreatedBy(userId) &&
@@ -432,6 +459,7 @@ service cloud.firestore {
                'householdName',
                'ownerUserId',
                'memberIds',
+               'memberNames',
                'createdAt',
                'updatedAt'
              ]) &&
@@ -441,6 +469,9 @@ service cloud.firestore {
              isNonEmptyString(data.householdName, 120) &&
              isNonEmptyString(data.ownerUserId, 128) &&
              isValidMemberIds(data.memberIds) &&
+             (!('memberNames' in data) ||
+              data.memberNames == null ||
+              (data.memberNames is map && data.memberNames.size() <= 4)) &&
              data.ownerUserId in data.memberIds &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp;
@@ -490,7 +521,10 @@ service cloud.firestore {
     // ===============================================================
 
     match /users/{userId}/households/{householdId} {
-      allow read: if isOwner(userId);
+      allow read: if isOwner(userId) ||
+                     (isAuthenticated() &&
+                      'memberIds' in resource.data &&
+                      request.auth.uid in resource.data.memberIds);
       allow create: if isOwner(userId) &&
                        isValidHousehold(request.resource.data, userId, householdId);
       allow update: if isOwner(userId) &&
@@ -501,10 +535,14 @@ service cloud.firestore {
     }
 
     match /users/{userId}/pets/{petId} {
-      allow read: if isOwner(userId);
-      allow create: if isOwner(userId) &&
+      allow read: if isOwner(userId) ||
+                     isHouseholdMember(userId, resource.data.householdId);
+      allow create: if (isOwner(userId) ||
+                        isHouseholdMember(userId, request.resource.data.householdId)) &&
                        isValidPet(request.resource.data, userId, petId);
-      allow update: if isOwner(userId) &&
+      allow update: if (isOwner(userId) ||
+                        isHouseholdMember(userId, resource.data.householdId)) &&
+                       request.resource.data.householdId == resource.data.householdId &&
                        isValidPet(request.resource.data, userId, petId) &&
                        areImmutableFieldsUnchanged(['id', 'createdAt']) &&
                        createdByNotDowngraded();
@@ -512,10 +550,14 @@ service cloud.firestore {
     }
 
     match /users/{userId}/events/{eventId} {
-      allow read: if isOwner(userId);
-      allow create: if isOwner(userId) &&
+      allow read: if isOwner(userId) ||
+                     isHouseholdMember(userId, resource.data.householdId);
+      allow create: if (isOwner(userId) ||
+                        isHouseholdMember(userId, request.resource.data.householdId)) &&
                        isValidEvent(request.resource.data, userId, eventId);
-      allow update: if isOwner(userId) &&
+      allow update: if (isOwner(userId) ||
+                        isHouseholdMember(userId, resource.data.householdId)) &&
+                       request.resource.data.householdId == resource.data.householdId &&
                        isValidEvent(request.resource.data, userId, eventId) &&
                        areImmutableFieldsUnchanged(['id', 'createdAt']) &&
                        createdByNotDowngraded();
@@ -523,10 +565,14 @@ service cloud.firestore {
     }
 
     match /users/{userId}/reminders/{reminderId} {
-      allow read: if isOwner(userId);
-      allow create: if isOwner(userId) &&
+      allow read: if isOwner(userId) ||
+                     isHouseholdMember(userId, resource.data.householdId);
+      allow create: if (isOwner(userId) ||
+                        isHouseholdMember(userId, request.resource.data.householdId)) &&
                        isValidReminder(request.resource.data, userId, reminderId);
-      allow update: if isOwner(userId) &&
+      allow update: if (isOwner(userId) ||
+                        isHouseholdMember(userId, resource.data.householdId)) &&
+                       request.resource.data.householdId == resource.data.householdId &&
                        isValidReminder(request.resource.data, userId, reminderId) &&
                        areImmutableFieldsUnchanged(['id', 'createdAt']) &&
                        createdByNotDowngraded();
@@ -543,9 +589,23 @@ service cloud.firestore {
                        isValidHouseholdInvite(request.resource.data, inviteCode) &&
                        request.resource.data.ownerUserId == request.auth.uid;
       allow update: if isAuthenticated() &&
-                       resource.data.ownerUserId == request.auth.uid &&
                        isValidHouseholdInvite(request.resource.data, inviteCode) &&
-                       areImmutableFieldsUnchanged(['inviteCode', 'householdId', 'ownerUserId', 'createdAt']);
+                       areImmutableFieldsUnchanged(['inviteCode', 'householdId', 'ownerUserId', 'createdAt']) &&
+                       (
+                         resource.data.ownerUserId == request.auth.uid ||
+                         (
+                           request.auth.uid in resource.data.memberIds &&
+                           areImmutableFieldsUnchanged(['householdName', 'memberIds'])
+                         ) ||
+                         (
+                           request.auth.uid in resource.data.memberIds &&
+                           request.auth.uid != resource.data.ownerUserId &&
+                           areImmutableFieldsUnchanged(['householdName']) &&
+                           !(request.auth.uid in request.resource.data.memberIds) &&
+                           resource.data.memberIds.hasAll(request.resource.data.memberIds) &&
+                           request.resource.data.memberIds.size() == resource.data.memberIds.size() - 1
+                         )
+                       );
       allow delete: if isAuthenticated() &&
                        resource.data.ownerUserId == request.auth.uid;
 
@@ -584,6 +644,29 @@ service cloud.firestore {
                          (request.auth.uid == requesterUserId ||
                           isInviteOwner(inviteCode));
       }
+    }
+
+    // ===============================================================
+    // Account deletion requests
+    // ===============================================================
+    //
+    // /accountDeletions/{userId}: written by the app when the user asks to
+    // delete their account; removed again if they sign back in within the
+    // 30-day grace period. A scheduled server-side job (not in this repo yet)
+    // must erase the data of requests older than 30 days and re-check that the
+    // marker still exists immediately before erasing.
+    //   Fields: userId (== document id), email (string), requestedAt (server time)
+
+    match /accountDeletions/{userId} {
+      allow read, delete: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null &&
+                       request.auth.uid == userId &&
+                       request.resource.data.keys().hasOnly(['userId', 'email', 'requestedAt']) &&
+                       request.resource.data.keys().hasAll(['userId', 'email', 'requestedAt']) &&
+                       request.resource.data.userId == userId &&
+                       request.resource.data.email is string &&
+                       request.resource.data.requestedAt == request.time;
+      allow update: if false;
     }
 
     // ===============================================================

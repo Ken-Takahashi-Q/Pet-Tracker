@@ -176,10 +176,10 @@ class AppStrings {
       if (diff == 1) return 'พรุ่งนี้';
       return 'อีก $diff วัน';
     }
-    if (diff < 0) return 'overdue';
-    if (diff == 0) return 'today';
-    if (diff == 1) return 'tomorrow';
-    return 'in $diff days';
+    if (diff < 0) return 'Overdue';
+    if (diff == 0) return 'Today';
+    if (diff == 1) return 'Tomorrow';
+    return 'In $diff days';
   }
 
   // Timeline
@@ -379,6 +379,15 @@ class AppStrings {
       ? 'ข้อมูลสัตว์เลี้ยงและกิจกรรมทั้งหมดบนเครื่องนี้จะยังคงอยู่ หากคุณเคยเข้าสู่ระบบด้วยอีเมลมาก่อน ระบบจะกลับไปใช้บัญชีอีเมลนั้นให้อัตโนมัติ'
       : 'All pets, events, and reminders saved on this device will stay intact. If you signed in with Email earlier, your Email session will be restored.';
   String get unlinkAction => isThai ? 'ยกเลิกการเชื่อมต่อ' : 'Unlink';
+  String get deleteAccount => isThai ? 'ลบบัญชี' : 'Delete account';
+  String get deleteAccountConfirmTitle =>
+      isThai ? 'ลบบัญชีของคุณ?' : 'Delete your account?';
+  String get deleteAccountConfirmBody => isThai
+      ? 'บัญชีของคุณจะถูกปิดและออกจากระบบทันที\n\nคุณมีเวลา 30 วันในการเปลี่ยนใจ เพียงเข้าสู่ระบบด้วยบัญชีเดิมอีกครั้ง ข้อมูลทั้งหมดจะกลับมา\n\nเมื่อครบ 30 วัน บัญชี สัตว์เลี้ยง บันทึก และรูปภาพของคุณจะถูกลบถาวรและไม่สามารถกู้คืนได้'
+      : 'Your account will be closed and you will be signed out.\n\nYou have 30 days to change your mind: sign in again with the same account and everything is restored.\n\nAfter 30 days your account, pets, records and photos are permanently deleted and cannot be recovered.';
+  String get deleteAccountScheduled => isThai
+      ? 'ปิดบัญชีแล้ว เข้าสู่ระบบภายใน 30 วันเพื่อกู้คืน'
+      : 'Account closed. Sign in within 30 days to restore it.';
   String get enterEmailWarning =>
       isThai ? 'กรุณากรอกอีเมล' : 'Please enter your email';
   String get enterValidEmailWarning =>
@@ -426,6 +435,14 @@ class AppStrings {
   String get photoFromGallery => isThai ? 'เลือกจากคลังภาพ' : 'Gallery';
   String get photoFromCamera => isThai ? 'ถ่ายรูป' : 'Camera';
   String get freePhotoLimitHint => isThai ? 'อัปโหลดได้ 1 รูป' : '1 photo';
+  String get proPhotoLimitHint =>
+      isThai ? 'อัปโหลดได้สูงสุด 3 รูป (Pro)' : 'Up to 3 photos (Pro)';
+  String get moreDocumentsComingSoon => isThai
+      ? 'เอกสารอื่น ๆ จะเพิ่มในเร็ว ๆ นี้'
+      : 'More documents will be added soon';
+  String get createVetCardSubtitle => isThai
+      ? 'สร้างการ์ดสรุปข้อมูลและวัคซีนสำหรับบันทึกหรือส่งให้สัตวแพทย์'
+      : 'Generate a shareable pet health & vaccine card for your vet';
   String get imageTooLargeWarning => isThai
       ? 'รูปภาพใหญ่เกินไป กรุณาเลือกรูปอื่น'
       : 'Image is too large. Please choose another photo.';
@@ -531,6 +548,7 @@ class AppStrings {
       isThai ? 'เตือนอีกครั้งใน' : 'Remind again in';
   String monthsLabel(int months) => isThai ? '$months เดือน' : '$months mo';
   String leadTimeLabel(int minutes) {
+    if (minutes <= 0) return isThai ? 'ตรงเวลา' : 'On time';
     if (minutes < 60) return isThai ? '$minutes นาที' : '$minutes min';
     if (minutes < 1440) {
       final h = minutes ~/ 60;
@@ -650,8 +668,8 @@ class AppStrings {
   String get joinAHome =>
       isThai ? 'ส่งคำขอเข้าร่วมบ้าน' : 'Send invitation by 6-letter code';
   String get enterInviteCodeHint => isThai
-      ? 'กรอกรหัส 6 ตัวอักษร (เช่น ABCDEF)'
-      : 'Enter 6-letter code (e.g. ABCDEF)';
+      ? 'กรอกรหัส 6 ตัวอักษร'
+      : 'Enter 6-letter code';
   String get sendInvitationRequest =>
       isThai ? 'ส่งคำขอเข้าร่วม' : 'Send request';
   String get inviteRequestSent => isThai
@@ -694,8 +712,12 @@ class AppStrings {
               : 'This home already has the maximum of 4 members',
         HouseholdInviteError.userHomeLimitReached =>
           isThai
-              ? 'คุณสามารถอยู่ได้สูงสุด 2 บ้าน'
+              ? 'สามารถอยู่ได้สูงสุด 2 บ้าน'
               : 'You can be in at most 2 homes',
+        HouseholdInviteError.ownedHomeLimitReached =>
+          isThai
+              ? 'เป็นเจ้าของบ้านได้สูงสุด 2 บ้าน'
+              : 'You can own at most 2 homes',
         HouseholdInviteError.notOwner =>
           isThai
               ? 'เฉพาะเจ้าของบ้านเท่านั้นที่จัดการคำขอได้'
@@ -735,6 +757,8 @@ class AppStrings {
       : 'This removes $homeName and all pets and records inside it permanently.';
   String get homesLimitNote =>
       isThai ? 'อยู่ได้สูงสุด 2 บ้าน' : 'Up to 2 homes per account';
+  String get createHome => isThai ? 'สร้างบ้านใหม่' : 'Create new home';
+  String get createAction => isThai ? 'สร้าง' : 'Create';
 
   // Confirm member removal, email-verified delete home, settings notifications & subscription
   String get removeMemberConfirmTitle =>
@@ -749,14 +773,37 @@ class AppStrings {
   String get disallowNotifications => isThai ? 'ไม่อนุญาต' : 'Do not allow';
   String get notificationsDisabledNote =>
       isThai ? 'ปิดการแจ้งเตือนแล้ว' : 'Notifications disabled';
+  String get openDeviceNotificationSettings =>
+      isThai ? 'ตั้งค่าการแจ้งเตือนในเครื่อง' : 'Device notification settings';
+  String get osNotificationsEnabledHint =>
+      isThai ? 'เปิดอยู่ในการตั้งค่าเครื่อง' : 'Allowed in device settings';
+  String get osNotificationsDisabledHint => isThai
+      ? 'ปิดอยู่ในการตั้งค่าเครื่อง · แตะเพื่อเปิด'
+      : 'Off in device settings · tap to open';
+  String get notificationsOpenSettingsNote => isThai
+      ? 'หากปิดสิทธิ์ไว้ในเครื่อง กรุณาเปิดในการตั้งค่าของระบบเพื่อให้แจ้งเตือนทำงานได้'
+      : 'If blocked at the OS level, enable notifications in your device settings.';
+  String get editDisplayName =>
+      isThai ? 'เปลี่ยนชื่อแสดง' : 'Edit display name';
+  String get displayNameLabel => isThai ? 'ชื่อแสดงในแอป' : 'Display name';
+  String get displayNameHint =>
+      isThai ? 'กรอกชื่อที่ต้องการแสดง' : 'Enter your display name';
+  String get enterDisplayNameWarning =>
+      isThai ? 'กรุณากรอกชื่อแสดง' : 'Please enter a display name';
+  String get displayNameSaved =>
+      isThai ? 'บันทึกชื่อแสดงแล้ว' : 'Display name updated';
+  String get yourHomesSection =>
+      isThai ? 'ครอบครัวทั้งหมดของคุณ' : 'Your households';
+  String get activeHomeBadge => isThai ? 'ใช้งานอยู่' : 'Active';
+  String get youLabel => isThai ? 'คุณ' : 'You';
   String get subscriptionModalSubtitle => isThai
       ? 'ปลดล็อกฟีเจอร์เพิ่มเติมสำหรับการดูแลสัตว์เลี้ยงและครอบครัว'
       : 'Unlock extra capacity for pet memories and shared homes.';
   String get proFeatureMultiPhotoTitle =>
-      isThai ? 'เพิ่มรูปภาพได้มากกว่า 1 รูป' : 'More than 1 photo per activity';
+      isThai ? 'เพิ่มรูปภาพได้สูงสุด 3 รูปต่อกิจกรรม' : 'Up to 3 photos per activity';
   String get proFeatureMultiPhotoDesc => isThai
-      ? 'แนบรูปภาพได้หลายรูปในแต่ละกิจกรรมและบันทึกความทรงจำ'
-      : 'Attach multiple photos to every timeline event and milestone.';
+      ? 'แนบรูปภาพได้สูงสุด 3 รูปในแต่ละกิจกรรมและบันทึกความทรงจำ'
+      : 'Attach up to 3 photos to every timeline event and milestone.';
   String get proFeatureMultiHomeTitle =>
       isThai ? 'เข้าร่วมได้มากกว่า 2 บ้าน' : 'Be in 2+ homes';
   String get proFeatureMultiHomeDesc => isThai
@@ -765,6 +812,58 @@ class AppStrings {
   String get subscriptionComingSoon => isThai
       ? 'แผนสมาชิกพรีเมียมจะเปิดให้บริการเร็วๆ นี้'
       : 'Pro plans are coming soon.';
+  String get proActiveBadge => isThai ? 'ใช้งานอยู่' : 'ACTIVE';
+  String get proManageSubscription =>
+      isThai ? 'จัดการการสมัครสมาชิก' : 'Manage subscription';
+  String get proOpenPaywallCta =>
+      isThai ? 'ดูหน้ารายละเอียดแพ็กเกจทั้งหมด' : 'Compare all Pro plans';
+  String get proFeatureWidgetTitle => isThai
+      ? 'วิดเจ็ตหน้าจอโฮมแบบกดบันทึกได้ทันที'
+      : 'Interactive Home Screen Widget';
+  String get proFeatureWidgetDesc => isThai
+      ? 'กดติ๊กอาหาร น้ำ ขนม และสลับสัตว์เลี้ยงจากหน้าจอโฮมโดยไม่ต้องเปิดแอป'
+      : 'Log meals, water, snacks, and switch pets right from your home screen.';
+  String get proPlanYearlyTitle => isThai ? 'รายปี' : 'Yearly';
+  String get proPlanYearlySub =>
+      isThai ? 'เรียกเก็บรายปี ประหยัดกว่า' : 'Billed annually · Best savings';
+  String get proPlanYearlyBadge => isThai
+      ? 'ทดลองใช้ฟรี 7 วัน · ประหยัด ~44%'
+      : '7-day free trial · Save ~44%';
+  String get proBestValueBadge => isThai ? 'คุ้มที่สุด' : 'BEST VALUE';
+  String get proPlanMonthlyTitle => isThai ? 'รายเดือน' : 'Monthly';
+  String get proPlanMonthlySub =>
+      isThai ? 'ยกเลิกได้ทุกเมื่อ' : 'Cancel anytime';
+  String get proPlanLifetimeTitle =>
+      isThai ? 'ซื้อขาด (ตลอดชีพ)' : 'Lifetime';
+  String get proPlanLifetimeSub => isThai
+      ? 'จ่ายครั้งเดียว ใช้ฟีเจอร์ Pro ตลอดไป'
+      : 'One-time purchase · Pro forever';
+  String get proStartTrialCta =>
+      isThai ? 'เริ่มทดลองใช้ฟรี 7 วัน' : 'Start 7-day free trial';
+  String get proContinueCta => isThai ? 'สมัคร Pet-Tracker Pro' : 'Upgrade to Pro';
+  String get proUpgradeCta =>
+      isThai ? 'อัปเกรดเป็น Pet-Tracker Pro' : 'Upgrade to Pro';
+  String get proRestorePurchases =>
+      isThai ? 'กู้คืนการซื้อ' : 'Restore purchases';
+  String get proPurchaseSuccess =>
+      isThai ? 'เปิดใช้งาน Pet-Tracker Pro แล้ว' : 'Welcome to Pet-Tracker Pro!';
+  String get proRestoreSuccess =>
+      isThai ? 'กู้คืนสิทธิ์ Pro เรียบร้อยแล้ว' : 'Pro subscription restored.';
+  String get proRestoreNoneFound => isThai
+      ? 'ไม่พบประวัติการสมัคร Pro ในบัญชีนี้'
+      : 'No active Pro purchase found for this account.';
+  String get proShortBestBadge => isThai ? 'คุ้มสุด' : 'BEST';
+  String get proPeriodMonthly => isThai ? 'ต่อเดือน' : 'per month';
+  String get proPeriodYearly => isThai ? 'ต่อปี' : 'per year';
+  String get proPeriodLifetime => isThai ? 'ครั้งเดียว' : 'one-time';
+  String get proPlanUnavailable => isThai
+      ? 'ไม่สามารถโหลดข้อมูลแพ็กเกจจาก Store ได้ กรุณาลองใหม่อีกครั้ง'
+      : 'Unable to load store plan right now. Please try again.';
+  String get todayWidgetsTitle =>
+      isThai ? 'วิดเจ็ตการ์ดวันนี้ (Pro)' : 'Today Card Widgets (Pro)';
+  String get todayWidgetsSubtitle => isThai
+      ? 'เลือกปุ่มบันทึกด่วนเพิ่มเติมบนการ์ดวันนี้'
+      : 'Choose extra quick-log tiles to show on your Today card.';
   String get proBadge => 'PRO';
   String get proHomeSharingBannerTitle =>
       isThai ? 'ปลดล็อกการแชร์บ้านด้วย Pro' : 'Unlock home sharing with Pro';

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
@@ -144,10 +145,14 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     final s = ref.watch(stringsProvider);
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
-    final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
-    final events =
-        ref.watch(timelineStreamProvider(widget.selectedPetId)).valueOrNull ??
-        const <Event>[];
+    final petsAsync = ref.watch(petsStreamProvider);
+    final eventsAsync = ref.watch(timelineStreamProvider(widget.selectedPetId));
+    if ((petsAsync.isLoading && !petsAsync.hasValue) ||
+        (eventsAsync.isLoading && !eventsAsync.hasValue)) {
+      return const ListLoadingSkeleton();
+    }
+    final pets = petsAsync.valueOrNull ?? const <Pet>[];
+    final events = eventsAsync.valueOrNull ?? const <Event>[];
 
     final petById = {for (final pet in pets) pet.id: pet};
     final allExpenses = events

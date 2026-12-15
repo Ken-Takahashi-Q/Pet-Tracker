@@ -117,16 +117,18 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
     if (_isRepeating(reminder)) {
       final scope = await _confirmRecurringScope(isDelete: false);
       if (scope == null || !mounted) return;
-      await showAddReminderSheet(
+      await showAddEventFormSheet(
         context,
+        type: reminder.eventType,
         existingReminder: reminder,
         editThisOccurrenceOnly: scope == _RecurringScope.thisOnly,
         occurrenceDate: occurrenceDate,
       );
       return;
     }
-    await showAddReminderSheet(
+    await showAddEventFormSheet(
       context,
+      type: reminder.eventType,
       existingReminder: reminder,
     );
   }
@@ -614,7 +616,10 @@ class _CalendarReminderRow extends ConsumerWidget {
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final repeatLabel = s.repeatUnitLabel(reminder.repeatUnit);
-    final dateText = showDate ? '${s.shortDate(reminder.nextDue)} • ' : '';
+    final timeText = formatReminderTime(context, reminder.nextDue);
+    final dateText = showDate
+        ? '${s.shortDate(reminder.nextDue)} $timeText • '
+        : '$timeText • ';
 
     return GlassSurface(
       borderRadius: 20,

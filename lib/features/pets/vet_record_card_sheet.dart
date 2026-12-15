@@ -20,12 +20,12 @@ import '../../domain/event_display.dart';
 import '../../domain/weight_insights.dart';
 
 /// Opens a modal bottom sheet displaying the Veterinary Record ID card with a
-/// pet selector and PNG download button.
-Future<void> showVetRecordCardSheet(
+/// pet selector and PNG download button. Returns `true` when a card is saved.
+Future<bool?> showVetRecordCardSheet(
   BuildContext context, {
   String? initialPetId,
 }) {
-  return showModalBottomSheet<void>(
+  return showModalBottomSheet<bool>(
     context: context,
     backgroundColor: Colors.transparent,
     barrierColor: AppColors.ink.withValues(alpha: 0.35),
@@ -111,15 +111,17 @@ class _VetRecordCardSheetState extends ConsumerState<_VetRecordCardSheet> {
       );
       HapticFeedback.mediumImpact();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            savedPath != null
-                ? s.vetCardSavedSnack(savedPath)
-                : s.vetCardSaveFailed,
-          ),
-        ),
-      );
+      final messenger = ScaffoldMessenger.of(context);
+      if (savedPath != null) {
+        Navigator.of(context).pop(true);
+        messenger.showSnackBar(
+          SnackBar(content: Text(s.vetCardSavedSnack(savedPath))),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(content: Text(s.vetCardSaveFailed)),
+        );
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

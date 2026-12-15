@@ -1,7 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'dart:async';
+
 import '../../core/auth/auth_provider.dart';
+import '../remote/firestore_sync_service.dart';
+import '../remote/household_invite_service.dart';
 import 'app_database.dart';
 
 /// Singleton Drift database instance, closed when the ProviderContainer disposes.
@@ -55,15 +59,90 @@ class SelectedHouseholdNotifier extends StateNotifier<String?> {
 }
 
 /// Ensures an active household exists for the active user (honoring
-/// [selectedHouseholdIdProvider] when valid) and returns its UUID.
-final localHouseholdIdProvider = FutureProvider<String>((ref) async {
+/// [selectedHouseholdIdProvider] when valid). When signed in with no cached
+/// owned home yet, waits for the initial Firestore sync pull and invited-home
+/// lookup before falling back to creating 1 empty owned household.
+final FutureProvider<String> localHouseholdIdProvider =
+    FutureProvider<String>((ref) async {
   final db = ref.watch(appDatabaseProvider);
-  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  final authUser = ref.watch(authProvider.select((s) => s.user));
+  final signedOut = ref.watch(authProvider.select((s) => s.signedOut));
+  final userId = authUser?.id;
   final selectedId = ref.watch(selectedHouseholdIdProvider);
+
+  // After explicit sign-out, do not create a stray guest household while
+  // navigating back to the sign-in screen.
+  if (signedOut && userId == null) {
+    return Completer<String>().future;
+  }
+
+  final inviteRepo = ref.read(householdInviteRepositoryProvider);
+  final cachedHomes = (userId != null && userId.isNotEmpty)
+      ? await inviteRepo.homesForUser(userId)
+      : const [];
+  final cachedHomeIds = {for (final h in cachedHomes) h.householdId};
+
   if (selectedId != null && selectedId.isNotEmpty) {
     final active = await db.getHousehold(selectedId);
-    if (active != null) return active.id;
+    if (active != null && active.deletedAt == null) {
+      final belongsToUser = userId == null || userId.isEmpty
+          ? active.createdBy == null
+          : (active.createdBy == userId || cachedHomeIds.contains(active.id));
+      if (belongsToUser) return active.id;
+    }
   }
+
+  if (userId != null && userId.isNotEmpty) {
+    // Fast local-first path: reopen or offline re-login when data is already cached.
+    final cachedOwnedId = await db.findFirstOwnedHouseholdId(userId);
+    if (cachedOwnedId != null) return cachedOwnedId;
+
+    for (final cachedHome in cachedHomes) {
+      final joined = await db.getHousehold(cachedHome.householdId);
+      if (joined != null) return joined.id;
+    }
+
+    // Fresh sign-in / new device: wait for Firestore pull before creating a new home.
+    await ref.read(firestoreSyncProvider).waitForInitialPull(userId);
+
+    // Also pull invited (and owned) homes from /householdInvites.
+    final remoteHomes = await inviteRepo.syncUserHouseholdsFromRemote(
+      userId,
+      currentUserName: authUser?.displayName,
+      currentUserEmail: authUser?.email,
+    );
+    final sharedOwners = <String, String>{};
+    for (final remoteHome in remoteHomes) {
+      if (remoteHome.ownerUserId != userId) {
+        await db.ensureHouseholdRow(
+          id: remoteHome.householdId,
+          name: remoteHome.householdName,
+          createdBy: remoteHome.ownerUserId,
+          notify: false,
+        );
+        sharedOwners[remoteHome.householdId] = remoteHome.ownerUserId;
+      }
+    }
+    if (sharedOwners.isNotEmpty) {
+      await ref
+          .read(firestoreSyncProvider)
+          .registerAndPullSharedHouseholds(sharedOwners);
+    }
+
+    if (selectedId != null && selectedId.isNotEmpty) {
+      final activeAfterPull = await db.getHousehold(selectedId);
+      if (activeAfterPull != null) return activeAfterPull.id;
+    }
+
+    final ownedAfterPull = await db.findFirstOwnedHouseholdId(userId);
+    if (ownedAfterPull != null) return ownedAfterPull;
+
+    for (final remoteHome in remoteHomes) {
+      final joined = await db.getHousehold(remoteHome.householdId);
+      if (joined != null) return joined.id;
+    }
+  }
+
   return db.ensureLocalHousehold(ownerUserId: userId);
 });
 
@@ -74,24 +153,28 @@ final activeHouseholdStreamProvider = StreamProvider<Household?>((ref) async* {
   yield* db.watchHousehold(householdId);
 });
 
-/// Persists user-defined pet ordering across launches.
+/// Persists user-defined pet ordering per account across launches.
 final petOrderProvider =
     StateNotifierProvider<PetOrderNotifier, List<String>>((ref) {
-  return PetOrderNotifier();
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  return PetOrderNotifier(userId);
 });
 
 class PetOrderNotifier extends StateNotifier<List<String>> {
-  PetOrderNotifier() : super(const []) {
+  PetOrderNotifier([this._userId]) : super(const []) {
     _load();
   }
 
-  static const String _key = 'pet_order_v1';
+  final String? _userId;
+  static const String _legacyKey = 'pet_order_v1';
   bool _userChanged = false;
+
+  String get _key => 'pet_order_${_userId ?? 'guest'}';
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     if (_userChanged || !mounted) return;
-    final stored = prefs.getStringList(_key);
+    final stored = prefs.getStringList(_key) ?? prefs.getStringList(_legacyKey);
     if (stored != null && stored.isNotEmpty) {
       state = List<String>.unmodifiable(stored);
     }

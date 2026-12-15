@@ -5,9 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/auth/auth_provider.dart';
 import '../../core/l10n/app_strings.dart';
+import '../../core/billing/revenuecat_service.dart';
 import '../../core/theme/app_theme.dart';
-import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/ambient_background.dart';
+import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/inline_field_error.dart';
@@ -43,11 +44,16 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     HouseholdMember member,
     AppStrings s,
   ) async {
+    final memberLabel = _displayMemberName(
+      member,
+      ref.read(authProvider).user,
+      s,
+    );
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(s.removeMemberConfirmTitle),
-        content: Text(s.removeMemberConfirmBody(member.displayName)),
+        content: Text(s.removeMemberConfirmBody(memberLabel)),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(false),
@@ -75,6 +81,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     required AppStrings s,
     required String homeName,
     required bool isOwner,
+    String? householdId,
   }) async {
     final display = _displayHomeName(homeName, s);
     final expectedEmail = ref.read(authProvider).user?.email.trim() ?? '';
@@ -115,10 +122,30 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final notifier = ref.read(householdShareControllerProvider.notifier);
     if (isOwner) {
       await notifier.deleteActiveHome();
+    } else if (householdId != null && householdId.isNotEmpty) {
+      await notifier.leaveHome(householdId);
     } else {
       await notifier.leaveActiveHome();
     }
     HapticFeedback.mediumImpact();
+  }
+
+  String _displayMemberName(
+    HouseholdMember member,
+    AuthUser? authUser,
+    AppStrings s,
+  ) {
+    if (authUser != null &&
+        member.userId == authUser.id &&
+        authUser.displayName.trim().isNotEmpty) {
+      return authUser.displayName.trim();
+    }
+    final trimmed = member.displayName.trim();
+    if (trimmed.isEmpty || trimmed == 'Owner') {
+      return member.isOwner ? s.ownerRole : s.memberRole;
+    }
+    if (trimmed == 'Member') return s.memberRole;
+    return trimmed;
   }
 
   @override
@@ -244,17 +271,32 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final household = ref.watch(activeHouseholdStreamProvider).valueOrNull;
     final shareState = ref.watch(householdShareControllerProvider);
     final authUser = ref.watch(authProvider).user;
-    final isSubscribed = ref.watch(isSubscribedProvider);
+    final isSubscribed = ref.watch(isProProvider);
     final showProBanner =
         !isSubscribed && shareState.userHomes.length >= maxHomesPerUser;
 
     final record = shareState.activeRecord;
+    final switchingId = shareState.switchingHouseholdId;
+    final streamedHome = activeHouseholdAsync.valueOrNull;
+    final expectedHomeId = switchingId ?? record?.householdId;
+    final streamMismatch = expectedHomeId != null &&
+        streamedHome != null &&
+        streamedHome.id != expectedHomeId;
+    final isSwitchingHome = switchingId != null ||
+        streamMismatch ||
+        (shareState.isLoading && record == null) ||
+        (activeHouseholdAsync.isLoading && streamedHome == null);
     final homeName = household?.name ?? record?.householdName ?? s.myHousehold;
+    final activeId = switchingId ?? household?.id ?? record?.householdId;
     final isOwner =
         record != null && authUser != null && record.ownerUserId == authUser.id;
     final members = record?.members ?? const <HouseholdMember>[];
     final pendingRequests =
         record?.pendingRequests ?? const <HouseholdJoinRequest>[];
+    final userHomes = shareState.userHomes;
+    final hasMemberHomes =
+        authUser != null && userHomes.any((h) => h.ownerUserId != authUser.id);
+    final showHomesManager = userHomes.length > 1 || hasMemberHomes;
 
     return Scaffold(
       body: AmbientBackground(
@@ -290,19 +332,230 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                   const SizedBox(width: 44),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
 
-              // 1. Home Name Card
+              // 0. All Homes Switcher & Member-Home Manager
+              if (showHomesManager) ...[
+                GlassSurface(
+                  borderRadius: 20,
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.yourHomesSection,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: subtextColor,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      for (final home in userHomes)
+                        Builder(
+                          builder: (context) {
+                            final isSelected = home.householdId == activeId;
+                            final isHomeOwner =
+                                authUser != null &&
+                                home.ownerUserId == authUser.id;
+                            final memberNamesSummary = home.members
+                                .map((m) => _displayMemberName(m, authUser, s))
+                                .join(', ');
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(14),
+                                onTap: () {
+                                  if (isSelected) return;
+                                  setState(() {
+                                    _editingName = false;
+                                    _nameError = null;
+                                    _nameFeedback = null;
+                                    _copiedFeedback = false;
+                                  });
+                                  ref
+                                      .read(
+                                        householdShareControllerProvider
+                                            .notifier,
+                                      )
+                                      .selectHome(home.householdId);
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? AppColors.peach.withValues(
+                                            alpha: isDark ? 0.22 : 0.28,
+                                          )
+                                        : (isDark
+                                            ? Colors.white.withValues(
+                                                alpha: 0.05,
+                                              )
+                                            : Colors.white.withValues(
+                                                alpha: 0.45,
+                                              )),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? AppColors.peach
+                                          : onSurface.withValues(alpha: 0.08),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(
+                                        isSelected
+                                            ? Icons.home_rounded
+                                            : Icons.home_outlined,
+                                        size: 18,
+                                        color: isSelected
+                                            ? AppColors.ctaEnd
+                                            : onSurface,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Flexible(
+                                                  child: Text(
+                                                    _displayHomeName(
+                                                      home.householdName,
+                                                      s,
+                                                    ),
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: theme
+                                                        .textTheme
+                                                        .bodyMedium
+                                                        ?.copyWith(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: onSurface,
+                                                        ),
+                                                  ),
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 2,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: isHomeOwner
+                                                        ? AppColors.butter
+                                                        : onSurface.withValues(
+                                                            alpha: 0.08,
+                                                          ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          8,
+                                                        ),
+                                                  ),
+                                                  child: Text(
+                                                    isHomeOwner
+                                                        ? s.ownerRole
+                                                        : s.memberRole,
+                                                    style: theme
+                                                        .textTheme
+                                                        .labelSmall
+                                                        ?.copyWith(
+                                                          fontSize: 10,
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: isHomeOwner
+                                                              ? AppColors.ink
+                                                              : onSurface,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              '${home.members.length}/$maxHouseholdMembers · $memberNamesSummary',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: theme.textTheme.labelSmall
+                                                  ?.copyWith(
+                                                    color: subtextColor,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      if (!isHomeOwner)
+                                        IconButton(
+                                          tooltip: s.leaveHome,
+                                          visualDensity: VisualDensity.compact,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 32,
+                                            minHeight: 32,
+                                          ),
+                                          onPressed: () =>
+                                              _confirmLeaveOrDelete(
+                                                s: s,
+                                                homeName: home.householdName,
+                                                isOwner: false,
+                                                householdId: home.householdId,
+                                              ),
+                                          icon: const Icon(
+                                            Icons.logout_rounded,
+                                            size: 17,
+                                            color: AppColors.overdue,
+                                          ),
+                                        ),
+                                      if (switchingId == home.householdId)
+                                        const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      else if (isSelected)
+                                        const Icon(
+                                          Icons.check_rounded,
+                                          size: 18,
+                                          color: AppColors.secondary,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+              ],
+
+              if (isSwitchingHome)
+                const HouseholdDetailSkeleton()
+              else ...[
+              // 1. Compact Home Name Card
               GlassSurface(
-                borderRadius: 24,
-                padding: const EdgeInsets.all(16),
+                borderRadius: 20,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.home_outlined, color: onSurface, size: 20),
-                        const SizedBox(width: 8),
+                        Icon(Icons.home_outlined, color: onSurface, size: 18),
+                        const SizedBox(width: 6),
                         Expanded(
                           child: Text(
                             s.homeNameLabel,
@@ -314,21 +567,29 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                         ),
                         if (isOwner && !_editingName)
                           TextButton.icon(
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 2,
+                              ),
+                            ),
                             onPressed: () => _startEditingName(homeName, s),
-                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            icon: const Icon(Icons.edit_outlined, size: 15),
                             label: Text(s.edit),
                           ),
                       ],
                     ),
                     if (_editingName) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 6),
                       GlassSurface(
-                        borderRadius: 16,
+                        borderRadius: 14,
                         enableBlur: false,
                         borderColor: _nameError != null
                             ? AppColors.overdue
                             : null,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
                         child: TextField(
                           controller: _nameController,
                           autofocus: true,
@@ -343,7 +604,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                         ),
                       ),
                       InlineFieldError(message: _nameError),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
                           Expanded(
@@ -373,16 +634,16 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                         ],
                       ),
                     ] else ...[
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Text(
                         _displayHomeName(homeName, s),
                         style: AppTheme.headingStyle(
-                          fontSize: 22,
+                          fontSize: 18,
                           color: onSurface,
                         ),
                       ),
                       if (_nameFeedback != null) ...[
-                        const SizedBox(height: 6),
+                        const SizedBox(height: 4),
                         Text(
                           _nameFeedback!,
                           style: theme.textTheme.labelMedium?.copyWith(
@@ -395,13 +656,16 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
 
-              // 2. 6-Letter Invite Code Card
+              // 2. Compact 6-Letter Invite Code Card
               if (record != null) ...[
                 GlassSurface(
-                  borderRadius: 24,
-                  padding: const EdgeInsets.all(16),
+                  borderRadius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -412,22 +676,23 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                           fontWeight: FontWeight.w800,
                         ),
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: 2),
                       Text(
                         s.homeInviteCodeHint,
                         style: theme.textTheme.bodySmall?.copyWith(
+                          fontSize: 12,
                           color: subtextColor,
                         ),
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 8),
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.fromLTRB(16, 10, 8, 10),
+                        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
                         decoration: BoxDecoration(
                           color: isDark
                               ? Colors.white.withValues(alpha: 0.08)
                               : Colors.white.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: Colors.white.withValues(
                               alpha: isDark ? 0.16 : 0.78,
@@ -440,7 +705,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                               child: SelectableText(
                                 record.inviteCode.split('').join(' '),
                                 style: AppTheme.headingStyle(
-                                  fontSize: 24,
+                                  fontSize: 19,
                                   color: onSurface,
                                 ),
                               ),
@@ -449,12 +714,17 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                               tooltip: _copiedFeedback
                                   ? s.codeCopied
                                   : s.copyCode,
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 34,
+                                minHeight: 34,
+                              ),
                               onPressed: () => _copyCode(record.inviteCode),
                               icon: Icon(
                                 _copiedFeedback
                                     ? Icons.check_rounded
                                     : Icons.copy_rounded,
-                                size: 20,
+                                size: 18,
                                 color: _copiedFeedback
                                     ? AppColors.secondary
                                     : onSurface,
@@ -463,6 +733,11 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                             if (isOwner)
                               IconButton(
                                 tooltip: s.regenerateCode,
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(
+                                  minWidth: 34,
+                                  minHeight: 34,
+                                ),
                                 onPressed: () {
                                   setState(() => _copiedFeedback = false);
                                   ref
@@ -474,7 +749,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                                 },
                                 icon: Icon(
                                   Icons.refresh_rounded,
-                                  size: 20,
+                                  size: 18,
                                   color: onSurface,
                                 ),
                               ),
@@ -484,7 +759,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
                 // 3. Members Card (max 4)
                 GlassSurface(
@@ -525,89 +800,108 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                       ),
                       const SizedBox(height: 10),
                       for (final member in members)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Row(
-                            children: [
-                              CircleAvatar(
-                                radius: 18,
-                                backgroundColor: member.isOwner
-                                    ? AppColors.peach
-                                    : AppColors.secondary.withValues(
-                                        alpha: 0.25,
-                                      ),
-                                child: Text(
-                                  (member.displayName.isNotEmpty
-                                          ? member.displayName[0]
-                                          : 'M')
-                                      .toUpperCase(),
-                                  style: theme.textTheme.labelLarge?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: AppColors.ink,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      member.displayName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodyMedium
+                        Builder(
+                          builder: (context) {
+                            final memberName = _displayMemberName(
+                              member,
+                              authUser,
+                              s,
+                            );
+                            final isCurrentUser =
+                                authUser != null &&
+                                member.userId == authUser.id;
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Row(
+                                children: [
+                                  CircleAvatar(
+                                    radius: 18,
+                                    backgroundColor: member.isOwner
+                                        ? AppColors.peach
+                                        : AppColors.secondary.withValues(
+                                            alpha: 0.25,
+                                          ),
+                                    child: Text(
+                                      (memberName.isNotEmpty
+                                              ? memberName[0]
+                                              : 'M')
+                                          .toUpperCase(),
+                                      style: theme.textTheme.labelLarge
                                           ?.copyWith(
                                             fontWeight: FontWeight.w800,
-                                            color: onSurface,
+                                            color: AppColors.ink,
                                           ),
                                     ),
-                                    if (member.email != null &&
-                                        member.email!.isNotEmpty)
-                                      Text(
-                                        member.email!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(color: subtextColor),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          isCurrentUser
+                                              ? '$memberName (${s.youLabel})'
+                                              : memberName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodyMedium
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                                color: onSurface,
+                                              ),
+                                        ),
+                                        if (member.email != null &&
+                                            member.email!.isNotEmpty)
+                                          Text(
+                                            member.email!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: theme.textTheme.bodySmall
+                                                ?.copyWith(color: subtextColor),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 4,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: member.isOwner
+                                          ? AppColors.butter
+                                          : onSurface.withValues(alpha: 0.08),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      member.isOwner
+                                          ? s.ownerRole
+                                          : s.memberRole,
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            color: member.isOwner
+                                                ? AppColors.ink
+                                                : onSurface,
+                                          ),
+                                    ),
+                                  ),
+                                  if (isOwner && !member.isOwner)
+                                    IconButton(
+                                      tooltip: s.removeMember,
+                                      onPressed: () =>
+                                          _confirmRemoveMember(member, s),
+                                      icon: Icon(
+                                        Icons.person_remove_outlined,
+                                        size: 18,
+                                        color: subtextColor,
                                       ),
-                                  ],
-                                ),
+                                    ),
+                                ],
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: member.isOwner
-                                      ? AppColors.butter
-                                      : onSurface.withValues(alpha: 0.08),
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                                child: Text(
-                                  member.isOwner ? s.ownerRole : s.memberRole,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: member.isOwner
-                                        ? AppColors.ink
-                                        : onSurface,
-                                  ),
-                                ),
-                              ),
-                              if (isOwner && !member.isOwner)
-                                IconButton(
-                                  tooltip: s.removeMember,
-                                  onPressed: () =>
-                                      _confirmRemoveMember(member, s),
-                                  icon: Icon(
-                                    Icons.person_remove_outlined,
-                                    size: 18,
-                                    color: subtextColor,
-                                  ),
-                                ),
-                            ],
-                          ),
+                            );
+                          },
                         ),
                     ],
                   ),
@@ -873,6 +1167,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                     ),
                   ),
                 ),
+              ],
               ],
             ],
           ),

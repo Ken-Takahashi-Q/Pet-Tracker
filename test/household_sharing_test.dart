@@ -1106,4 +1106,84 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
+
+  test(
+      'syncUserHouseholdsFromRemote pulls invited households and enforces free 2-home limit',
+      () async {
+    final repo = HouseholdInviteRepository(
+      random: Random(88),
+      remoteMemberHomesFetcher: (userId) async {
+        if (userId != 'user-1') return const [];
+        return [
+          HouseholdShareRecord(
+            householdId: 'hh-invited-1',
+            householdName: 'Buddy Villa',
+            ownerUserId: 'owner-other',
+            inviteCode: 'ABCDEF',
+            members: [
+              HouseholdMember(
+                userId: 'owner-other',
+                displayName: 'Owner',
+                role: 'owner',
+                joinedAt: DateTime(2026, 1, 1),
+              ),
+              HouseholdMember(
+                userId: 'user-1',
+                displayName: 'Member',
+                role: 'member',
+                joinedAt: DateTime(2026, 1, 2),
+              ),
+            ],
+            requests: const [],
+          ),
+        ];
+      },
+    );
+
+    // User-1 owns 1 home locally and has been accepted into 1 remote invited home.
+    await repo.ensureHouseholdShare(
+      householdId: 'hh-own-1',
+      householdName: 'Ken Home',
+      ownerUserId: 'user-1',
+      ownerName: 'Ken',
+      ownerEmail: 'ken@example.com',
+    );
+
+    final synced = await repo.syncUserHouseholdsFromRemote(
+      'user-1',
+      currentUserName: 'Ken',
+      currentUserEmail: 'ken@example.com',
+    );
+    expect(synced.length, 2);
+    final invited = synced.firstWhere((h) => h.householdId == 'hh-invited-1');
+    expect(invited.householdName, 'Buddy Villa');
+    expect(
+      invited.members.firstWhere((m) => m.userId == 'user-1').displayName,
+      'Ken',
+    );
+
+    // Free user with 1 owned + 1 joined (= 2 homes) cannot join a 3rd home.
+    final thirdHome = await repo.ensureHouseholdShare(
+      householdId: 'hh-third',
+      householdName: 'Third Home',
+      ownerUserId: 'owner-3',
+      ownerName: 'Bob',
+    );
+    final freeBlocked = await repo.sendJoinRequest(
+      rawCode: thirdHome.inviteCode,
+      requesterUserId: 'user-1',
+      requesterName: 'Ken',
+    );
+    expect(freeBlocked.ok, isFalse);
+    expect(freeBlocked.error, HouseholdInviteError.userHomeLimitReached);
+
+    // Pro user can still send a join request beyond 2 homes.
+    final proAllowed = await repo.sendJoinRequest(
+      rawCode: thirdHome.inviteCode,
+      requesterUserId: 'user-1',
+      requesterName: 'Ken',
+      ignoreUserHomeLimit: true,
+    );
+    expect(proAllowed.ok, isTrue);
+  });
 }

@@ -5,8 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/event_type_style.dart';
 import '../../data/local/tables.dart';
-import '../pets/vet_record_card_sheet.dart';
 
 /// Result returned by [showAddEventSheet]: either a chosen [EventType] or
 /// [openMore] when the user taps the 'More' tile.
@@ -53,34 +53,34 @@ class _AddEventSheet extends ConsumerWidget {
 
   static const List<_TileSpec> _tiles = [
     _TileSpec(
+      icon: Icons.payments_rounded,
+      color: AppColors.tileExpense,
+      tiltRadians: -0.05,
+      type: EventType.expense,
+    ),
+    _TileSpec(
+      icon: Icons.medication_rounded,
+      color: AppColors.tileMedication,
+      tiltRadians: 0.05,
+      type: EventType.medication,
+    ),
+    _TileSpec(
+      icon: Icons.auto_awesome_rounded,
+      color: AppColors.tileMilestone,
+      tiltRadians: -0.07,
+      type: EventType.milestone,
+    ),
+    _TileSpec(
       icon: Icons.local_hospital_rounded,
       color: AppColors.tileVetVisit,
-      tiltRadians: -0.05,
+      tiltRadians: 0.05,
       type: EventType.vetVisit,
     ),
     _TileSpec(
       icon: Icons.vaccines_rounded,
       color: AppColors.tileVaccine,
-      tiltRadians: 0.05,
-      type: EventType.vaccine,
-    ),
-    _TileSpec(
-      icon: Icons.medication_rounded,
-      color: AppColors.tileMedication,
-      tiltRadians: -0.07,
-      type: EventType.medication,
-    ),
-    _TileSpec(
-      icon: Icons.payments_rounded,
-      color: AppColors.tileExpense,
-      tiltRadians: 0.05,
-      type: EventType.expense,
-    ),
-    _TileSpec(
-      icon: Icons.auto_awesome_rounded,
-      color: AppColors.tileMilestone,
       tiltRadians: -0.05,
-      type: EventType.milestone,
+      type: EventType.vaccine,
     ),
     _TileSpec(
       icon: Icons.more_horiz_rounded,
@@ -171,11 +171,17 @@ class _AddEventSheet extends ConsumerWidget {
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 alignment: Alignment.center,
-                                child: Icon(
-                                  tile.icon,
-                                  size: 28,
-                                  color: AppColors.ink,
-                                ),
+                                child: tile.type != null
+                                    ? EventTypeIcon(
+                                        type: tile.type!,
+                                        size: 28,
+                                        color: AppColors.ink,
+                                      )
+                                    : Icon(
+                                        tile.icon,
+                                        size: 28,
+                                        color: AppColors.ink,
+                                      ),
                               ),
                             ),
                             const SizedBox(height: 6),
@@ -195,61 +201,6 @@ class _AddEventSheet extends ConsumerWidget {
                         ),
                       ),
                   ],
-                ),
-                const SizedBox(height: 14),
-                InkWell(
-                  borderRadius: BorderRadius.circular(18),
-                  onTap: () {
-                    final hostContext = Navigator.of(context).context;
-                    Navigator.of(context).pop();
-                    showVetRecordCardSheet(hostContext);
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.secondary.withValues(
-                        alpha: isDark ? 0.22 : 0.12,
-                      ),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: AppColors.secondary.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary.withValues(alpha: 0.18),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: const Icon(
-                            Icons.badge_outlined,
-                            size: 18,
-                            color: AppColors.secondary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            s.createVetCard,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: onSurface,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          Icons.chevron_right_rounded,
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ],
-                    ),
-                  ),
                 ),
               ],
             ),
