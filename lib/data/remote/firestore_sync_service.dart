@@ -226,14 +226,6 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           merge: false,
         ));
       }
-      for (final subcategory in snapshot.activitySubcategories) {
-        if (!ownedHouseholdIds.contains(subcategory.householdId)) continue;
-        writes.add((
-          ref: userRef.collection('activitySubcategories').doc(subcategory.id),
-          data: _activitySubcategoryToMap(subcategory, userId),
-          merge: false,
-        ));
-      }
       for (final r in snapshot.reminders) {
         if (r.householdId != householdId || !sharedPetIds.contains(r.petId)) {
           continue;
@@ -331,6 +323,14 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           ref: userRef.collection('events').doc(e.id),
           data: _eventToMap(e, userId, omitMediaRef: oversizedMedia),
           merge: oversizedMedia,
+        ));
+      }
+      for (final subcategory in snapshot.activitySubcategories) {
+        if (!ownedHouseholdIds.contains(subcategory.householdId)) continue;
+        writes.add((
+          ref: userRef.collection('activitySubcategories').doc(subcategory.id),
+          data: _activitySubcategoryToMap(subcategory, userId),
+          merge: false,
         ));
       }
       for (final r in snapshot.reminders) {
