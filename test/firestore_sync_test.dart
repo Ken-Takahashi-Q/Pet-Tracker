@@ -220,7 +220,7 @@ void main() {
     expect((await db.select(db.households).get()).length, 1);
     expect((await db.select(db.pets).get()).length, 1);
 
-    await notifier.signOut();
+    await notifier.signOut(purgeLocalUserData: true);
 
     expect(db.currentUserId, isNull);
     expect(await db.select(db.households).get(), isEmpty);
