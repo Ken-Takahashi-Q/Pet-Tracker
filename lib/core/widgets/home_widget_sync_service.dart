@@ -104,7 +104,7 @@ Future<void> syncHomeWidgetData({
     bool hasMealSlot(MealSlot slot) => petToday.any(
           (e) =>
               e.type == EventType.meal &&
-              (e.subtype == slot.name || e.title.toLowerCase() == slot.name),
+              (e.subcategoryId == slot.name || e.title.toLowerCase() == slot.name),
         );
 
     final snackCount = petToday
@@ -112,7 +112,7 @@ Future<void> syncHomeWidgetData({
           (e) =>
               e.type == EventType.treat ||
               (e.type == EventType.meal &&
-                  (e.subtype == MealSlot.snack.name ||
+                  (e.subcategoryId == MealSlot.snack.name ||
                       e.title.toLowerCase() == MealSlot.snack.name)),
         )
         .length;
@@ -258,7 +258,7 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
             (e) =>
                 e.petId == targetPet.id &&
                 e.type == EventType.meal &&
-                (e.subtype == slot.name || e.title.toLowerCase() == slot.name),
+                (e.subcategoryId == slot.name || e.title.toLowerCase() == slot.name),
           )
           .toList();
       if (existing.isEmpty) {
@@ -267,7 +267,7 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
           petId: targetPet.id,
           type: EventType.meal,
           title: slot.label,
-          subtype: slot.name,
+          subcategoryId: slot.name,
           occurredAt: now,
         );
       } else {
@@ -281,7 +281,7 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
         petId: targetPet.id,
         type: EventType.meal,
         title: MealSlot.snack.label,
-        subtype: MealSlot.snack.name,
+        subcategoryId: MealSlot.snack.name,
         occurredAt: now,
       );
     } else if (action == 'snack_dec') {
@@ -292,7 +292,7 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
                 e.petId == targetPet.id &&
                 (e.type == EventType.treat ||
                     (e.type == EventType.meal &&
-                        (e.subtype == MealSlot.snack.name ||
+                        (e.subcategoryId == MealSlot.snack.name ||
                             e.title.toLowerCase() == MealSlot.snack.name))),
           )
           .toList();
