@@ -367,7 +367,7 @@ class AppDatabase extends _$AppDatabase {
     required String petId,
     required EventType type,
     required String title,
-    String? subtype,
+    String? subcategoryId,
     DateTime? occurredAt,
     String? note,
     double? value,
@@ -385,7 +385,7 @@ class AppDatabase extends _$AppDatabase {
         householdId: householdId,
         petId: petId,
         type: type,
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         occurredAt: occurredAt ?? now,
         title: title,
         note: Value(note),
@@ -557,7 +557,7 @@ class AppDatabase extends _$AppDatabase {
     required String title,
     required DateTime occurredAt,
     EventType? type,
-    String? subtype,
+    String? subcategoryId,
     String? note,
     double? value,
     int? amountMinor,
@@ -573,7 +573,7 @@ class AppDatabase extends _$AppDatabase {
         type: type != null ? Value(type) : const Value.absent(),
         title: Value(title),
         occurredAt: Value(occurredAt),
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         note: Value(note),
         value: Value(value),
         amountMinor: Value(amountMinor),
@@ -672,7 +672,7 @@ class AppDatabase extends _$AppDatabase {
         householdId: reminder.householdId,
         petId: reminder.petId,
         type: reminder.eventType,
-        subtype: reminder.subtype,
+        subcategoryId: reminder.subcategoryId,
         title: reminder.title,
         note: reminder.note,
         occurredAt: now,
@@ -775,7 +775,7 @@ class AppDatabase extends _$AppDatabase {
     required String petId,
     required String title,
     required EventType eventType,
-    String? subtype,
+    String? subcategoryId,
     required DateTime nextDue,
     int? repeatEvery,
     String? repeatUnit,
@@ -792,7 +792,7 @@ class AppDatabase extends _$AppDatabase {
         petId: petId,
         title: title,
         eventType: eventType,
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         anchor: nextDue,
         repeatEvery: Value(repeatEvery),
         repeatUnit: Value(repeatUnit),
@@ -828,7 +828,7 @@ class AppDatabase extends _$AppDatabase {
     required String petId,
     required String title,
     required EventType eventType,
-    String? subtype,
+    String? subcategoryId,
     required DateTime nextDue,
     int? repeatEvery,
     String? repeatUnit,
@@ -843,7 +843,7 @@ class AppDatabase extends _$AppDatabase {
         petId: Value(petId),
         title: Value(title),
         eventType: Value(eventType),
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         anchor: Value(nextDue),
         nextDue: Value(nextDue),
         repeatEvery: Value(repeatEvery),
@@ -868,7 +868,7 @@ class AppDatabase extends _$AppDatabase {
         householdId: reminder.householdId,
         petId: reminder.petId,
         type: reminder.eventType,
-        subtype: reminder.subtype,
+        subcategoryId: reminder.subcategoryId,
         title: reminder.title,
         note: 'Skipped',
         occurredAt: now,
@@ -974,7 +974,7 @@ class AppDatabase extends _$AppDatabase {
       petId: petId,
       type: EventType.meal,
       title: mealSlotFor(when).label,
-      subtype: pet.foodPortion,
+      subcategoryId: pet.foodPortion,
       occurredAt: when,
     );
   }
@@ -1058,7 +1058,8 @@ class AppDatabase extends _$AppDatabase {
             'householdId': e.householdId,
             'petId': e.petId,
             'type': e.type.name,
-            'subtype': e.subtype,
+            'subcategoryId': e.subcategoryId,
+            'subtype': e.subcategoryId,
             'occurredAt': e.occurredAt.toUtc().toIso8601String(),
             'title': e.title,
             'note': e.note,
@@ -1079,7 +1080,8 @@ class AppDatabase extends _$AppDatabase {
             'petId': r.petId,
             'title': r.title,
             'eventType': r.eventType.name,
-            'subtype': r.subtype,
+            'subcategoryId': r.subcategoryId,
+            'subtype': r.subcategoryId,
             'anchor': r.anchor.toUtc().toIso8601String(),
             'repeatEvery': r.repeatEvery,
             'repeatUnit': r.repeatUnit,
@@ -1335,6 +1337,17 @@ class AppDatabase extends _$AppDatabase {
     }
     await into(reminders).insertOnConflictUpdate(remote);
   }
+}
+
+/// Stable domain-facing names for the legacy Drift `subtype` columns.
+/// The SQLite column is intentionally retained to avoid a destructive migration;
+/// its values are identifiers, never localized display names.
+extension EventSubcategoryId on Event {
+  String? get subcategoryId => subtype;
+}
+
+extension ReminderSubcategoryId on Reminder {
+  String? get subcategoryId => subtype;
 }
 
 /// Snapshot of a user's local/remote records used for sync.
