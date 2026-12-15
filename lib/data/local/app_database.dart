@@ -1419,6 +1419,9 @@ class AppDatabase extends _$AppDatabase {
     final en = nameEn.trim();
     final th = nameTh.trim().isEmpty ? en : nameTh.trim();
     if (en.isEmpty) throw ArgumentError('English name is required.');
+    if (en.length > 80 || th.length > 80) {
+      throw ArgumentError('Subcategory names must be 80 characters or fewer.');
+    }
     await _validateActivitySubcategoryName(
       householdId: householdId,
       eventType: eventType,
@@ -1489,6 +1492,9 @@ class AppDatabase extends _$AppDatabase {
     final en = nameEn.trim();
     final th = nameTh.trim().isEmpty ? en : nameTh.trim();
     if (en.isEmpty) throw ArgumentError('English name is required.');
+    if (en.length > 80 || th.length > 80) {
+      throw ArgumentError('Subcategory names must be 80 characters or fewer.');
+    }
     final householdId = current.read<String>('household_id');
     final typeName = current.read<String>('event_type');
     final type = EventType.values.firstWhere((e) => e.name == typeName);
@@ -1553,7 +1559,9 @@ class AppDatabase extends _$AppDatabase {
         Variable.withString(remote.eventType.name),
         Variable.withString(remote.nameEn),
         Variable.withString(remote.nameTh),
-        Variable.withString(remote.createdBy ?? ''),
+        remote.createdBy == null
+            ? const Variable<String>(null)
+            : Variable.withString(remote.createdBy!),
         Variable.withString(remote.createdAt.toUtc().toIso8601String()),
         Variable.withString(remote.updatedAt.toUtc().toIso8601String()),
         remote.deletedAt == null
