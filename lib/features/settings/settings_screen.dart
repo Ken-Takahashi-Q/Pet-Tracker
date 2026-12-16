@@ -13,7 +13,6 @@ import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/subscription_modal.dart';
 import '../../data/local/database_providers.dart';
-import '../../data/remote/household_invite_service.dart';
 import '../auth/delete_account_flow.dart';
 
 
@@ -81,32 +80,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
         targetRef.read(upcomingRemindersStreamProvider).valueOrNull ?? const [];
     final pets = targetRef.read(petsStreamProvider).valueOrNull ?? const [];
     await service.rescheduleUpcoming(reminders: reminders, pets: pets);
-  }
-
-  Future<void> _showEditDisplayNameDialog(
-    BuildContext context,
-    AuthUser user,
-  ) async {
-    final s = ref.read(stringsProvider);
-    final messenger = ScaffoldMessenger.of(context);
-    final updatedName = await showDialog<String>(
-      context: context,
-      builder: (_) => _EditDisplayNameDialog(
-        s: s,
-        initialName: user.displayName,
-      ),
-    );
-    if (updatedName == null || !mounted) return;
-    final trimmed = updatedName.trim();
-    if (trimmed.isEmpty || trimmed == user.displayName) return;
-
-    final ok = await ref.read(authProvider.notifier).updateDisplayName(trimmed);
-    if (!ok || !mounted) return;
-    await ref
-        .read(householdShareControllerProvider.notifier)
-        .updateCurrentUserDisplayName(trimmed);
-    if (!mounted) return;
-    messenger.showSnackBar(SnackBar(content: Text(s.displayNameSaved)));
   }
 
   @override
@@ -194,20 +167,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                           ],
                         ),
                       ),
-                      if (auth.user != null)
-                        IconButton(
-                          tooltip: s.editDisplayName,
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () =>
-                              _showEditDisplayNameDialog(context, auth.user!),
-                          icon: Icon(
-                            Icons.edit_outlined,
-                            size: 19,
-                            color: subtextColor,
-                          ),
-                        )
-                      else
-                        const SizedBox(width: 8),
+                      const SizedBox(width: 8),
                       Icon(Icons.chevron_right, color: subtextColor),
                     ],
                   ),
@@ -599,74 +559,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
           );
         },
       ),
-    );
-  }
-}
-
-class _EditDisplayNameDialog extends StatefulWidget {
-  const _EditDisplayNameDialog({
-    required this.s,
-    required this.initialName,
-  });
-
-  final AppStrings s;
-  final String initialName;
-
-  @override
-  State<_EditDisplayNameDialog> createState() => _EditDisplayNameDialogState();
-}
-
-class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
-  late final TextEditingController _controller = TextEditingController(
-    text: widget.initialName,
-  );
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final trimmed = _controller.text.trim();
-    if (trimmed.isEmpty) {
-      setState(() => _error = widget.s.enterDisplayNameWarning);
-      return;
-    }
-    Navigator.of(context).pop(trimmed);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.s;
-    return AlertDialog(
-      title: Text(s.editDisplayName),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        maxLength: 60,
-        textCapitalization: TextCapitalization.words,
-        onChanged: (_) {
-          if (_error != null) setState(() => _error = null);
-        },
-        onSubmitted: (_) => _submit(),
-        decoration: InputDecoration(
-          labelText: s.displayNameLabel,
-          hintText: s.displayNameHint,
-          errorText: _error,
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(s.cancel),
-        ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(s.save),
-        ),
-      ],
     );
   }
 }

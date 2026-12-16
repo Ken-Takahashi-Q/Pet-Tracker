@@ -329,3 +329,82 @@ class HouseholdNotification {
     );
   }
 }
+
+/// Returns true when [name] is empty or a generic role placeholder rather than
+/// a real member display name.
+bool isPlaceholderMemberName(String? name) {
+  final trimmed = name?.trim() ?? '';
+  return trimmed.isEmpty ||
+      trimmed == 'Owner' ||
+      trimmed == 'Member' ||
+      trimmed == 'เจ้าของบ้าน' ||
+      trimmed == 'สมาชิก';
+}
+
+/// Resolves the best display label for a [member], preferring real names, then
+/// current user's profile name, then email prefix, and finally role fallback.
+String resolveMemberDisplayName({
+  required HouseholdMember member,
+  String? currentUserId,
+  String? currentUserDisplayName,
+  String? currentUserEmail,
+  required String ownerFallback,
+  required String memberFallback,
+}) {
+  final isCurrentUser = currentUserId != null && member.userId == currentUserId;
+  if (isCurrentUser && !isPlaceholderMemberName(currentUserDisplayName)) {
+    return currentUserDisplayName!.trim();
+  }
+  if (!isPlaceholderMemberName(member.displayName)) {
+    return member.displayName.trim();
+  }
+  final memberEmail = member.email?.trim() ?? '';
+  final fallbackEmail = isCurrentUser ? (currentUserEmail?.trim() ?? '') : '';
+  final effectiveEmail = memberEmail.isNotEmpty ? memberEmail : fallbackEmail;
+  if (effectiveEmail.isNotEmpty) {
+    final atIdx = effectiveEmail.indexOf('@');
+    if (atIdx > 0) return effectiveEmail.substring(0, atIdx);
+    return effectiveEmail;
+  }
+  return member.isOwner ? ownerFallback : memberFallback;
+}
+
+/// Orders [homes] for [userId] with the oldest owned home first and
+/// later-joined shared homes at the bottom.
+List<HouseholdShareRecord> sortHomesForUser(
+  List<HouseholdShareRecord> homes,
+  String userId, {
+  Map<String, DateTime> householdCreatedAt = const <String, DateTime>{},
+}) {
+  if (homes.length <= 1) return List<HouseholdShareRecord>.of(homes);
+
+  DateTime homeSortTimestamp(HouseholdShareRecord home) {
+    final isOwned = home.ownerUserId == userId;
+    if (isOwned) {
+      final created = householdCreatedAt[home.householdId];
+      if (created != null) return created;
+    }
+    for (final member in home.members) {
+      if (member.userId == userId) return member.joinedAt;
+    }
+    if (home.members.isNotEmpty) {
+      var earliest = home.members.first.joinedAt;
+      for (final member in home.members.skip(1)) {
+        if (member.joinedAt.isBefore(earliest)) earliest = member.joinedAt;
+      }
+      return earliest;
+    }
+    return householdCreatedAt[home.householdId] ?? DateTime(9999);
+  }
+
+  final sorted = List<HouseholdShareRecord>.of(homes);
+  sorted.sort((a, b) {
+    final aGroup = a.ownerUserId == userId ? 0 : 1;
+    final bGroup = b.ownerUserId == userId ? 0 : 1;
+    if (aGroup != bGroup) return aGroup.compareTo(bGroup);
+    final byTime = homeSortTimestamp(a).compareTo(homeSortTimestamp(b));
+    if (byTime != 0) return byTime;
+    return a.householdId.compareTo(b.householdId);
+  });
+  return sorted;
+}

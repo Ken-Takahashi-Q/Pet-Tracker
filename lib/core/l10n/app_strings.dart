@@ -25,7 +25,7 @@ class AppStrings {
   String get navCosts => isThai ? 'ค่าใช้จ่าย' : 'Costs';
   String get navPets => isThai ? 'สัตว์เลี้ยง' : 'Pets';
   String get homeChip => isThai ? 'บ้าน ▾' : 'Home ▾';
-  String get households => isThai ? 'ครอบครัว' : 'Households';
+  String get households => isThai ? 'บ้าน' : 'Households';
   String get myHousehold => isThai ? 'บ้านของฉัน' : 'My household';
   String get localJournalSubtitle =>
       isThai ? 'บันทึกรายวันแบบออฟไลน์' : 'Local-first journal';
@@ -276,7 +276,7 @@ class AppStrings {
       ? (isThai ? 'บันทึกสัตว์เลี้ยง' : 'Save pet')
       : (isThai ? 'บันทึก $name' : 'Save $name');
   String welcomeHome(String name) =>
-      isThai ? 'ยินดีต้อนรับสู่ครอบครัว, $name' : 'Welcome home, $name';
+      isThai ? 'ยินดีต้อนรับกลับบ้าน, $name' : 'Welcome home, $name';
   String get goToToday => isThai ? 'ไปที่หน้าวันนี้' : 'Go to Today';
 
   String speciesName(String code) => switch (code.toLowerCase()) {
@@ -332,7 +332,7 @@ class AppStrings {
   String get jsonCopied =>
       isThai ? 'คัดลอกข้อมูล JSON แล้ว' : 'JSON backup copied to clipboard';
   String get jsonExportNote => isThai
-      ? 'ส่งออกข้อมูลครอบครัว สัตว์เลี้ยง เหตุการณ์ และการแจ้งเตือนทั้งหมดในเครื่องฟรี'
+      ? 'ส่งออกข้อมูลบ้าน สัตว์เลี้ยง เหตุการณ์ และการแจ้งเตือนทั้งหมดในเครื่องฟรี'
       : 'Free backup of all local households, pets, events, and reminders.';
   String get addPhoto => isThai ? 'เลือกรูปภาพ' : 'Choose photo';
   String get changePhoto => isThai ? 'เปลี่ยนรูปภาพ' : 'Change photo';
@@ -419,11 +419,11 @@ class AppStrings {
   String get useAnotherAccount =>
       isThai ? 'ใช้บัญชีอื่น' : 'Use another account';
   String get syncReadyTitle => isThai
-      ? 'ข้อมูลในเครื่องพร้อมสำหรับซิงค์'
-      : 'Local journal ready for sync';
+      ? 'เชื่อมต่อการซิงค์คลาวด์แล้ว'
+      : 'Cloud sync connected';
   String get syncReadySubtitle => isThai
-      ? 'ข้อมูลทั้งหมดยังเก็บในเครื่องอย่างปลอดภัย และการซิงค์บนคลาวด์จะเชื่อมต่อในเฟส 3'
-      : 'All pets, events, and reminders stay safely on this device until Phase 3 cloud sync launches.';
+      ? 'ข้อมูลสัตว์เลี้ยง กิจกรรม และการแจ้งเตือนถูกเก็บในเครื่องและสำรองซิงค์ขึ้นคลาวด์อัตโนมัติ'
+      : 'Your pets, activities, and reminders are stored locally and synced to the cloud automatically.';
   String get signOut => isThai ? 'ออกจากระบบ' : 'Sign out';
 
   // Event photo upload
@@ -793,11 +793,11 @@ class AppStrings {
   String get displayNameSaved =>
       isThai ? 'บันทึกชื่อแสดงแล้ว' : 'Display name updated';
   String get yourHomesSection =>
-      isThai ? 'ครอบครัวทั้งหมดของคุณ' : 'Your households';
+      isThai ? 'บ้านทั้งหมดของคุณ' : 'Your households';
   String get activeHomeBadge => isThai ? 'ใช้งานอยู่' : 'Active';
   String get youLabel => isThai ? 'คุณ' : 'You';
   String get subscriptionModalSubtitle => isThai
-      ? 'ปลดล็อกฟีเจอร์เพิ่มเติมสำหรับการดูแลสัตว์เลี้ยงและครอบครัว'
+      ? 'ปลดล็อกฟีเจอร์เพิ่มเติมสำหรับการดูแลสัตว์เลี้ยงและบ้าน'
       : 'Unlock extra capacity for pet memories and shared homes.';
   String get proFeatureMultiPhotoTitle =>
       isThai ? 'เพิ่มรูปภาพได้สูงสุด 3 รูปต่อกิจกรรม' : 'Up to 3 photos per activity';

@@ -100,6 +100,7 @@ class HouseholdInviteRepository {
     required String ownerUserId,
     required String ownerName,
     String? ownerEmail,
+    DateTime? createdAt,
   }) async {
     final records = await loadAll();
     var existing = records[householdId];
@@ -109,6 +110,7 @@ class HouseholdInviteRepository {
       final code = _uniqueCode(records.values.map((r) => r.inviteCode));
       final effectiveName =
           ownerName.trim().isEmpty ? 'Owner' : ownerName.trim();
+      final effectiveCreatedAt = createdAt ?? now;
       existing = HouseholdShareRecord(
         householdId: householdId,
         householdName:
@@ -121,14 +123,14 @@ class HouseholdInviteRepository {
             displayName: effectiveName,
             email: ownerEmail,
             role: 'owner',
-            joinedAt: now,
+            joinedAt: effectiveCreatedAt,
           ),
         ],
         requests: const [],
       );
       records[householdId] = existing;
       await _saveAll(records);
-      await _mirrorInviteDocToRemote(existing, createdAt: now);
+      await _mirrorInviteDocToRemote(existing, createdAt: effectiveCreatedAt);
       return existing;
     }
 
@@ -151,27 +153,36 @@ class HouseholdInviteRepository {
           displayName: trimmedOwnerName.isEmpty ? 'Owner' : trimmedOwnerName,
           email: ownerEmail,
           role: 'owner',
-          joinedAt: now,
+          joinedAt: createdAt ?? now,
         ),
       );
       if (nextMembers.length > maxHouseholdMembers) {
         nextMembers = nextMembers.take(maxHouseholdMembers).toList();
       }
       changed = true;
-    } else if (!_isPlaceholderMemberName(trimmedOwnerName)) {
+    } else {
       final currentOwner = nextMembers[ownerIdx];
-      final effectiveEmail =
-          (ownerEmail != null && ownerEmail.trim().isNotEmpty)
-              ? ownerEmail.trim()
-              : currentOwner.email;
-      if (currentOwner.displayName != trimmedOwnerName ||
-          currentOwner.email != effectiveEmail) {
+      final nextOwnerName = !isPlaceholderMemberName(trimmedOwnerName)
+          ? trimmedOwnerName
+          : currentOwner.displayName;
+      final nextOwnerEmail = !isPlaceholderMemberName(trimmedOwnerName) &&
+              ownerEmail != null &&
+              ownerEmail.trim().isNotEmpty
+          ? ownerEmail.trim()
+          : currentOwner.email;
+      final nextJoinedAt = (createdAt != null &&
+              currentOwner.joinedAt.isAfter(createdAt))
+          ? createdAt
+          : currentOwner.joinedAt;
+      if (nextOwnerName != currentOwner.displayName ||
+          nextOwnerEmail != currentOwner.email ||
+          nextJoinedAt != currentOwner.joinedAt) {
         nextMembers[ownerIdx] = HouseholdMember(
           userId: currentOwner.userId,
-          displayName: trimmedOwnerName,
-          email: effectiveEmail,
+          displayName: nextOwnerName,
+          email: nextOwnerEmail,
           role: currentOwner.role,
-          joinedAt: currentOwner.joinedAt,
+          joinedAt: nextJoinedAt,
         );
         changed = true;
       }
@@ -484,7 +495,7 @@ class HouseholdInviteRepository {
             r.members.any((m) => m.userId == userId))
           r,
     ];
-    return result;
+    return sortHomesForUser(result, userId);
   }
 
   Future<void> updateMemberDisplayName({
@@ -532,7 +543,15 @@ class HouseholdInviteRepository {
     if (updatedRecords.isNotEmpty) {
       await _saveAll(records);
       for (final rec in updatedRecords) {
-        await _mirrorInviteDocToRemote(rec);
+        if (rec.ownerUserId == userId) {
+          await _mirrorInviteDocToRemote(rec);
+        } else {
+          await _mirrorSingleMemberNameToRemote(
+            inviteCode: rec.inviteCode,
+            userId: userId,
+            displayName: trimmed,
+          );
+        }
       }
     }
   }
@@ -701,9 +720,28 @@ class HouseholdInviteRepository {
     }
   }
 
-  static bool _isPlaceholderMemberName(String? name) {
-    final trimmed = name?.trim() ?? '';
-    return trimmed.isEmpty || trimmed == 'Owner' || trimmed == 'Member';
+  Future<void> _mirrorSingleMemberNameToRemote({
+    required String inviteCode,
+    required String userId,
+    required String displayName,
+  }) async {
+    final trimmed = displayName.trim();
+    if (inviteCode.isEmpty ||
+        userId.isEmpty ||
+        isPlaceholderMemberName(trimmed)) {
+      return;
+    }
+    final fs = _resolveFirestore();
+    if (fs == null) return;
+    try {
+      final docRef = fs.collection('householdInvites').doc(inviteCode);
+      await docRef.update({
+        'memberNames.$userId': trimmed,
+        'updatedAt': Timestamp.now(),
+      });
+    } catch (e) {
+      debugPrint('Remote member name update skipped: $e');
+    }
   }
 
   Future<void> _mirrorInviteDocToRemote(
@@ -718,7 +756,7 @@ class HouseholdInviteRepository {
       final memberIds = [for (final m in record.members) m.userId];
       final memberNames = <String, String>{
         for (final m in record.members)
-          if (!_isPlaceholderMemberName(m.displayName))
+          if (!isPlaceholderMemberName(m.displayName))
             m.userId: m.displayName.trim(),
       };
       final basePayload = <String, dynamic>{
@@ -835,6 +873,10 @@ class HouseholdInviteRepository {
       }
     }
     final ownerId = data['ownerUserId'] as String? ?? '';
+    final createdAtRaw = data['createdAt'];
+    final docCreatedAt = createdAtRaw is Timestamp
+        ? createdAtRaw.toDate()
+        : (createdAtRaw is String ? DateTime.tryParse(createdAtRaw) : null);
     return HouseholdShareRecord(
       householdId: data['householdId'] as String? ?? code,
       householdName: data['householdName'] as String? ?? 'My household',
@@ -847,7 +889,8 @@ class HouseholdInviteRepository {
             displayName:
                 memberNames[id] ?? (id == ownerId ? 'Owner' : 'Member'),
             role: id == ownerId ? 'owner' : 'member',
-            joinedAt: DateTime.now(),
+            joinedAt:
+                id == ownerId ? (docCreatedAt ?? DateTime.now()) : DateTime.now(),
           ),
       ],
       requests: const [],
@@ -923,9 +966,9 @@ class HouseholdInviteRepository {
         final enrichedMembers = [
           for (final m in remote.members)
             if (m.userId == userId &&
-                !_isPlaceholderMemberName(trimmedUserName))
+                !isPlaceholderMemberName(trimmedUserName))
               (() {
-                if (_isPlaceholderMemberName(m.displayName) ||
+                if (isPlaceholderMemberName(m.displayName) ||
                     m.displayName.trim() != trimmedUserName) {
                   needsNameMirror = true;
                 }
@@ -943,21 +986,40 @@ class HouseholdInviteRepository {
         final created = remote.copyWith(members: enrichedMembers);
         records[remote.householdId] = created;
         if (needsNameMirror) {
-          unawaited(_mirrorInviteDocToRemote(created));
+          if (userId == created.ownerUserId) {
+            unawaited(_mirrorInviteDocToRemote(created));
+          } else if (!isPlaceholderMemberName(trimmedUserName)) {
+            unawaited(
+              _mirrorSingleMemberNameToRemote(
+                inviteCode: created.inviteCode,
+                userId: userId,
+                displayName: trimmedUserName,
+              ),
+            );
+          }
         }
         changed = true;
         continue;
       }
 
       final existingById = {for (final m in existing.members) m.userId: m};
+      final requestByUser = {
+        for (final r in existing.requests) r.requesterUserId: r,
+      };
       final mergedMembers = <HouseholdMember>[];
-      var needsNameMirror = false;
+      var needsOwnerDocMirror = false;
+      var needsSelfNameMirror = false;
       for (final m in remote.members) {
         final prev = existingById[m.userId];
-        if (m.userId == userId && !_isPlaceholderMemberName(trimmedUserName)) {
-          if (_isPlaceholderMemberName(m.displayName) ||
+        final req = requestByUser[m.userId];
+        if (m.userId == userId && !isPlaceholderMemberName(trimmedUserName)) {
+          if (isPlaceholderMemberName(m.displayName) ||
               m.displayName.trim() != trimmedUserName) {
-            needsNameMirror = true;
+            if (userId == remote.ownerUserId) {
+              needsOwnerDocMirror = true;
+            } else {
+              needsSelfNameMirror = true;
+            }
           }
           mergedMembers.add(
             HouseholdMember(
@@ -968,18 +1030,34 @@ class HouseholdInviteRepository {
               joinedAt: prev?.joinedAt ?? m.joinedAt,
             ),
           );
-        } else if (!_isPlaceholderMemberName(m.displayName)) {
+        } else if (!isPlaceholderMemberName(m.displayName)) {
           mergedMembers.add(
             HouseholdMember(
               userId: m.userId,
               displayName: m.displayName.trim(),
-              email: prev?.email ?? m.email,
+              email: prev?.email ?? req?.requesterEmail ?? m.email,
               role: m.role,
               joinedAt: prev?.joinedAt ?? m.joinedAt,
             ),
           );
-        } else if (prev != null && !_isPlaceholderMemberName(prev.displayName)) {
+        } else if (prev != null && !isPlaceholderMemberName(prev.displayName)) {
+          if (userId == remote.ownerUserId) {
+            needsOwnerDocMirror = true;
+          }
           mergedMembers.add(prev);
+        } else if (req != null && !isPlaceholderMemberName(req.requesterName)) {
+          if (userId == remote.ownerUserId) {
+            needsOwnerDocMirror = true;
+          }
+          mergedMembers.add(
+            HouseholdMember(
+              userId: m.userId,
+              displayName: req.requesterName.trim(),
+              email: prev?.email ?? req.requesterEmail ?? m.email,
+              role: m.role,
+              joinedAt: prev?.joinedAt ?? m.joinedAt,
+            ),
+          );
         } else {
           mergedMembers.add(m);
         }
@@ -1014,8 +1092,17 @@ class HouseholdInviteRepository {
         records[remote.householdId] = updated;
         changed = true;
       }
-      if (needsNameMirror) {
+      if (needsOwnerDocMirror) {
         unawaited(_mirrorInviteDocToRemote(updated));
+      } else if (needsSelfNameMirror &&
+          !isPlaceholderMemberName(trimmedUserName)) {
+        unawaited(
+          _mirrorSingleMemberNameToRemote(
+            inviteCode: updated.inviteCode,
+            userId: userId,
+            displayName: trimmedUserName,
+          ),
+        );
       }
     }
 
@@ -1109,7 +1196,7 @@ class HouseholdInviteRepository {
       final byRequester = <String, HouseholdJoinRequest>{
         for (final r in current.requests) r.requesterUserId: r,
       };
-      var changed = false;
+      var reqChanged = false;
       for (final doc in snap.docs) {
         final data = doc.data();
         final requesterId =
@@ -1137,13 +1224,45 @@ class HouseholdInviteRepository {
             status: status,
             createdAt: createdAt,
           );
-          changed = true;
+          reqChanged = true;
         }
       }
-      if (!changed) return current;
-      final updated = current.copyWith(requests: byRequester.values.toList());
+
+      var memberBackfilled = false;
+      final backfilledMembers = <HouseholdMember>[
+        for (final m in current.members)
+          (() {
+            final req = byRequester[m.userId];
+            if (req == null) return m;
+            final needsName = isPlaceholderMemberName(m.displayName) &&
+                !isPlaceholderMemberName(req.requesterName);
+            final needsEmail =
+                (m.email == null || m.email!.trim().isEmpty) &&
+                    (req.requesterEmail != null &&
+                        req.requesterEmail!.trim().isNotEmpty);
+            if (!needsName && !needsEmail) return m;
+            memberBackfilled = true;
+            return HouseholdMember(
+              userId: m.userId,
+              displayName:
+                  needsName ? req.requesterName.trim() : m.displayName,
+              email: needsEmail ? req.requesterEmail!.trim() : m.email,
+              role: m.role,
+              joinedAt: m.joinedAt,
+            );
+          })(),
+      ];
+
+      if (!reqChanged && !memberBackfilled) return current;
+      final updated = current.copyWith(
+        members: memberBackfilled ? backfilledMembers : current.members,
+        requests: reqChanged ? byRequester.values.toList() : current.requests,
+      );
       records[current.householdId] = updated;
       await _saveAll(records);
+      if (memberBackfilled) {
+        unawaited(_mirrorInviteDocToRemote(updated));
+      }
       for (final doc in snap.docs) {
         final data = doc.data();
         final reqId = data['id'] as String? ?? doc.id;
@@ -1297,6 +1416,9 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
 
       // Ensure share records exist for all locally owned households (e.g. 2 owned homes).
       final ownedLocal = await db.getOwnedHouseholds(user.id);
+      final ownedCreatedAt = <String, DateTime>{
+        for (final owned in ownedLocal) owned.id: owned.createdAt,
+      };
       for (final owned in ownedLocal) {
         await _repo.ensureHouseholdShare(
           householdId: owned.id,
@@ -1304,6 +1426,7 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
           ownerUserId: user.id,
           ownerName: ownerName,
           ownerEmail: user.email,
+          createdAt: owned.createdAt,
         );
       }
       if (!mounted || seq != _refreshSeq) return;
@@ -1314,6 +1437,9 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
           state = const HouseholdSharingState(isLoading: false);
         }
         return;
+      }
+      if (household.createdBy == user.id) {
+        ownedCreatedAt[household.id] = household.createdAt;
       }
 
       final allRecords = await _repo.loadAll();
@@ -1328,12 +1454,17 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
           ownerUserId: ownerId,
           ownerName: ownerName,
           ownerEmail: user.email,
+          createdAt: household.createdAt,
         );
       } else {
         record = existingRecord;
       }
 
-      final userHomes = await _repo.homesForUser(user.id);
+      final userHomes = sortHomesForUser(
+        await _repo.homesForUser(user.id),
+        user.id,
+        householdCreatedAt: ownedCreatedAt,
+      );
       final sent = await _repo.sentRequestsForUser(user.id);
       final notifications = await _repo.notificationsForUser(user.id);
       if (mounted && seq == _refreshSeq) {

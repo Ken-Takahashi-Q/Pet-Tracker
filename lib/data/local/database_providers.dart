@@ -163,21 +163,37 @@ final activeHouseholdStreamProvider = StreamProvider<Household?>((ref) async* {
 /// observes the same order on every signed-in device.
 final petOrderProvider =
     StateNotifierProvider<PetOrderNotifier, List<String>>((ref) {
-  final householdId = ref.watch(localHouseholdIdProvider).valueOrNull;
+  final householdId = ref.watch(
+    localHouseholdIdProvider.select((async) => async.valueOrNull),
+  );
   final db = ref.watch(appDatabaseProvider);
   return PetOrderNotifier(householdId, db);
 });
 
 class PetOrderNotifier extends StateNotifier<List<String>> {
-  PetOrderNotifier(this._householdId, this._db) : super(const []) {
-    if (_householdId != null && _householdId!.isNotEmpty) _load();
+  PetOrderNotifier(
+    this._householdId,
+    this._db, {
+    @visibleForTesting this.remoteOrderStream,
+    @visibleForTesting this.remoteOrderWriter,
+  }) : super(const []) {
+    final householdId = _householdId;
+    if (householdId != null && householdId.isNotEmpty) _load();
   }
 
   final String? _householdId;
   final AppDatabase _db;
+  @visibleForTesting
+  final Stream<List<String>?> Function()? remoteOrderStream;
+  @visibleForTesting
+  final Future<bool> Function(List<String> ids)? remoteOrderWriter;
+
   bool _userChanged = false;
+  bool _writingRemote = false;
+  bool _lastWriteFailed = false;
+  bool _pushedInitialLocalOrder = false;
   int _localRevision = 0;
-  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _remoteSub;
+  StreamSubscription<dynamic>? _remoteSub;
 
   String get _key => 'pet_order_household_${_householdId ?? 'none'}';
 
@@ -200,36 +216,90 @@ class PetOrderNotifier extends StateNotifier<List<String>> {
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted || _userChanged) return;
-    final stored = prefs.getStringList(_key);
-    if (stored != null && stored.isNotEmpty) {
-      state = List<String>.unmodifiable(stored);
+    if (!mounted) return;
+    if (!_userChanged) {
+      final stored = prefs.getStringList(_key);
+      if (stored != null && stored.isNotEmpty) {
+        state = List<String>.unmodifiable(stored);
+      }
+    }
+
+    final testStream = remoteOrderStream;
+    if (testStream != null) {
+      _remoteSub = testStream().listen((ids) async {
+        await _handleRemoteOrder(
+          ids,
+          exists: true,
+          isFromCache: false,
+          hasPendingWrites: false,
+          prefs: prefs,
+        );
+      });
+      return;
     }
 
     final remoteRef = await _remoteRef();
     if (!mounted || remoteRef == null) return;
-    final revisionAtSubscribe = _localRevision;
     _remoteSub = remoteRef.snapshots().listen((snapshot) async {
-      if (!mounted) return;
-      if (snapshot.metadata.isFromCache && !snapshot.exists) return;
-      if (!snapshot.exists) {
-        if (state.isNotEmpty || _localRevision > revisionAtSubscribe) {
-          await _writeRemote(remoteRef, state);
-        }
-        return;
-      }
       final rawIds = snapshot.data()?['petIds'];
       final ids = rawIds is List
           ? rawIds.whereType<String>().toList(growable: false)
-          : const <String>[];
-      state = List<String>.unmodifiable(ids);
-      await prefs.setStringList(_key, ids);
+          : null;
+      await _handleRemoteOrder(
+        ids,
+        exists: snapshot.exists,
+        isFromCache: snapshot.metadata.isFromCache,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites,
+        prefs: prefs,
+        remoteRef: remoteRef,
+      );
     }, onError: (Object error, StackTrace stackTrace) {
       debugPrint('Household pet order sync listen failed: $error');
     });
   }
 
-  Future<void> _writeRemote(
+  Future<void> _handleRemoteOrder(
+    List<String>? remoteIds, {
+    required bool exists,
+    required bool isFromCache,
+    required bool hasPendingWrites,
+    required SharedPreferences prefs,
+    DocumentReference<Map<String, dynamic>>? remoteRef,
+  }) async {
+    if (!mounted || hasPendingWrites || _writingRemote || _lastWriteFailed) {
+      return;
+    }
+    if (isFromCache && !exists) return;
+
+    if (!exists || remoteIds == null) {
+      if (state.isNotEmpty && !_pushedInitialLocalOrder) {
+        _pushedInitialLocalOrder = true;
+        await _pushOrder(remoteRef, state);
+      }
+      return;
+    }
+    if (remoteIds.isEmpty || listEquals(remoteIds, state)) return;
+    state = List<String>.unmodifiable(remoteIds);
+    await prefs.setStringList(_key, remoteIds);
+  }
+
+  Future<bool> _pushOrder(
+    DocumentReference<Map<String, dynamic>>? remoteRef,
+    List<String> ids,
+  ) async {
+    final writer = remoteOrderWriter;
+    if (writer != null) {
+      try {
+        return await writer(ids);
+      } catch (_) {
+        return false;
+      }
+    }
+    if (remoteRef == null) return true;
+    return _writeRemote(remoteRef, ids);
+  }
+
+  Future<bool> _writeRemote(
     DocumentReference<Map<String, dynamic>> remoteRef,
     List<String> ids,
   ) async {
@@ -238,20 +308,34 @@ class PetOrderNotifier extends StateNotifier<List<String>> {
         'petIds': ids,
         'updatedAt': FieldValue.serverTimestamp(),
       });
+      return true;
     } catch (error) {
       debugPrint('Household pet order sync write failed: $error');
+      return false;
     }
   }
 
   Future<void> setOrder(List<String> orderedIds) async {
     _userChanged = true;
     _localRevision++;
+    final writeRev = _localRevision;
     final next = List<String>.unmodifiable(orderedIds);
     state = next;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_key, next);
-    final remoteRef = await _remoteRef();
-    if (remoteRef != null) await _writeRemote(remoteRef, next);
+    _writingRemote = true;
+    _lastWriteFailed = false;
+    _pushedInitialLocalOrder = true;
+    var ok = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_key, next);
+      final remoteRef = remoteOrderWriter == null ? await _remoteRef() : null;
+      ok = await _pushOrder(remoteRef, next);
+    } finally {
+      if (_localRevision == writeRev) {
+        _lastWriteFailed = !ok;
+        _writingRemote = false;
+      }
+    }
   }
 
   @override
@@ -280,12 +364,18 @@ List<Pet> applyPetOrder(List<Pet> pets, List<String> order) {
   return sorted;
 }
 
-/// Live stream of active pets in the local household, honoring [petOrderProvider].
-final petsStreamProvider = StreamProvider<List<Pet>>((ref) async* {
+final _rawPetsStreamProvider = StreamProvider<List<Pet>>((ref) async* {
   final householdId = await ref.watch(localHouseholdIdProvider.future);
   final db = ref.watch(appDatabaseProvider);
+  yield* db.watchPets(householdId);
+});
+
+/// Live stream of active pets in the local household, synchronously sorted by
+/// [petOrderProvider] so drag-to-reorder updates on the exact same frame.
+final petsStreamProvider = Provider<AsyncValue<List<Pet>>>((ref) {
+  final rawPetsAsync = ref.watch(_rawPetsStreamProvider);
   final order = ref.watch(petOrderProvider);
-  yield* db.watchPets(householdId).map((pets) => applyPetOrder(pets, order));
+  return rawPetsAsync.whenData((pets) => applyPetOrder(pets, order));
 });
 
 /// Live custom subcategories for the active household and event type.

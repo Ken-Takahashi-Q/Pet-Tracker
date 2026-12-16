@@ -16,6 +16,7 @@ import '../../core/widgets/subscription_modal.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/remote/household_invite_service.dart';
 import '../../domain/household_sharing.dart';
+import 'create_home_dialog.dart';
 
 /// Manage home name, 6-letter invite code, up to 4 members, and join requests.
 class HouseholdScreen extends ConsumerStatefulWidget {
@@ -133,17 +134,14 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     AuthUser? authUser,
     AppStrings s,
   ) {
-    if (authUser != null &&
-        member.userId == authUser.id &&
-        authUser.displayName.trim().isNotEmpty) {
-      return authUser.displayName.trim();
-    }
-    final trimmed = member.displayName.trim();
-    if (trimmed.isEmpty || trimmed == 'Owner') {
-      return member.isOwner ? s.ownerRole : s.memberRole;
-    }
-    if (trimmed == 'Member') return s.memberRole;
-    return trimmed;
+    return resolveMemberDisplayName(
+      member: member,
+      currentUserId: authUser?.id,
+      currentUserDisplayName: authUser?.displayName,
+      currentUserEmail: authUser?.email,
+      ownerFallback: s.ownerRole,
+      memberFallback: s.memberRole,
+    );
   }
 
   @override
@@ -409,10 +407,19 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final members = record?.members ?? const <HouseholdMember>[];
     final pendingRequests =
         record?.pendingRequests ?? const <HouseholdJoinRequest>[];
+    final pendingSentRequests = shareState.sentRequests
+        .where((req) => req.status == JoinRequestStatus.pending)
+        .toList();
     final userHomes = shareState.userHomes;
-    final hasMemberHomes =
-        authUser != null && userHomes.any((h) => h.ownerUserId != authUser.id);
-    final showHomesManager = userHomes.length > 1 || hasMemberHomes;
+    final ownedCount = authUser == null
+        ? 0
+        : userHomes.where((h) => h.ownerUserId == authUser.id).length;
+    final canCreateHome =
+        authUser != null &&
+        ownedCount < maxOwnedHomesPerUser &&
+        (isSubscribed || userHomes.length < maxHomesPerUser);
+    final showCreateHomeAction =
+        authUser != null && ownedCount < maxOwnedHomesPerUser;
 
     return Scaffold(
       body: AmbientBackground(
@@ -500,8 +507,8 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                 const SizedBox(height: 12),
               ],
 
-              // 0. All Homes Switcher & Member-Home Manager
-              if (showHomesManager) ...[
+              // 0. All Homes Switcher & Join Home Action
+              if (userHomes.isNotEmpty) ...[
                 GlassSurface(
                   borderRadius: 20,
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
@@ -699,10 +706,66 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                             );
                           },
                         ),
+                      const SizedBox(height: 4),
+                      SizedBox(
+                        width: double.infinity,
+                        height: 44,
+                        child: OutlinedButton.icon(
+                          onPressed: showProBanner
+                              ? () => showSubscriptionModal(context)
+                              : () => _showJoinHomeModal(s),
+                          icon: const Icon(Icons.group_add_outlined),
+                          label: Text(
+                            s.isThai ? 'เข้าร่วมบ้าน' : 'Join a home',
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
                     ],
                   ),
                 ),
                 const SizedBox(height: 10),
+              ],
+              if (pendingSentRequests.isNotEmpty) ...[
+                for (final req in pendingSentRequests)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: GlassSurface(
+                      borderRadius: 16,
+                      enableBlur: false,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _displayHomeName(req.householdName, s),
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: onSurface,
+                                  ),
+                                ),
+                                Text(
+                                  req.inviteCode,
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: subtextColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          _StatusBadge(status: req.status, s: s),
+                        ],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 2),
               ],
 
               if (isSwitchingHome)
@@ -1164,60 +1227,33 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                   const SizedBox(height: 12),
                 ],
 
-                // Add Home action; the invite code form is presented in a modal.
-                GlassSurface(
-                  borderRadius: 22,
-                  padding: const EdgeInsets.all(14),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 48,
-                    child: OutlinedButton.icon(
-                      onPressed: showProBanner
-                          ? () => showSubscriptionModal(context)
-                          : () => _showJoinHomeModal(s),
-                      icon: const Icon(Icons.add_home_rounded),
-                      label: Text(
-                        s.isThai ? 'เพิ่มบ้าน' : 'Add home',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  ),
-                ),
-                if (shareState.sentRequests.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  for (final req in shareState.sentRequests)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: GlassSurface(
-                        borderRadius: 16,
-                        enableBlur: false,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _displayHomeName(req.householdName, s),
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: onSurface,
-                                    ),
-                                  ),
-                                  Text(
-                                    req.inviteCode,
-                                    style: theme.textTheme.labelSmall?.copyWith(color: subtextColor),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            _StatusBadge(status: req.status, s: s),
-                          ],
+                // Create new home action (when eligible or Pro-gated).
+                if (showCreateHomeAction)
+                  GlassSurface(
+                    borderRadius: 22,
+                    padding: const EdgeInsets.all(14),
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: FilledButton.icon(
+                        onPressed: canCreateHome
+                            ? () => showCreateHomeDialog(context, ref)
+                            : () => showSubscriptionModal(context),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.peach,
+                          foregroundColor: AppColors.ink,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                        ),
+                        icon: const Icon(Icons.add_home_outlined),
+                        label: Text(
+                          s.createHome,
+                          style: const TextStyle(fontWeight: FontWeight.w800),
                         ),
                       ),
                     ),
-                ],
+                  ),
               ],
               if (record != null) ...[
                 const SizedBox(height: 12),
