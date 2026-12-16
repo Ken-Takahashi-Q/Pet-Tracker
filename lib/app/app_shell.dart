@@ -622,7 +622,6 @@ class _AppShellState extends ConsumerState<AppShell>
                         ),
                     ],
                   ),
-                ),
               ),
             ),
           );
@@ -802,8 +801,7 @@ class _AppShellState extends ConsumerState<AppShell>
                 ),
               ),
               Expanded(
-                child: BackdropGroup(
-                  child: PageView(
+                child: PageView(
                     controller: _pageController,
                     onPageChanged: (index) {
                       if (!_animatingToTab) _tab.value = index;
