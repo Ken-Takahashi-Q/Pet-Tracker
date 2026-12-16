@@ -16,6 +16,5 @@ abstract final class AppRoutes {
   static const String joinHousehold = '/join/:code';
   static const String signIn = '/auth';
   static const String settings = '/settings';
-  static const String subcategories = '/settings/subcategories';
   static const String paywall = '/paywall';
 }
