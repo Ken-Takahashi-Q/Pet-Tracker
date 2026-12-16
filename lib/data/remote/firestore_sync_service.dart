@@ -11,6 +11,7 @@ import '../../domain/activity_subcategory.dart';
 import '../local/app_database.dart';
 import '../local/database_providers.dart';
 import '../local/tables.dart';
+import 'sync_status.dart';
 
 /// Abstraction over remote sync storage so sync behavior can be unit-tested
 /// with an in-memory fake without live Firebase.
@@ -180,10 +181,13 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     required String actingUserId,
     required UserSyncSnapshot snapshot,
     bool throwOnError = false,
+    bool rethrowErrors = false,
   }) async {
     final fs = _resolveAnySignedInFirestore();
     if (fs == null) {
-      if (throwOnError) throw StateError('Firestore unavailable');
+      if (throwOnError || rethrowErrors) {
+        throw StateError('Firestore unavailable');
+      }
       return;
     }
     try {
@@ -262,7 +266,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
       }
     } catch (e) {
       debugPrint('Firestore shared household push failed ($ownerUserId/$householdId): $e');
-      if (throwOnError) rethrow;
+      if (throwOnError || rethrowErrors) rethrow;
     }
   }
 
@@ -271,10 +275,13 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     String userId,
     UserSyncSnapshot snapshot, {
     bool throwOnError = false,
+    bool rethrowErrors = false,
   }) async {
     final fs = _resolveFirestore(userId);
     if (fs == null) {
-      if (throwOnError) throw StateError('Firestore unavailable for $userId');
+      if (throwOnError || rethrowErrors) {
+        throw StateError('Firestore unavailable for $userId');
+      }
       return;
     }
 
@@ -375,7 +382,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
       }
     } catch (e) {
       debugPrint('Firestore push failed for $userId: $e');
-      if (throwOnError) rethrow;
+      if (throwOnError || rethrowErrors) rethrow;
     }
   }
 
@@ -679,6 +686,22 @@ class FirestoreSyncCoordinator {
   StreamSubscription<void>? _changesSub;
   StreamSubscription<User?>? _authSub;
   Timer? _debounceTimer;
+  Timer? _retryTimer;
+  Timer? _waitingTimer;
+  int _retryAttempt = 0;
+
+  /// Observable cloud-backup state (see [SyncStatus]).
+  final ValueNotifier<SyncStatus> status =
+      ValueNotifier<SyncStatus>(const SyncStatus());
+
+  static const List<Duration> _retryBackoff = <Duration>[
+    Duration(seconds: 5),
+    Duration(seconds: 15),
+    Duration(seconds: 45),
+    Duration(minutes: 2),
+    Duration(minutes: 5),
+  ];
+
   String? _activeUserId;
   int _userEpoch = 0;
   bool _disposed = false;
@@ -812,6 +835,10 @@ class FirestoreSyncCoordinator {
     _initialPullUserId = userId;
     _initialPullDone = false;
     _debounceTimer?.cancel();
+    _retryTimer?.cancel();
+    _waitingTimer?.cancel();
+    _retryAttempt = 0;
+    status.value = const SyncStatus();
     if (userId != null && userId.isNotEmpty) {
       _initialPullCompleter = Completer<void>();
       unawaited(syncForUser(userId));
@@ -823,8 +850,10 @@ class FirestoreSyncCoordinator {
   void _schedulePush() {
     final userId = _activeUserId;
     if (_disposed || userId == null || userId.isEmpty) return;
+    _markPending();
     if (!_initialPullDone || _initialPullUserId != userId) return;
     _debounceTimer?.cancel();
+    _retryTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 600), () {
       if (!_disposed && _activeUserId == userId) {
         unawaited(_pushOnly(userId));
@@ -836,7 +865,11 @@ class FirestoreSyncCoordinator {
   bool _pushDirty = false;
   Future<void>? _inFlightPush;
 
-  Future<void> _pushOnce(String userId, {bool throwOnError = false}) async {
+  Future<void> _pushOnce(
+    String userId, {
+    bool throwOnError = false,
+    bool surfaceErrors = false,
+  }) async {
     await _ensureRemoteAuth(userId);
     final snapshot = await _db.getAllRecordsForUser(userId);
     final adapter = _adapter;
@@ -846,6 +879,7 @@ class FirestoreSyncCoordinator {
           userId,
           snapshot,
           throwOnError: throwOnError,
+          rethrowErrors: surfaceErrors,
         );
       } else if (!snapshot.isEmpty) {
         await adapter.pushUserSnapshot(userId, snapshot);
@@ -867,9 +901,88 @@ class FirestoreSyncCoordinator {
           actingUserId: userId,
           snapshot: sharedSnapshot,
           throwOnError: throwOnError,
+          rethrowErrors: surfaceErrors,
         );
       }
     }
+  }
+
+  void _setStatus(
+    int epoch, {
+    SyncPhase? phase,
+    DateTime? lastSyncedAt,
+    String? lastError,
+    bool clearError = false,
+    int? unsyncablePets,
+  }) {
+    if (_disposed || epoch != _userEpoch) return;
+    status.value = status.value.copyWith(
+      phase: phase,
+      lastSyncedAt: lastSyncedAt,
+      lastError: lastError,
+      clearError: clearError,
+      unsyncablePets: unsyncablePets,
+    );
+  }
+
+  /// Local data changed: it is not backed up until a push is acknowledged.
+  void _markPending() {
+    final phase = status.value.phase;
+    if (phase == SyncPhase.syncing || phase == SyncPhase.pending) return;
+    _setStatus(_userEpoch, phase: SyncPhase.pending);
+  }
+
+  Future<void> _onPushSuccess(String userId, int epoch) async {
+    _retryAttempt = 0;
+    _retryTimer?.cancel();
+    var unsyncable = 0;
+    try {
+      final stray = await _db.getUnsyncablePets(
+        userId,
+        sharedHouseholdIds: _sharedHouseholds.keys.toSet(),
+      );
+      unsyncable = stray.length;
+      if (unsyncable > 0) {
+        debugPrint(
+          'Sync: $unsyncable pet(s) are in households not owned by $userId '
+          'and not registered as shared; they are NOT pushed: '
+          '${stray.map((p) => '${p.id}@${p.householdId}').join(', ')}',
+        );
+      }
+    } catch (_) {}
+    _setStatus(
+      epoch,
+      phase: SyncPhase.synced,
+      lastSyncedAt: DateTime.now(),
+      clearError: true,
+      unsyncablePets: unsyncable,
+    );
+  }
+
+  void _onPushFailure(String userId, int epoch, Object error) {
+    _setStatus(epoch, phase: SyncPhase.error, lastError: error.toString());
+    if (_disposed || epoch != _userEpoch) return;
+    final delay =
+        _retryBackoff[_retryAttempt.clamp(0, _retryBackoff.length - 1)];
+    _retryAttempt++;
+    _retryTimer?.cancel();
+    _retryTimer = Timer(delay, () {
+      if (!_disposed && _activeUserId == userId && epoch == _userEpoch) {
+        unawaited(_pushOnly(userId));
+      }
+    });
+  }
+
+  /// Pushes pending local changes right away (skips the debounce). Call when
+  /// the app goes to the background; pass [force] for a manual "back up now".
+  Future<void> flushNow({bool force = false}) async {
+    final userId = _activeUserId;
+    if (_disposed || userId == null || userId.isEmpty) return;
+    if (!_initialPullDone || _initialPullUserId != userId) return;
+    if (!force && status.value.isHealthy) return;
+    _debounceTimer?.cancel();
+    _retryTimer?.cancel();
+    await _pushOnly(userId);
   }
 
   /// Pushes all local records owned by [userId] and any registered shared
@@ -889,6 +1002,16 @@ class FirestoreSyncCoordinator {
     }
     _pushInFlight = true;
     final future = () async {
+      var completed = false;
+      _setStatus(epoch, phase: SyncPhase.syncing);
+      // A commit offline waits for the server; show "waiting" instead of
+      // an endless "syncing" spinner.
+      _waitingTimer?.cancel();
+      _waitingTimer = Timer(const Duration(seconds: 15), () {
+        if (_pushInFlight && epoch == _userEpoch && !_disposed) {
+          _setStatus(epoch, phase: SyncPhase.pending);
+        }
+      });
       try {
         do {
           _pushDirty = false;
@@ -898,11 +1021,17 @@ class FirestoreSyncCoordinator {
               (_db.currentUserId != null && _db.currentUserId != userId)) {
             break;
           }
-          await _pushOnce(userId);
+          await _pushOnce(userId, surfaceErrors: true);
+          completed = true;
         } while (_pushDirty);
+        if (completed && !_disposed && epoch == _userEpoch) {
+          await _onPushSuccess(userId, epoch);
+        }
       } catch (e) {
         debugPrint('Debounced sync push failed for $userId: $e');
+        _onPushFailure(userId, epoch, e);
       } finally {
+        _waitingTimer?.cancel();
         _pushInFlight = false;
       }
     }();
@@ -996,6 +1125,8 @@ class FirestoreSyncCoordinator {
     _disposed = true;
     _completeInitialPull();
     _debounceTimer?.cancel();
+    _retryTimer?.cancel();
+    _waitingTimer?.cancel();
     _changesSub?.cancel();
     _authSub?.cancel();
   }

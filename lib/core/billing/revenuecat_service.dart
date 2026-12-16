@@ -29,18 +29,16 @@ class RevenueCatConfig {
   static bool _initialized = false;
 
   static String get _apiKey {
-    if (kIsWeb) return '';
+  if (kIsWeb) return '';
     if (defaultTargetPlatform == TargetPlatform.android &&
-        _androidProdKey.isNotEmpty &&
-        (kDebugMode || !_androidProdKey.startsWith('test_'))) {
+        _androidProdKey.isNotEmpty) {
       return _androidProdKey;
     }
-    if (defaultTargetPlatform == TargetPlatform.iOS &&
-        _iosProdKey.isNotEmpty &&
-        (kDebugMode || !_iosProdKey.startsWith('test_'))) {
+    if (defaultTargetPlatform == TargetPlatform.iOS && _iosProdKey.isNotEmpty) {
       return _iosProdKey;
     }
-    return kDebugMode ? _testStoreKey : '';
+    // Never ship the Test Store key in release builds.
+    return kReleaseMode ? '' : _testStoreKey;
   }
 
   /// Initializes RevenueCat once at startup after `Firebase.initializeApp()`.

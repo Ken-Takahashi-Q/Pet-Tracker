@@ -161,8 +161,14 @@ abstract class EmailAuthAdapter {
 class GoogleSignInAdapter implements GoogleAuthAdapter {
   GoogleSignInAdapter();
 
-  static const String _webClientId =
-      String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+  // OAuth Web client from this Firebase project's google-services.json.
+  // Android needs this as serverClientId when exchanging Google credentials
+  // with Firebase Auth. Keep the dart-define override for CI/local variants.
+  static const String _webClientId = String.fromEnvironment(
+    'GOOGLE_WEB_CLIENT_ID',
+    defaultValue:
+        '837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com',
+  );
   static const String _iosClientId =
       String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
 

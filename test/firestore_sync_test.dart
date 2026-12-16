@@ -12,6 +12,7 @@ import 'package:pet_tracker/data/local/database_providers.dart';
 import 'package:pet_tracker/data/local/tables.dart';
 import 'package:pet_tracker/data/remote/firestore_sync_service.dart';
 import 'package:pet_tracker/data/remote/household_invite_service.dart';
+import 'package:pet_tracker/data/remote/sync_status.dart';
 import 'package:pet_tracker/features/today/today_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -29,7 +30,54 @@ class _InMemoryRemoteSyncAdapter implements RemoteSyncAdapter {
   }
 }
 
+class _FailingRemoteSyncAdapter implements RemoteSyncAdapter {
+  @override
+  Future<UserSyncSnapshot?> pullUserSnapshot(String userId) async => null;
+
+  @override
+  Future<void> pushUserSnapshot(String userId, UserSyncSnapshot snapshot) async {
+    throw StateError('push rejected');
+  }
+}
+
 void main() {
+  test('sync status becomes synced after a successful push', () async {
+    const uid = 'fb-uid-status-ok';
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final coordinator =
+        FirestoreSyncCoordinator(db: db, adapter: _InMemoryRemoteSyncAdapter());
+    addTearDown(coordinator.dispose);
+
+    db.currentUserId = uid;
+    coordinator.setActiveUser(uid);
+    final h = await db.ensureLocalHousehold(ownerUserId: uid);
+    await db.addPet(householdId: h, name: 'Mochi', species: 'dog');
+    await coordinator.syncForUser(uid);
+
+    expect(coordinator.status.value.phase, SyncPhase.synced);
+    expect(coordinator.status.value.unsyncablePets, 0);
+    expect(coordinator.status.value.lastSyncedAt, isNotNull);
+  });
+
+  test('sync status shows error (not synced) when the push fails', () async {
+    const uid = 'fb-uid-status-fail';
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final coordinator =
+        FirestoreSyncCoordinator(db: db, adapter: _FailingRemoteSyncAdapter());
+    addTearDown(coordinator.dispose);
+
+    db.currentUserId = uid;
+    coordinator.setActiveUser(uid);
+    final h = await db.ensureLocalHousehold(ownerUserId: uid);
+    await db.addPet(householdId: h, name: 'Mochi', species: 'dog');
+    await coordinator.syncForUser(uid);
+
+    expect(coordinator.status.value.phase, SyncPhase.error);
+    expect(coordinator.status.value.lastSyncedAt, isNull);
+  });
+
   test(
       'Email 1 data stays isolated from Email 2 across logout/login and restores on fresh DB',
       () async {

@@ -15,6 +15,8 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
+import '../../core/widgets/backup_status_line.dart';
+import '../../data/remote/firestore_sync_service.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
 class AuthScreen extends ConsumerStatefulWidget {
@@ -1153,12 +1155,22 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
     WidgetRef ref,
     AppStrings s,
   ) async {
+    // Push pending changes while still signed in; unlinking ends this session.
+    unawaited(ref.read(firestoreSyncProvider).flushNow(force: true));
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
           title: Text(s.unlinkGoogleConfirmTitle),
-          content: Text(s.unlinkGoogleConfirmBody),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(s.unlinkGoogleConfirmBody),
+              const SizedBox(height: 14),
+              BackupStatusLine(s: s),
+            ],
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(false),

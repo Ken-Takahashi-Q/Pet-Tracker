@@ -1,451 +1,193 @@
 #!/usr/bin/env python3
+"""Show cloud-backup status inside the "Unlink Google account?" dialog.
+
+Run from the repo root (after apply.py):   python apply2.py
+Safe to run more than once; keeps each file's line endings.
 """
-Anchor-based patcher for Pet-Tracker:
-Fixes premature skeleton dismissal before data finishes loading across:
-1. Household switching (HouseholdShareController & HouseholdScreen):
-   - Clears `switchingHouseholdId` ONLY after `localHouseholdIdProvider` and
-     `activeHouseholdStreamProvider` actually resolve to the target household ID.
-   - Keeps `HouseholdDetailSkeleton` visible while `activeHouseholdStreamProvider`
-     is still loading or hasn't emitted the target household yet.
-2. Today / Timeline / Pets / Costs / Household initial loading:
-   - Prevents `HouseholdShareController.refresh()` from setting `isLoading = false`
-     before `localHouseholdIdProvider` completes.
-   - Ensures `AppShell` also stays in loading/skeleton state until `localHouseholdIdProvider`
-     and `activeHouseholdStreamProvider` settle on the target household.
-
-Usage:
-  python apply.py --dry-run
-  python apply.py
-"""
-
-from __future__ import annotations
-
-import argparse
-import py_compile
-import shutil
-import subprocess
+import re
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
-
-@dataclass(frozen=True)
-class PatchOp:
-    file_path: str
-    description: str
-    variants: tuple[tuple[str, str], ...]
+ROOT = Path.cwd()
+problems = []
 
 
-PATCHES: list[PatchOp] = [
-    # -------------------------------------------------------------------------
-    # 1. lib/data/remote/household_invite_service.dart
-    # -------------------------------------------------------------------------
-    PatchOp(
-        file_path="lib/data/remote/household_invite_service.dart",
-        description="Hold switchingHouseholdId until activeHouseholdStreamProvider emits the target householdId",
-        variants=(
-            # Variant 1: after apply_8.py
-            (
-                """      if (mounted && seq == _refreshSeq) {
-        final stillSwitching =
-            _switchingHouseholdId != null && _switchingHouseholdId != activeId
-                ? _switchingHouseholdId
-                : null;
-        if (stillSwitching == null) {
-          _switchingHouseholdId = null;
-        }
-        state = HouseholdSharingState(
-          isLoading: false,
-          switchingHouseholdId: stillSwitching,
-          activeRecord: record,
-          userHomes: userHomes,
-          sentRequests: sent,
-          notifications: notifications,
-        );
-      }""",
-                """      if (mounted && seq == _refreshSeq) {
-        final streamedHomeId =
-            _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
-        final targetReached = _switchingHouseholdId != null &&
-            activeId == _switchingHouseholdId &&
-            streamedHomeId == _switchingHouseholdId;
-        if (targetReached) {
-          _switchingHouseholdId = null;
-        }
-        final stillSwitching = _switchingHouseholdId;
-        state = HouseholdSharingState(
-          isLoading: false,
-          switchingHouseholdId: stillSwitching,
-          activeRecord: record,
-          userHomes: userHomes,
-          sentRequests: sent,
-          notifications: notifications,
-        );
-      }""",
-            ),
-            # Variant 2: before apply_8.py
-            (
-                """      if (mounted && seq == _refreshSeq) {
-        state = HouseholdSharingState(
-          isLoading: false,
-          activeRecord: record,
-          userHomes: userHomes,
-          sentRequests: sent,
-          notifications: notifications,
-        );
-      }""",
-                """      if (mounted && seq == _refreshSeq) {
-        final streamedHomeId =
-            _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
-        final targetReached = _switchingHouseholdId != null &&
-            activeId == _switchingHouseholdId &&
-            streamedHomeId == _switchingHouseholdId;
-        if (targetReached) {
-          _switchingHouseholdId = null;
-        }
-        state = HouseholdSharingState(
-          isLoading: false,
-          switchingHouseholdId: _switchingHouseholdId,
-          activeRecord: record,
-          userHomes: userHomes,
-          sentRequests: sent,
-          notifications: notifications,
-        );
-      }""",
-            ),
-        ),
-    ),
-    PatchOp(
-        file_path="lib/data/remote/household_invite_service.dart",
-        description="Do not clear _switchingHouseholdId in finally until target household stream settles",
-        variants=(
-            # Variant 1: after apply_8.py
-            (
-                """      await _ref
-          .read(selectedHouseholdIdProvider.notifier)
-          .selectHousehold(chosen.householdId);
-      await refresh();
-    } finally {
-      _switchingHouseholdId = null;
-      if (mounted && state.switchingHouseholdId != null) {
-        state = state.copyWith(clearSwitchingHouseholdId: true);
-      }
-    }""",
-                """      await _ref
-          .read(selectedHouseholdIdProvider.notifier)
-          .selectHousehold(chosen.householdId);
-      _ref.invalidate(localHouseholdIdProvider);
-      await _ref.read(localHouseholdIdProvider.future);
-      try {
-        await _ref
-            .read(activeHouseholdStreamProvider.future)
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {}
-      await refresh();
-      final currentStreamId =
-          _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
-      if (currentStreamId == chosen.householdId) {
-        _switchingHouseholdId = null;
-        if (mounted && state.switchingHouseholdId != null) {
-          state = state.copyWith(clearSwitchingHouseholdId: true);
-        }
-      }
-    } catch (_) {
-      _switchingHouseholdId = null;
-      if (mounted && state.switchingHouseholdId != null) {
-        state = state.copyWith(clearSwitchingHouseholdId: true);
-      }
-      rethrow;
-    }""",
-            ),
-            # Variant 2: original selectHome()
-            (
-                """  Future<void> selectHome(String householdId) async {
-    final user = _ref.read(authProvider).user;
-    if (user == null) return;
-    final homes = await _repo.homesForUser(user.id);
-    final chosen = homes.where((h) => h.householdId == householdId).firstOrNull;
-    if (chosen == null) return;
+def read(p):
+    return p.read_bytes().decode("utf-8")
 
-    final db = _ref.read(appDatabaseProvider);
-    await db.ensureHouseholdRow(
-      id: chosen.householdId,
-      name: chosen.householdName,
-      createdBy: chosen.ownerUserId,
-      notify: chosen.ownerUserId == user.id,
-    );
-    if (chosen.ownerUserId != user.id) {
-      await _ref
-          .read(firestoreSyncProvider)
-          .registerAndPullSharedHouseholds(
-            {chosen.householdId: chosen.ownerUserId},
+
+def write(p, t):
+    p.write_bytes(t.encode("utf-8"))
+
+
+def eol_of(t):
+    return "\r\n" if "\r\n" in t else "\n"
+
+
+WIDGET = '''import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/remote/firestore_sync_service.dart';
+import '../../data/remote/sync_status.dart';
+import '../l10n/app_strings.dart';
+import '../theme/app_theme.dart';
+
+/// One-line cloud-backup status ("Backup complete" / "Backing up..." /
+/// "Not finished"). Reusable in any confirmation dialog.
+class BackupStatusLine extends ConsumerWidget {
+  const BackupStatusLine({super.key, required this.s});
+
+  final AppStrings s;
+
+  static String _hhmm(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final coordinator = ref.watch(firestoreSyncProvider);
+    final okColor = Theme.of(context).colorScheme.primary;
+    return ValueListenableBuilder<SyncStatus>(
+      valueListenable: coordinator.status,
+      builder: (context, st, _) {
+        Widget leading;
+        String text;
+        Color color;
+        if (st.phase == SyncPhase.error) {
+          leading = const Icon(Icons.cloud_off_outlined, size: 18);
+          text = s.backupIncompleteWarning;
+          color = AppColors.overdue;
+        } else if (st.unsyncablePets > 0) {
+          leading = const Icon(Icons.warning_amber_outlined, size: 18);
+          text = s.backupUnsyncablePets(st.unsyncablePets);
+          color = AppColors.overdue;
+        } else if (st.phase == SyncPhase.syncing) {
+          leading = const SizedBox(
+            width: 16,
+            height: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
           );
-    }
-    await _ref
-        .read(selectedHouseholdIdProvider.notifier)
-        .selectHousehold(chosen.householdId);
-    await refresh();
-  }""",
-                """  Future<void> selectHome(String householdId) async {
-    final user = _ref.read(authProvider).user;
-    if (user == null || householdId.isEmpty) return;
-    if (_switchingHouseholdId == householdId) return;
-    _switchingHouseholdId = householdId;
-    if (mounted) {
-      state = state.copyWith(switchingHouseholdId: householdId);
-    }
-    try {
-      final homes = await _repo.homesForUser(user.id);
-      final chosen = homes.where((h) => h.householdId == householdId).firstOrNull;
-      if (chosen == null) return;
-
-      final db = _ref.read(appDatabaseProvider);
-      await db.ensureHouseholdRow(
-        id: chosen.householdId,
-        name: chosen.householdName,
-        createdBy: chosen.ownerUserId,
-        notify: chosen.ownerUserId == user.id,
-      );
-      if (chosen.ownerUserId != user.id) {
-        await _ref
-            .read(firestoreSyncProvider)
-            .registerAndPullSharedHouseholds(
-              {chosen.householdId: chosen.ownerUserId},
-            );
-      }
-      await _ref
-          .read(selectedHouseholdIdProvider.notifier)
-          .selectHousehold(chosen.householdId);
-      _ref.invalidate(localHouseholdIdProvider);
-      await _ref.read(localHouseholdIdProvider.future);
-      try {
-        await _ref
-            .read(activeHouseholdStreamProvider.future)
-            .timeout(const Duration(seconds: 6));
-      } catch (_) {}
-      await refresh();
-      final currentStreamId =
-          _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
-      if (currentStreamId == chosen.householdId) {
-        _switchingHouseholdId = null;
-        if (mounted && state.switchingHouseholdId != null) {
-          state = state.copyWith(clearSwitchingHouseholdId: true);
+          text = s.backupSyncing;
+          color = Theme.of(context).colorScheme.onSurface;
+        } else if (st.phase == SyncPhase.pending) {
+          leading = const Icon(Icons.cloud_queue_outlined, size: 18);
+          text = s.backupIncompleteWarning;
+          color = AppColors.overdue;
+        } else {
+          leading = const Icon(Icons.cloud_done_outlined, size: 18);
+          text = st.lastSyncedAt == null
+              ? s.backupComplete
+              : '${s.backupComplete} · ${_hhmm(st.lastSyncedAt!)}';
+          color = okColor;
         }
-      }
-    } catch (_) {
-      _switchingHouseholdId = null;
-      if (mounted && state.switchingHouseholdId != null) {
-        state = state.copyWith(clearSwitchingHouseholdId: true);
-      }
-      rethrow;
-    }
-  }""",
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IconTheme(
+              data: IconThemeData(color: color, size: 18),
+              child: leading,
             ),
-        ),
-    ),
-
-    # -------------------------------------------------------------------------
-    # 2. lib/features/household/household_screen.dart
-    # -------------------------------------------------------------------------
-    PatchOp(
-        file_path="lib/features/household/household_screen.dart",
-        description="Keep skeleton visible until activeHouseholdStreamProvider matches target/active household",
-        variants=(
-            # Variant 1: after apply_8.py
-            (
-                """    final record = shareState.activeRecord;
-    final switchingId = shareState.switchingHouseholdId;
-    final isSwitchingHome =
-        switchingId != null || (shareState.isLoading && record == null);""",
-                """    final record = shareState.activeRecord;
-    final switchingId = shareState.switchingHouseholdId;
-    final streamedHome = activeHouseholdAsync.valueOrNull;
-    final expectedHomeId = switchingId ?? record?.householdId;
-    final streamMismatch = expectedHomeId != null &&
-        streamedHome != null &&
-        streamedHome.id != expectedHomeId;
-    final isSwitchingHome = switchingId != null ||
-        streamMismatch ||
-        (shareState.isLoading && record == null) ||
-        (activeHouseholdAsync.isLoading && streamedHome == null);""",
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: color,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
             ),
-            # Variant 2: before apply_8.py
-            (
-                """    final household = ref.watch(activeHouseholdStreamProvider).valueOrNull;
-    final shareState = ref.watch(householdShareControllerProvider);
-    final authUser = ref.watch(authProvider).user;
-    final isSubscribed = ref.watch(isProProvider);
-    final showProBanner =
-        !isSubscribed && shareState.userHomes.length >= maxHomesPerUser;
+          ],
+        );
+      },
+    );
+  }
+}
+'''
 
-    final record = shareState.activeRecord;""",
-                """    final activeHouseholdAsync = ref.watch(activeHouseholdStreamProvider);
-    final household = activeHouseholdAsync.valueOrNull;
-    final shareState = ref.watch(householdShareControllerProvider);
-    final authUser = ref.watch(authProvider).user;
-    final isSubscribed = ref.watch(isProProvider);
-    final showProBanner =
-        !isSubscribed && shareState.userHomes.length >= maxHomesPerUser;
+# 1) widget file
+wp = ROOT / "lib/core/widgets/backup_status_line.dart"
+if wp.exists():
+    print("ok       backup_status_line.dart already exists")
+else:
+    write(wp, WIDGET)
+    print("created  lib/core/widgets/backup_status_line.dart")
 
-    final record = shareState.activeRecord;
-    final switchingId = shareState.switchingHouseholdId;
-    final expectedHomeId = switchingId ?? record?.householdId;
-    final streamMismatch = expectedHomeId != null &&
-        household != null &&
-        household.id != expectedHomeId;
-    final isSwitchingHome = switchingId != null ||
-        streamMismatch ||
-        (shareState.isLoading && record == null) ||
-        (activeHouseholdAsync.isLoading && household == null);""",
-            ),
-        ),
-    ),
+# 2) strings
+sp = ROOT / "lib/core/l10n/app_strings.dart"
+st = read(sp)
+if "backupIncompleteWarning" in st:
+    print("ok       strings already present")
+else:
+    m = re.search(r"^[ \t]*String get cloudBackup\b", st, re.M)
+    if not m:
+        problems.append("app_strings.dart: run apply.py first (cloudBackup string missing)")
+    else:
+        e = eol_of(st)
+        add = (
+            "  String get backupComplete =>" + e
+            + "      isThai ? 'สำรองข้อมูลเสร็จแล้ว' : 'Backup complete';" + e
+            + "  String get backupIncompleteWarning => isThai" + e
+            + "      ? 'ยังสำรองไม่เสร็จ ข้อมูลล่าสุดอาจอยู่บนเครื่องนี้เท่านั้น'" + e
+            + "      : 'Backup not finished - latest changes may exist only on this device';" + e
+        )
+        st = st[: m.start()] + add + st[m.start():]
+        write(sp, st)
+        print("added    strings in app_strings.dart")
 
-    # -------------------------------------------------------------------------
-    # 3. lib/data/local/database_providers.dart
-    # -------------------------------------------------------------------------
-    PatchOp(
-        file_path="lib/data/local/database_providers.dart",
-        description="Wait for initial pull & remote homes before fallback creation even when a stale selectedId is set",
-        variants=(
-            (
-                """  if (selectedId != null && selectedId.isNotEmpty) {
-    final active = await db.getHousehold(selectedId);
-    if (active != null) {
-      final belongsToUser = userId == null || userId.isEmpty
-          ? active.createdBy == null
-          : (active.createdBy == userId || cachedHomeIds.contains(active.id));
-      if (belongsToUser) return active.id;
-    }
-  }""",
-                """  if (selectedId != null && selectedId.isNotEmpty) {
-    final active = await db.getHousehold(selectedId);
-    if (active != null && active.deletedAt == null) {
-      final belongsToUser = userId == null || userId.isEmpty
-          ? active.createdBy == null
-          : (active.createdBy == userId || cachedHomeIds.contains(active.id));
-      if (belongsToUser) return active.id;
-    }
-  }""",
-            ),
-            (
-                """  if (selectedId != null && selectedId.isNotEmpty) {
-    final active = await db.getHousehold(selectedId);
-    if (active != null) return active.id;
-  }""",
-                """  if (selectedId != null && selectedId.isNotEmpty) {
-    final active = await db.getHousehold(selectedId);
-    if (active != null && active.deletedAt == null) return active.id;
-  }""",
-            ),
-        ),
-    ),
-]
+# 3) auth_screen unlink dialog
+ap = ROOT / "lib/features/auth/auth_screen.dart"
+a = read(ap)
+if "BackupStatusLine(" in a:
+    print("ok       unlink dialog already shows backup status")
+else:
+    e = eol_of(a)
+    fn = a.find("Future<void> _confirmUnlinkGoogle(")
+    if fn < 0:
+        problems.append("auth_screen.dart: _confirmUnlinkGoogle not found")
+    else:
+        body_old = re.compile(r"content:\s*Text\(s\.unlinkGoogleConfirmBody\),")
+        mb = body_old.search(a, fn)
+        sd = re.compile(r"final confirmed = await showDialog<bool>\(").search(a, fn)
+        if not mb or not sd:
+            problems.append("auth_screen.dart: could not find the dialog content/showDialog inside _confirmUnlinkGoogle")
+        else:
+            # replace content first (it is after showDialog), then insert flush
+            new_content = (
+                "content: Column(" + e
+                + "            mainAxisSize: MainAxisSize.min," + e
+                + "            crossAxisAlignment: CrossAxisAlignment.start," + e
+                + "            children: [" + e
+                + "              Text(s.unlinkGoogleConfirmBody)," + e
+                + "              const SizedBox(height: 14)," + e
+                + "              BackupStatusLine(s: s)," + e
+                + "            ]," + e
+                + "          ),"
+            )
+            a = a[: mb.start()] + new_content + a[mb.end():]
+            flush = (
+                "// Push pending changes while still signed in; unlinking ends this session." + e
+                + "    unawaited(ref.read(firestoreSyncProvider).flushNow(force: true));" + e
+                + "    "
+            )
+            a = a[: sd.start()] + flush + a[sd.start():]
+            need = [
+                "import '../../core/widgets/backup_status_line.dart';",
+                "import '../../data/remote/firestore_sync_service.dart';",
+            ]
+            missing = [i for i in need if i not in a]
+            imports = list(re.finditer(r"^import [^\r\n]*;", a, re.M))
+            if missing and imports:
+                last = imports[-1]
+                a = a[: last.end()] + "".join(e + i for i in missing) + a[last.end():]
+            elif missing:
+                problems.append("auth_screen.dart: no import block found")
+            write(ap, a)
+            print("updated  lib/features/auth/auth_screen.dart")
 
-
-def normalize_newlines(text: str) -> tuple[str, str]:
-    eol = "\r\n" if "\r\n" in text else "\n"
-    return text.replace("\r\n", "\n"), eol
-
-
-def restore_newlines(text: str, eol: str) -> str:
-    return text.replace("\n", eol) if eol != "\n" else text
-
-
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Fix skeleton hiding before household/data loading completes."
-    )
-    parser.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="Validate all anchors and preview changes without modifying files.",
-    )
-    args = parser.parse_args()
-
-    py_compile.compile(str(Path(__file__).resolve()), doraise=True)
-
-    root = Path.cwd()
-    by_file: dict[str, list[PatchOp]] = {}
-    for op in PATCHES:
-        by_file.setdefault(op.file_path, []).append(op)
-
-    planned_writes: dict[Path, str] = {}
-    errors: list[str] = []
-
-    for rel_path, ops in by_file.items():
-        target = root / rel_path
-        if not target.is_file():
-            errors.append(f"[MISSING FILE] {rel_path}")
-            continue
-
-        raw = target.read_text(encoding="utf-8")
-        content, eol = normalize_newlines(raw)
-
-        for idx, op in enumerate(ops, start=1):
-            if any(
-                new_s.replace("\r\n", "\n") in content
-                for _, new_s in op.variants
-            ):
-                print(
-                    f"[SKIP - ALREADY APPLIED] {rel_path} (#{idx}: {op.description})"
-                )
-                continue
-
-            matched: tuple[str, str] | None = None
-            ambiguous = False
-            for old_s, new_s in op.variants:
-                old_norm = old_s.replace("\r\n", "\n")
-                new_norm = new_s.replace("\r\n", "\n")
-                count = content.count(old_norm)
-                if count == 1:
-                    matched = (old_norm, new_norm)
-                    break
-                if count > 1:
-                    errors.append(
-                        f"[AMBIGUOUS ANCHOR ({count}x)] {rel_path} (#{idx}: {op.description})"
-                    )
-                    ambiguous = True
-                    break
-
-            if ambiguous:
-                continue
-            if matched is None:
-                errors.append(
-                    f"[ANCHOR NOT FOUND] {rel_path} (#{idx}: {op.description})"
-                )
-                continue
-
-            content = content.replace(matched[0], matched[1], 1)
-            print(f"[OK] {rel_path} (#{idx}: {op.description})")
-
-        planned_writes[target] = restore_newlines(content, eol)
-
-    if errors:
-        print("\nPatch aborted due to anchor errors:", file=sys.stderr)
-        for err in errors:
-            print(f"  - {err}", file=sys.stderr)
-        return 1
-
-    if args.dry_run:
-        print("\nDry-run succeeded. No files were modified.")
-        return 0
-
-    for target, updated_text in planned_writes.items():
-        target.write_text(updated_text, encoding="utf-8")
-
-    print(f"\nApplied patches to {len(planned_writes)} file(s).")
-
-    dart_files = [p for p in by_file if p.endswith(".dart")]
-    dart_bin = shutil.which("dart")
-    if dart_bin and dart_files:
-        print("Running dart analyze on patched Dart files...")
-        res = subprocess.run([dart_bin, "analyze", *dart_files], cwd=str(root))
-        if res.returncode != 0:
-            return res.returncode
-
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+print()
+if problems:
+    print("NEEDS ATTENTION:")
+    for p in problems:
+        print(" -", p)
+    sys.exit(1)
+print("Done. Next: flutter analyze && flutter test")

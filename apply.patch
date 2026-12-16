@@ -1,0 +1,557 @@
+diff --git a/lib/app/app_shell.dart b/lib/app/app_shell.dart
+index 8610e1d..9c0ae97 100644
+--- a/lib/app/app_shell.dart
++++ b/lib/app/app_shell.dart
+@@ -23,6 +23,7 @@ import '../core/widgets/pet_filter_bar.dart';
+ import '../data/local/app_database.dart';
+ import '../data/local/tables.dart';
+ import '../data/local/database_providers.dart';
++import '../data/remote/firestore_sync_service.dart';
+ import '../data/remote/household_invite_service.dart';
+ import '../domain/household_sharing.dart';
+ import '../features/costs/costs_screen.dart';
+@@ -78,7 +79,12 @@ class _AppShellState extends ConsumerState<AppShell>
+ 
+   @override
+   void didChangeAppLifecycleState(AppLifecycleState state) {
++    if (state == AppLifecycleState.paused) {
++      // Push pending changes before the OS may suspend or kill the app.
++      unawaited(ref.read(firestoreSyncProvider).flushNow());
++    }
+     if (state == AppLifecycleState.resumed) {
++      unawaited(ref.read(firestoreSyncProvider).flushNow());
+       _onAppResumed();
+     }
+   }
+diff --git a/lib/core/l10n/app_strings.dart b/lib/core/l10n/app_strings.dart
+index 13da3e9..eaf5a99 100644
+--- a/lib/core/l10n/app_strings.dart
++++ b/lib/core/l10n/app_strings.dart
+@@ -380,6 +380,19 @@ class AppStrings {
+       : 'All pets, events, and reminders saved on this device will stay intact. If you signed in with Email earlier, your Email session will be restored.';
+   String get unlinkAction => isThai ? 'ยกเลิกการเชื่อมต่อ' : 'Unlink';
+   String get deleteAccount => isThai ? 'ลบบัญชี' : 'Delete account';
++  String get cloudBackup => isThai ? 'สำรองข้อมูลบนคลาวด์' : 'Cloud backup';
++  String backupSyncedAt(String time) =>
++      isThai ? 'สำรองแล้ว · $time' : 'Backed up · $time';
++  String get backupSyncing => isThai ? 'กำลังสำรองข้อมูล…' : 'Backing up…';
++  String get backupWaiting => isThai
++      ? 'รอสำรองข้อมูล · อย่าลบแอปตอนนี้'
++      : 'Waiting to back up · keep the app installed';
++  String get backupProblem => isThai
++      ? 'สำรองไม่สำเร็จ จะลองใหม่เอง · แตะเพื่อลองตอนนี้'
++      : 'Backup failed, retrying · tap to retry now';
++  String backupUnsyncablePets(int n) => isThai
++      ? '$n ตัวยังไม่ถูกสำรอง (บ้านไม่ได้ผูกกับบัญชีนี้)'
++      : '$n pet(s) not backed up (household not linked to this account)';
+   String get deleteAccountConfirmTitle =>
+       isThai ? 'ลบบัญชีของคุณ?' : 'Delete your account?';
+   String get deleteAccountConfirmBody => isThai
+diff --git a/lib/data/local/app_database.dart b/lib/data/local/app_database.dart
+index 96d5e84..724e0cd 100644
+--- a/lib/data/local/app_database.dart
++++ b/lib/data/local/app_database.dart
+@@ -1100,6 +1100,28 @@ class AppDatabase extends _$AppDatabase {
+   /// Returns local records (including soft-deleted rows) strictly owned by
+   /// [userId] within households owned by [userId]. Invited households and any
+   /// foreign rows are excluded so they are never pushed to `users/{userId}`.
++  /// Live pets whose household is neither created by [userId] nor listed in
++  /// [sharedHouseholdIds]. `pushUserSnapshot` only uploads owned households,
++  /// so these pets are never backed up to Firestore.
++  Future<List<Pet>> getUnsyncablePets(
++    String userId, {
++    Set<String> sharedHouseholdIds = const <String>{},
++  }) async {
++    if (userId.isEmpty) return const <Pet>[];
++    final owned = await (select(
++      households,
++    )..where((h) => h.createdBy.equals(userId))).get();
++    final okIds = <String>{
++      for (final h in owned) h.id,
++      ...sharedHouseholdIds,
++    };
++    final query = select(pets)..where((p) => p.deletedAt.isNull());
++    if (okIds.isNotEmpty) {
++      query.where((p) => p.householdId.isNotIn(okIds));
++    }
++    return query.get();
++  }
++
+   Future<UserSyncSnapshot> getAllRecordsForUser(String userId) async {
+     if (userId.isEmpty) {
+       return const UserSyncSnapshot(
+diff --git a/lib/data/remote/firestore_sync_service.dart b/lib/data/remote/firestore_sync_service.dart
+index 564c8b4..9925cea 100644
+--- a/lib/data/remote/firestore_sync_service.dart
++++ b/lib/data/remote/firestore_sync_service.dart
+@@ -10,6 +10,7 @@ import '../../core/auth/auth_provider.dart';
+ import '../local/app_database.dart';
+ import '../local/database_providers.dart';
+ import '../local/tables.dart';
++import 'sync_status.dart';
+ 
+ /// Abstraction over remote sync storage so sync behavior can be unit-tested
+ /// with an in-memory fake without live Firebase.
+@@ -162,10 +163,13 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
+     required String actingUserId,
+     required UserSyncSnapshot snapshot,
+     bool throwOnError = false,
++    bool rethrowErrors = false,
+   }) async {
+     final fs = _resolveAnySignedInFirestore();
+     if (fs == null) {
+-      if (throwOnError) throw StateError('Firestore unavailable');
++      if (throwOnError || rethrowErrors) {
++        throw StateError('Firestore unavailable');
++      }
+       return;
+     }
+     try {
+@@ -236,7 +240,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
+       }
+     } catch (e) {
+       debugPrint('Firestore shared household push failed ($ownerUserId/$householdId): $e');
+-      if (throwOnError) rethrow;
++      if (throwOnError || rethrowErrors) rethrow;
+     }
+   }
+ 
+@@ -245,10 +249,13 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
+     String userId,
+     UserSyncSnapshot snapshot, {
+     bool throwOnError = false,
++    bool rethrowErrors = false,
+   }) async {
+     final fs = _resolveFirestore(userId);
+     if (fs == null) {
+-      if (throwOnError) throw StateError('Firestore unavailable for $userId');
++      if (throwOnError || rethrowErrors) {
++        throw StateError('Firestore unavailable for $userId');
++      }
+       return;
+     }
+ 
+@@ -341,7 +348,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
+       }
+     } catch (e) {
+       debugPrint('Firestore push failed for $userId: $e');
+-      if (throwOnError) rethrow;
++      if (throwOnError || rethrowErrors) rethrow;
+     }
+   }
+ 
+@@ -603,6 +610,22 @@ class FirestoreSyncCoordinator {
+   StreamSubscription<void>? _changesSub;
+   StreamSubscription<User?>? _authSub;
+   Timer? _debounceTimer;
++  Timer? _retryTimer;
++  Timer? _waitingTimer;
++  int _retryAttempt = 0;
++
++  /// Observable cloud-backup state (see [SyncStatus]).
++  final ValueNotifier<SyncStatus> status =
++      ValueNotifier<SyncStatus>(const SyncStatus());
++
++  static const List<Duration> _retryBackoff = <Duration>[
++    Duration(seconds: 5),
++    Duration(seconds: 15),
++    Duration(seconds: 45),
++    Duration(minutes: 2),
++    Duration(minutes: 5),
++  ];
++
+   String? _activeUserId;
+   int _userEpoch = 0;
+   bool _disposed = false;
+@@ -732,6 +755,10 @@ class FirestoreSyncCoordinator {
+     _initialPullUserId = userId;
+     _initialPullDone = false;
+     _debounceTimer?.cancel();
++    _retryTimer?.cancel();
++    _waitingTimer?.cancel();
++    _retryAttempt = 0;
++    status.value = const SyncStatus();
+     if (userId != null && userId.isNotEmpty) {
+       _initialPullCompleter = Completer<void>();
+       unawaited(syncForUser(userId));
+@@ -743,8 +770,10 @@ class FirestoreSyncCoordinator {
+   void _schedulePush() {
+     final userId = _activeUserId;
+     if (_disposed || userId == null || userId.isEmpty) return;
++    _markPending();
+     if (!_initialPullDone || _initialPullUserId != userId) return;
+     _debounceTimer?.cancel();
++    _retryTimer?.cancel();
+     _debounceTimer = Timer(const Duration(milliseconds: 600), () {
+       if (!_disposed && _activeUserId == userId) {
+         unawaited(_pushOnly(userId));
+@@ -756,7 +785,11 @@ class FirestoreSyncCoordinator {
+   bool _pushDirty = false;
+   Future<void>? _inFlightPush;
+ 
+-  Future<void> _pushOnce(String userId, {bool throwOnError = false}) async {
++  Future<void> _pushOnce(
++    String userId, {
++    bool throwOnError = false,
++    bool surfaceErrors = false,
++  }) async {
+     await _ensureRemoteAuth(userId);
+     final snapshot = await _db.getAllRecordsForUser(userId);
+     final adapter = _adapter;
+@@ -766,6 +799,7 @@ class FirestoreSyncCoordinator {
+           userId,
+           snapshot,
+           throwOnError: throwOnError,
++          rethrowErrors: surfaceErrors,
+         );
+       } else if (!snapshot.isEmpty) {
+         await adapter.pushUserSnapshot(userId, snapshot);
+@@ -786,11 +820,90 @@ class FirestoreSyncCoordinator {
+           actingUserId: userId,
+           snapshot: sharedSnapshot,
+           throwOnError: throwOnError,
++          rethrowErrors: surfaceErrors,
+         );
+       }
+     }
+   }
+ 
++  void _setStatus(
++    int epoch, {
++    SyncPhase? phase,
++    DateTime? lastSyncedAt,
++    String? lastError,
++    bool clearError = false,
++    int? unsyncablePets,
++  }) {
++    if (_disposed || epoch != _userEpoch) return;
++    status.value = status.value.copyWith(
++      phase: phase,
++      lastSyncedAt: lastSyncedAt,
++      lastError: lastError,
++      clearError: clearError,
++      unsyncablePets: unsyncablePets,
++    );
++  }
++
++  /// Local data changed: it is not backed up until a push is acknowledged.
++  void _markPending() {
++    final phase = status.value.phase;
++    if (phase == SyncPhase.syncing || phase == SyncPhase.pending) return;
++    _setStatus(_userEpoch, phase: SyncPhase.pending);
++  }
++
++  Future<void> _onPushSuccess(String userId, int epoch) async {
++    _retryAttempt = 0;
++    _retryTimer?.cancel();
++    var unsyncable = 0;
++    try {
++      final stray = await _db.getUnsyncablePets(
++        userId,
++        sharedHouseholdIds: _sharedHouseholds.keys.toSet(),
++      );
++      unsyncable = stray.length;
++      if (unsyncable > 0) {
++        debugPrint(
++          'Sync: $unsyncable pet(s) are in households not owned by $userId '
++          'and not registered as shared; they are NOT pushed: '
++          '${stray.map((p) => '${p.id}@${p.householdId}').join(', ')}',
++        );
++      }
++    } catch (_) {}
++    _setStatus(
++      epoch,
++      phase: SyncPhase.synced,
++      lastSyncedAt: DateTime.now(),
++      clearError: true,
++      unsyncablePets: unsyncable,
++    );
++  }
++
++  void _onPushFailure(String userId, int epoch, Object error) {
++    _setStatus(epoch, phase: SyncPhase.error, lastError: error.toString());
++    if (_disposed || epoch != _userEpoch) return;
++    final delay =
++        _retryBackoff[_retryAttempt.clamp(0, _retryBackoff.length - 1)];
++    _retryAttempt++;
++    _retryTimer?.cancel();
++    _retryTimer = Timer(delay, () {
++      if (!_disposed && _activeUserId == userId && epoch == _userEpoch) {
++        unawaited(_pushOnly(userId));
++      }
++    });
++  }
++
++  /// Pushes pending local changes right away (skips the debounce). Call when
++  /// the app goes to the background; pass [force] for a manual "back up now".
++  Future<void> flushNow({bool force = false}) async {
++    final userId = _activeUserId;
++    if (_disposed || userId == null || userId.isEmpty) return;
++    if (!_initialPullDone || _initialPullUserId != userId) return;
++    if (!force && status.value.isHealthy) return;
++    _debounceTimer?.cancel();
++    _retryTimer?.cancel();
++    await _pushOnly(userId);
++  }
++
+   /// Pushes all local records owned by [userId] and any registered shared
+   /// households. Changes made while a push is in flight coalesce into one
+   /// follow-up push.
+@@ -808,6 +921,16 @@ class FirestoreSyncCoordinator {
+     }
+     _pushInFlight = true;
+     final future = () async {
++      var completed = false;
++      _setStatus(epoch, phase: SyncPhase.syncing);
++      // A commit offline waits for the server; show "waiting" instead of
++      // an endless "syncing" spinner.
++      _waitingTimer?.cancel();
++      _waitingTimer = Timer(const Duration(seconds: 15), () {
++        if (_pushInFlight && epoch == _userEpoch && !_disposed) {
++          _setStatus(epoch, phase: SyncPhase.pending);
++        }
++      });
+       try {
+         do {
+           _pushDirty = false;
+@@ -817,11 +940,17 @@ class FirestoreSyncCoordinator {
+               (_db.currentUserId != null && _db.currentUserId != userId)) {
+             break;
+           }
+-          await _pushOnce(userId);
++          await _pushOnce(userId, surfaceErrors: true);
++          completed = true;
+         } while (_pushDirty);
++        if (completed && !_disposed && epoch == _userEpoch) {
++          await _onPushSuccess(userId, epoch);
++        }
+       } catch (e) {
+         debugPrint('Debounced sync push failed for $userId: $e');
++        _onPushFailure(userId, epoch, e);
+       } finally {
++        _waitingTimer?.cancel();
+         _pushInFlight = false;
+       }
+     }();
+@@ -912,6 +1041,8 @@ class FirestoreSyncCoordinator {
+     _disposed = true;
+     _completeInitialPull();
+     _debounceTimer?.cancel();
++    _retryTimer?.cancel();
++    _waitingTimer?.cancel();
+     _changesSub?.cancel();
+     _authSub?.cancel();
+   }
+diff --git a/lib/data/remote/sync_status.dart b/lib/data/remote/sync_status.dart
+new file mode 100644
+index 0000000..a5d8252
+--- /dev/null
++++ b/lib/data/remote/sync_status.dart
+@@ -0,0 +1,51 @@
++/// Cloud backup state shown in Settings so the user can tell whether local
++/// data has reached Firestore (important before reinstalling the app).
++enum SyncPhase {
++  /// Last push was acknowledged by the server and nothing changed since.
++  synced,
++
++  /// Local changes exist that the server has not acknowledged yet
++  /// (debounce pending, offline, or waiting for retry).
++  pending,
++
++  /// A push is currently in flight.
++  syncing,
++
++  /// The last push failed (permission, auth not ready, ...). Retries run
++  /// automatically with backoff.
++  error,
++}
++
++class SyncStatus {
++  const SyncStatus({
++    this.phase = SyncPhase.pending,
++    this.lastSyncedAt,
++    this.lastError,
++    this.unsyncablePets = 0,
++  });
++
++  final SyncPhase phase;
++  final DateTime? lastSyncedAt;
++  final String? lastError;
++
++  /// Local pets that live in a household this user neither owns nor has
++  /// registered as shared. They are never pushed, so they are not backed up.
++  final int unsyncablePets;
++
++  bool get isHealthy => phase == SyncPhase.synced && unsyncablePets == 0;
++
++  SyncStatus copyWith({
++    SyncPhase? phase,
++    DateTime? lastSyncedAt,
++    String? lastError,
++    bool clearError = false,
++    int? unsyncablePets,
++  }) {
++    return SyncStatus(
++      phase: phase ?? this.phase,
++      lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
++      lastError: clearError ? null : (lastError ?? this.lastError),
++      unsyncablePets: unsyncablePets ?? this.unsyncablePets,
++    );
++  }
++}
+diff --git a/lib/features/settings/settings_screen.dart b/lib/features/settings/settings_screen.dart
+index c53a3c9..780f4e3 100644
+--- a/lib/features/settings/settings_screen.dart
++++ b/lib/features/settings/settings_screen.dart
+@@ -13,7 +13,9 @@ import '../../core/widgets/animated_interactions.dart';
+ import '../../core/widgets/glass_surface.dart';
+ import '../../core/widgets/subscription_modal.dart';
+ import '../../data/local/database_providers.dart';
++import '../../data/remote/firestore_sync_service.dart';
+ import '../../data/remote/household_invite_service.dart';
++import '../../data/remote/sync_status.dart';
+ import '../auth/delete_account_flow.dart';
+ 
+ 
+@@ -397,6 +399,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
+                       subtextColor: subtextColor,
+                       onTap: () => context.push(AppRoutes.household),
+                     ),
++                    if (auth.isSignedIn)
++                      _BackupStatusTile(
++                        s: s,
++                        onSurface: onSurface,
++                        subtextColor: subtextColor,
++                      ),
+                     _SettingsTile(
+                       icon: Icons.workspace_premium_outlined,
+                       title: s.subscription,
+@@ -724,6 +732,61 @@ class _AccountBadge extends StatelessWidget {
+   }
+ }
+ 
++class _BackupStatusTile extends ConsumerWidget {
++  const _BackupStatusTile({
++    required this.s,
++    required this.onSurface,
++    required this.subtextColor,
++  });
++
++  final AppStrings s;
++  final Color onSurface;
++  final Color subtextColor;
++
++  static String _hhmm(DateTime t) =>
++      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final coordinator = ref.watch(firestoreSyncProvider);
++    return ValueListenableBuilder<SyncStatus>(
++      valueListenable: coordinator.status,
++      builder: (context, st, _) {
++        final IconData icon;
++        final String subtitle;
++        if (st.phase == SyncPhase.error) {
++          icon = Icons.cloud_off_outlined;
++          subtitle = s.backupProblem;
++        } else if (st.unsyncablePets > 0) {
++          icon = Icons.warning_amber_outlined;
++          subtitle = s.backupUnsyncablePets(st.unsyncablePets);
++        } else if (st.phase == SyncPhase.syncing) {
++          icon = Icons.cloud_upload_outlined;
++          subtitle = s.backupSyncing;
++        } else if (st.phase == SyncPhase.pending) {
++          icon = Icons.cloud_queue_outlined;
++          subtitle = s.backupWaiting;
++        } else {
++          icon = Icons.cloud_done_outlined;
++          subtitle = st.lastSyncedAt == null
++              ? s.cloudBackup
++              : s.backupSyncedAt(_hhmm(st.lastSyncedAt!));
++        }
++        return _SettingsTile(
++          icon: icon,
++          title: s.cloudBackup,
++          subtitle: subtitle,
++          onSurface: onSurface,
++          subtextColor: subtextColor,
++          onTap: () {
++            coordinator.flushNow(force: true);
++          },
++        );
++      },
++    );
++  }
++}
++
+ class _SettingsTile extends StatelessWidget {
+   const _SettingsTile({
+     required this.icon,
+diff --git a/test/firestore_sync_test.dart b/test/firestore_sync_test.dart
+index a98c49b..e8cbe30 100644
+--- a/test/firestore_sync_test.dart
++++ b/test/firestore_sync_test.dart
+@@ -12,6 +12,7 @@ import 'package:pet_tracker/data/local/database_providers.dart';
+ import 'package:pet_tracker/data/local/tables.dart';
+ import 'package:pet_tracker/data/remote/firestore_sync_service.dart';
+ import 'package:pet_tracker/data/remote/household_invite_service.dart';
++import 'package:pet_tracker/data/remote/sync_status.dart';
+ import 'package:pet_tracker/features/today/today_screen.dart';
+ import 'package:shared_preferences/shared_preferences.dart';
+ 
+@@ -29,7 +30,54 @@ class _InMemoryRemoteSyncAdapter implements RemoteSyncAdapter {
+   }
+ }
+ 
++class _FailingRemoteSyncAdapter implements RemoteSyncAdapter {
++  @override
++  Future<UserSyncSnapshot?> pullUserSnapshot(String userId) async => null;
++
++  @override
++  Future<void> pushUserSnapshot(String userId, UserSyncSnapshot snapshot) async {
++    throw StateError('push rejected');
++  }
++}
++
+ void main() {
++  test('sync status becomes synced after a successful push', () async {
++    const uid = 'fb-uid-status-ok';
++    final db = AppDatabase.forTesting(NativeDatabase.memory());
++    addTearDown(db.close);
++    final coordinator =
++        FirestoreSyncCoordinator(db: db, adapter: _InMemoryRemoteSyncAdapter());
++    addTearDown(coordinator.dispose);
++
++    db.currentUserId = uid;
++    coordinator.setActiveUser(uid);
++    final h = await db.ensureLocalHousehold(ownerUserId: uid);
++    await db.addPet(householdId: h, name: 'Mochi', species: 'dog');
++    await coordinator.syncForUser(uid);
++
++    expect(coordinator.status.value.phase, SyncPhase.synced);
++    expect(coordinator.status.value.unsyncablePets, 0);
++    expect(coordinator.status.value.lastSyncedAt, isNotNull);
++  });
++
++  test('sync status shows error (not synced) when the push fails', () async {
++    const uid = 'fb-uid-status-fail';
++    final db = AppDatabase.forTesting(NativeDatabase.memory());
++    addTearDown(db.close);
++    final coordinator =
++        FirestoreSyncCoordinator(db: db, adapter: _FailingRemoteSyncAdapter());
++    addTearDown(coordinator.dispose);
++
++    db.currentUserId = uid;
++    coordinator.setActiveUser(uid);
++    final h = await db.ensureLocalHousehold(ownerUserId: uid);
++    await db.addPet(householdId: h, name: 'Mochi', species: 'dog');
++    await coordinator.syncForUser(uid);
++
++    expect(coordinator.status.value.phase, SyncPhase.error);
++    expect(coordinator.status.value.lastSyncedAt, isNull);
++  });
++
+   test(
+       'Email 1 data stays isolated from Email 2 across logout/login and restores on fresh DB',
+       () async {

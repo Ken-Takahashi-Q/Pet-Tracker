@@ -23,6 +23,7 @@ import '../core/widgets/pet_filter_bar.dart';
 import '../data/local/app_database.dart';
 import '../data/local/tables.dart';
 import '../data/local/database_providers.dart';
+import '../data/remote/firestore_sync_service.dart';
 import '../data/remote/household_invite_service.dart';
 import '../domain/household_sharing.dart';
 import '../features/costs/costs_screen.dart';
@@ -77,7 +78,12 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      // Push pending changes before the OS may suspend or kill the app.
+      unawaited(ref.read(firestoreSyncProvider).flushNow());
+    }
     if (state == AppLifecycleState.resumed) {
+      unawaited(ref.read(firestoreSyncProvider).flushNow());
       _onAppResumed();
     }
   }
