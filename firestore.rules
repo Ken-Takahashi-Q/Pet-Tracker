@@ -557,6 +557,21 @@ service cloud.firestore {
     // Collection Rules (Strict Owner-Only Scoping)
     // ===============================================================
 
+    // Per-account UI preferences (for example, the user's own pet order).
+    // These are intentionally separate from household data so each member can
+    // arrange the same shared pets independently.
+    match /users/{userId}/preferences/{preferenceId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) &&
+        preferenceId == 'petOrder' &&
+        request.resource.data.keys().hasOnly(['petIds', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['petIds', 'updatedAt']) &&
+        request.resource.data.petIds is list &&
+        request.resource.data.petIds.size() <= 100 &&
+        request.resource.data.updatedAt is timestamp;
+      allow delete: if isOwner(userId);
+    }
+
     match /users/{userId}/households/{householdId} {
       allow read: if isOwner(userId) ||
                      (isAuthenticated() &&
