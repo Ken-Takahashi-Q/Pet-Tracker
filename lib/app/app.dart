@@ -31,9 +31,11 @@ class PetTrackerApp extends ConsumerWidget {
       routerConfig: router,
       builder: (context, child) {
         final mq = MediaQuery.of(context);
-        return MediaQuery(
-          data: mq.copyWith(alwaysUse24HourFormat: use24Hour),
-          child: child ?? const SizedBox.shrink(),
+        return BackdropGroup(
+          child: MediaQuery(
+            data: mq.copyWith(alwaysUse24HourFormat: use24Hour),
+            child: child ?? const SizedBox.shrink(),
+          ),
         );
       },
     );
