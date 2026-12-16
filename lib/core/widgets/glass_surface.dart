@@ -2,10 +2,6 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Shared live backdrop for glass cards. A single key lets Flutter reuse the
-/// backdrop capture across moving cards instead of rasterizing each blur alone.
-final BackdropKey _glassBackdropKey = BackdropKey();
-
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
@@ -78,7 +74,6 @@ class GlassSurface extends StatelessWidget {
         borderRadius: radius,
         child: enableBlur
             ? BackdropFilter(
-                backdropKey: _glassBackdropKey,
                 filter: ImageFilter.blur(
                   sigmaX: blurSigma,
                   sigmaY: blurSigma,
