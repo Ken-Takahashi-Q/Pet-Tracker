@@ -208,6 +208,9 @@ class PetOrderNotifier extends StateNotifier<List<String>> {
     _remoteSub = remoteRef.snapshots().listen(
       (snapshot) async {
         if (!mounted) return;
+        // Firestore emits a cache snapshot before the server snapshot. Do not
+        // treat a cache miss as a missing cloud preference and overwrite data.
+        if (snapshot.metadata.isFromCache && !snapshot.exists) return;
         if (!snapshot.exists) {
           // Migrate a pre-existing local order once, or create the cloud
           // preference on the first reorder from this device.
