@@ -111,6 +111,7 @@ class PetsScreen extends ConsumerWidget {
             },
             itemCount: activePets.length,
             onReorderItem: (oldIndex, newIndex) {
+              if (oldIndex == newIndex) return;
               final ids = [for (final p in activePets) p.id];
               final moved = ids.removeAt(oldIndex);
               ids.insert(newIndex, moved);

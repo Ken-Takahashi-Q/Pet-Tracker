@@ -27,7 +27,6 @@ import '../data/remote/household_invite_service.dart';
 import '../domain/household_sharing.dart';
 import '../features/costs/costs_screen.dart';
 import '../features/events/add_event_form_sheet.dart';
-import '../features/household/create_home_dialog.dart';
 import '../features/pets/pets_screen.dart';
 import '../features/timeline/timeline_screen.dart';
 import '../features/today/today_screen.dart';
@@ -220,17 +219,9 @@ class _AppShellState extends ConsumerState<AppShell>
               .watch(activeHouseholdStreamProvider)
               .valueOrNull;
           final authUser = sheetRef.watch(authProvider).user;
-          final isSubscribed = sheetRef.watch(isProProvider);
           final activeId =
               activeHousehold?.id ?? shareState.activeRecord?.householdId;
           final homes = shareState.userHomes;
-          final ownedCount = authUser == null
-              ? 0
-              : homes.where((h) => h.ownerUserId == authUser.id).length;
-          final canCreateHome =
-              authUser != null &&
-              ownedCount < maxOwnedHomesPerUser &&
-              (isSubscribed || homes.length < maxHomesPerUser);
 
           String labelFor(String rawName) {
             final trimmed = rawName.trim();
@@ -241,17 +232,14 @@ class _AppShellState extends ConsumerState<AppShell>
           }
 
           String memberNameFor(HouseholdMember m) {
-            if (authUser != null &&
-                m.userId == authUser.id &&
-                authUser.displayName.trim().isNotEmpty) {
-              return authUser.displayName.trim();
-            }
-            final t = m.displayName.trim();
-            if (t.isEmpty || t == 'Owner') {
-              return m.isOwner ? s.ownerRole : s.memberRole;
-            }
-            if (t == 'Member') return s.memberRole;
-            return t;
+            return resolveMemberDisplayName(
+              member: m,
+              currentUserId: authUser?.id,
+              currentUserDisplayName: authUser?.displayName,
+              currentUserEmail: authUser?.email,
+              ownerFallback: s.ownerRole,
+              memberFallback: s.memberRole,
+            );
           }
 
           return SafeArea(
@@ -321,15 +309,6 @@ class _AppShellState extends ConsumerState<AppShell>
                               .selectHome(home.householdId);
                         },
                       ),
-                  if (canCreateHome)
-                    ListTile(
-                      leading: const Icon(Icons.add_home_outlined),
-                      title: Text(s.createHome),
-                      onTap: () {
-                        Navigator.of(sheetContext).pop();
-                        showCreateHomeDialog(context, ref);
-                      },
-                    ),
                   const Divider(height: 16),
                   ListTile(
                     leading: const Icon(Icons.settings_outlined),
@@ -802,70 +781,68 @@ class _AppShellState extends ConsumerState<AppShell>
                 ),
               ),
               Expanded(
-                child: BackdropGroup(
-                  child: PageView(
-                    controller: _pageController,
-                    onPageChanged: (index) {
-                      if (!_animatingToTab) _tab.value = index;
-                    },
-                    children: [
-                      _KeepAliveTab(
-                        child: TodayScreen(
-                          selectedPetId: _selectedPetByTab[0],
-                          onAddTask: _openAddEvent,
-                        ),
+                child: PageView(
+                  controller: _pageController,
+                  onPageChanged: (index) {
+                    if (!_animatingToTab) _tab.value = index;
+                  },
+                  children: [
+                    _KeepAliveTab(
+                      child: TodayScreen(
+                        selectedPetId: _selectedPetByTab[0],
+                        onAddTask: _openAddEvent,
                       ),
-                      _KeepAliveTab(
-                        // Filter bar lives inside the page so it slides with
-                        // the content instead of popping in mid-swipe (which
-                        // resized the PageView and caused a flicker).
-                        child: Column(
-                          children: [
-                            const SizedBox(height: 6),
-                            PetFilterBar(
-                              pets: pets,
-                              allPetsLabel: s.allPets,
+                    ),
+                    _KeepAliveTab(
+                      // Filter bar lives inside the page so it slides with
+                      // the content instead of popping in mid-swipe (which
+                      // resized the PageView and caused a flicker).
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 6),
+                          PetFilterBar(
+                            pets: pets,
+                            allPetsLabel: s.allPets,
+                            selectedPetId: _selectedPetByTab[1],
+                            onSelected: (petId) {
+                              setState(() => _selectedPetByTab[1] = petId);
+                            },
+                          ),
+                          Expanded(
+                            child: TimelineScreen(
                               selectedPetId: _selectedPetByTab[1],
-                              onSelected: (petId) {
+                              onAddEvent: _openAddEvent,
+                              onSelectPet: (petId) {
                                 setState(() => _selectedPetByTab[1] = petId);
                               },
                             ),
-                            Expanded(
-                              child: TimelineScreen(
-                                selectedPetId: _selectedPetByTab[1],
-                                onAddEvent: _openAddEvent,
-                                onSelectPet: (petId) {
-                                  setState(() => _selectedPetByTab[1] = petId);
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      _KeepAliveTab(
-                        child: Column(
-                          children: [
-                            const SizedBox(height: 6),
-                            PetFilterBar(
-                              pets: pets,
-                              allPetsLabel: s.allPets,
+                    ),
+                    _KeepAliveTab(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 6),
+                          PetFilterBar(
+                            pets: pets,
+                            allPetsLabel: s.allPets,
+                            selectedPetId: _selectedPetByTab[2],
+                            onSelected: (petId) {
+                              setState(() => _selectedPetByTab[2] = petId);
+                            },
+                          ),
+                          Expanded(
+                            child: CostsScreen(
                               selectedPetId: _selectedPetByTab[2],
-                              onSelected: (petId) {
-                                setState(() => _selectedPetByTab[2] = petId);
-                              },
+                              onAddExpense: _openAddEvent,
                             ),
-                            Expanded(
-                              child: CostsScreen(
-                                selectedPetId: _selectedPetByTab[2],
-                                onAddExpense: _openAddEvent,
-                              ),
-                            ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      _KeepAliveTab(child: PetsScreen(onAddPet: _promptAddPet)),
-                    ],
-                  ),
+                    ),
+                    _KeepAliveTab(child: PetsScreen(onAddPet: _promptAddPet)),
+                  ],
                 ),
               ),
             ],

@@ -591,7 +591,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
   bool _isSnackEvent(Event e) {
     if (e.type == EventType.treat) return true;
     if (e.type == EventType.meal) {
-      final sub = e.subtype?.trim().toLowerCase();
+      final sub = e.subcategoryId?.trim().toLowerCase();
       if (sub == 'snack' || sub == 'treat') return true;
       final title = e.title.trim().toLowerCase();
       if (title == 'snack' || title == 'ของว่าง' || title == 'ขนม') return true;
@@ -1232,13 +1232,13 @@ class _TimelineEventRow extends ConsumerWidget {
       weightUnit,
       overrideAmountMinor: overrideAmountMinor,
     );
-    final subtype = event.subtype?.trim();
+    final subcategoryId = event.subcategoryId?.trim();
     final hasPresetSubtype =
-        subtype != null &&
-        subtype.isNotEmpty &&
-        presets.any((p) => p.subtype == subtype);
+        subcategoryId != null &&
+        subcategoryId.isNotEmpty &&
+        presets.any((p) => p.subcategoryId == subcategoryId);
     final subtypeLabel = hasPresetSubtype
-        ? presetLabelForSubtype(subtype, isThai: s.isThai)
+        ? subcategoryNameForId(subcategoryId, isThai: s.isThai)
         : null;
     final subtitleParts = <String>[
       s.shortDate(event.occurredAt),
@@ -1376,7 +1376,7 @@ class _EventDetailSheet extends ConsumerWidget {
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
-    final subtype = event.subtype?.trim();
+    final subcategoryId = event.subcategoryId?.trim();
     final primaryPet = pets.firstOrNull;
     final petNames = pets.map((p) => p.name).join(', ');
 
@@ -1587,7 +1587,7 @@ class _EventDetailSheet extends ConsumerWidget {
                     children: [
                       _DetailLine(
                         s.eventDetailDate,
-                        s.shortDate(event.occurredAt),
+                        '${s.shortDate(event.occurredAt)} ${event.occurredAt.year}',
                       ),
                       if (event.value != null)
                         _DetailLine(
@@ -1599,10 +1599,10 @@ class _EventDetailSheet extends ConsumerWidget {
                           s.eventDetailAmount,
                           formatThb(event.amountMinor!, showCode: true),
                         ),
-                      if (subtype != null && subtype.isNotEmpty)
+                      if (subcategoryId != null && subcategoryId.isNotEmpty)
                         _DetailLine(
                           s.eventDetailSubcategory,
-                          presetLabelForSubtype(subtype, isThai: s.isThai),
+                          subcategoryNameForId(subcategoryId, isThai: s.isThai),
                         ),
                       if (localizedEventNote(event.note, s) case final note?
                           when note.isNotEmpty)

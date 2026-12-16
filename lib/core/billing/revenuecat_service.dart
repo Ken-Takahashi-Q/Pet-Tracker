@@ -31,20 +31,28 @@ class RevenueCatConfig {
   static String get _apiKey {
     if (kIsWeb) return '';
     if (defaultTargetPlatform == TargetPlatform.android &&
-        _androidProdKey.isNotEmpty) {
+        _androidProdKey.isNotEmpty &&
+        (kDebugMode || !_androidProdKey.startsWith('test_'))) {
       return _androidProdKey;
     }
-    if (defaultTargetPlatform == TargetPlatform.iOS && _iosProdKey.isNotEmpty) {
+    if (defaultTargetPlatform == TargetPlatform.iOS &&
+        _iosProdKey.isNotEmpty &&
+        (kDebugMode || !_iosProdKey.startsWith('test_'))) {
       return _iosProdKey;
     }
-    return _testStoreKey;
+    return kDebugMode ? _testStoreKey : '';
   }
 
   /// Initializes RevenueCat once at startup after `Firebase.initializeApp()`.
   static Future<void> initialize({String? initialUserId}) async {
     if (_initialized || kIsWeb) return;
     final key = _apiKey;
-    if (key.isEmpty) return;
+    if (key.isEmpty || (!kDebugMode && key.startsWith('test_'))) {
+      debugPrint(
+        'RevenueCat initialization skipped: missing production API key for non-debug build.',
+      );
+      return;
+    }
 
     try {
       await Purchases.setLogLevel(kDebugMode ? LogLevel.debug : LogLevel.warn);

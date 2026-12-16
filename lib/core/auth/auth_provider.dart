@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/local/database_providers.dart';
 import '../../data/remote/firestore_sync_service.dart';
+import '../widgets/home_widget_sync_service.dart';
 
 /// Authenticated user profile.
 class AuthUser {
@@ -451,6 +452,9 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
     ref.watch(googleAuthAdapterProvider),
     emailAdapter: ref.watch(emailAuthAdapterProvider),
     onUserAuthenticated: (user, {previousUserId}) async {
+      if (previousUserId != null && previousUserId != user.id) {
+        await clearHomeWidgetData();
+      }
       db.currentUserId = user.id;
       if (previousUserId != null && previousUserId != user.id) {
         await db.claimLocalDataForUser(
@@ -465,6 +469,7 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
     },
     onSignedOut: () async {
       db.currentUserId = null;
+      await clearHomeWidgetData();
     },
     onPurgeUserData: (userId) async {
       await db.clearLocalDataForUser(userId);

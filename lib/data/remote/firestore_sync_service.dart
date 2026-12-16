@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/auth_provider.dart';
+import '../../domain/activity_subcategory.dart';
 import '../local/app_database.dart';
 import '../local/database_providers.dart';
 import '../local/tables.dart';
@@ -47,6 +48,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         userRef.collection('pets').get(),
         userRef.collection('events').get(),
         userRef.collection('reminders').get(),
+        userRef.collection('activitySubcategories').get(),
       ]).timeout(const Duration(seconds: 12));
 
       final households = <Household>[
@@ -65,12 +67,17 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         for (final doc in results[3].docs)
           _reminderFromMap(doc.id, doc.data(), fallbackUserId: userId),
       ];
+      final activitySubcategories = <ActivitySubcategory>[
+        for (final doc in results[4].docs)
+          _activitySubcategoryFromMap(doc.id, doc.data(), fallbackUserId: userId),
+      ];
 
       return UserSyncSnapshot(
         households: households,
         pets: pets,
         events: events,
         reminders: reminders,
+        activitySubcategories: activitySubcategories,
       );
     } catch (e) {
       debugPrint('Firestore pull failed for $userId: $e');
@@ -115,11 +122,17 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           .where('householdId', isEqualTo: householdId)
           .get()
           .timeout(const Duration(seconds: 12));
+      final subcategoriesFuture = ownerRef
+          .collection('activitySubcategories')
+          .where('householdId', isEqualTo: householdId)
+          .get()
+          .timeout(const Duration(seconds: 12));
 
       final householdSnap = await householdDocFuture;
       final petsSnap = await petsFuture;
       final eventsSnap = await eventsFuture;
       final remindersSnap = await remindersFuture;
+      final subcategoriesSnap = await subcategoriesFuture;
 
       final households = <Household>[
         if (householdSnap.exists && householdSnap.data() != null)
@@ -141,12 +154,17 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         for (final doc in remindersSnap.docs)
           _reminderFromMap(doc.id, doc.data(), fallbackUserId: ownerUserId),
       ];
+      final activitySubcategories = <ActivitySubcategory>[
+        for (final doc in subcategoriesSnap.docs)
+          _activitySubcategoryFromMap(doc.id, doc.data(), fallbackUserId: ownerUserId),
+      ];
 
       return UserSyncSnapshot(
         households: households,
         pets: pets,
         events: events,
         reminders: reminders,
+        activitySubcategories: activitySubcategories,
       );
     } catch (e) {
       debugPrint('Firestore shared household pull failed ($ownerUserId/$householdId): $e');
@@ -198,6 +216,14 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           ref: ownerRef.collection('events').doc(e.id),
           data: _eventToMap(e, actingUserId, omitMediaRef: oversizedMedia),
           merge: oversizedMedia,
+        ));
+      }
+      for (final subcategory in snapshot.activitySubcategories) {
+        if (subcategory.householdId != householdId) continue;
+        writes.add((
+          ref: ownerRef.collection('activitySubcategories').doc(subcategory.id),
+          data: _activitySubcategoryToMap(subcategory, actingUserId),
+          merge: false,
         ));
       }
       for (final r in snapshot.reminders) {
@@ -299,6 +325,14 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           merge: oversizedMedia,
         ));
       }
+      for (final subcategory in snapshot.activitySubcategories) {
+        if (!ownedHouseholdIds.contains(subcategory.householdId)) continue;
+        writes.add((
+          ref: userRef.collection('activitySubcategories').doc(subcategory.id),
+          data: _activitySubcategoryToMap(subcategory, userId),
+          merge: false,
+        ));
+      }
       for (final r in snapshot.reminders) {
         if (!ownedHouseholdIds.contains(r.householdId) ||
             !ownedPetIds.contains(r.petId)) {
@@ -394,6 +428,46 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     );
   }
 
+  static Map<String, dynamic> _activitySubcategoryToMap(
+    ActivitySubcategory item,
+    String userId,
+  ) => {
+    'id': item.id,
+    'householdId': item.householdId,
+    'eventType': item.eventType.name,
+    'nameEn': item.nameEn,
+    'nameTh': item.nameTh,
+    'createdBy': item.createdBy ?? userId,
+    'createdAt': Timestamp.fromDate(item.createdAt),
+    'updatedAt': Timestamp.fromDate(item.updatedAt),
+    'deletedAt': item.deletedAt != null
+        ? Timestamp.fromDate(item.deletedAt!)
+        : null,
+  };
+
+  static ActivitySubcategory _activitySubcategoryFromMap(
+    String id,
+    Map<String, dynamic> data, {
+    required String fallbackUserId,
+  }) {
+    final now = DateTime.now();
+    final typeName = data['eventType'] as String? ?? '';
+    return ActivitySubcategory(
+      id: data['id'] as String? ?? id,
+      householdId: data['householdId'] as String? ?? '',
+      eventType: EventType.values.firstWhere(
+        (type) => type.name == typeName,
+        orElse: () => EventType.note,
+      ),
+      nameEn: data['nameEn'] as String? ?? '',
+      nameTh: data['nameTh'] as String? ?? data['nameEn'] as String? ?? '',
+      createdBy: data['createdBy'] as String? ?? fallbackUserId,
+      createdAt: _parseDateTime(data['createdAt'], fallback: now),
+      updatedAt: _parseDateTime(data['updatedAt'], fallback: now),
+      deletedAt: _parseNullableDateTime(data['deletedAt']),
+    );
+  }
+
   static Map<String, dynamic> _petToMap(
     Pet p,
     String userId, {
@@ -462,7 +536,8 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     'householdId': e.householdId,
     'petId': e.petId,
     'type': e.type.name,
-    'subtype': e.subtype,
+    'subcategoryId': e.subcategoryId,
+    'subtype': e.subcategoryId,
     'occurredAt': Timestamp.fromDate(e.occurredAt),
     'title': e.title,
     'note': e.note,
@@ -494,7 +569,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
       householdId: data['householdId'] as String? ?? '',
       petId: data['petId'] as String? ?? '',
       type: type,
-      subtype: data['subtype'] as String?,
+      subtype: data['subcategoryId'] as String? ?? data['subtype'] as String?,
       occurredAt: _parseDateTime(data['occurredAt'], fallback: now),
       title: data['title'] as String? ?? '',
       note: data['note'] as String?,
@@ -517,7 +592,8 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     'petId': r.petId,
     'title': r.title,
     'eventType': r.eventType.name,
-    'subtype': r.subtype,
+    'subcategoryId': r.subcategoryId,
+    'subtype': r.subcategoryId,
     'anchor': Timestamp.fromDate(r.anchor),
     'repeatEvery': r.repeatEvery,
     'repeatUnit': r.repeatUnit,
@@ -554,7 +630,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
       petId: data['petId'] as String? ?? '',
       title: data['title'] as String? ?? '',
       eventType: eventType,
-      subtype: data['subtype'] as String?,
+      subtype: data['subcategoryId'] as String? ?? data['subtype'] as String?,
       anchor: _parseDateTime(data['anchor'], fallback: now),
       repeatEvery: (data['repeatEvery'] as num?)?.toInt(),
       repeatUnit: data['repeatUnit'] as String?,
@@ -678,13 +754,17 @@ class FirestoreSyncCoordinator {
         for (final r in remote.reminders) {
           await _db.upsertReminderFromRemote(r);
         }
+        for (final item in remote.activitySubcategories) {
+          await _db.upsertActivitySubcategoryFromRemote(item);
+        }
       });
 
       if (activeUid != null && activeUid.isNotEmpty) {
         final mergedShared = await _db.getRecordsForHousehold(entry.key);
         if (mergedShared.pets.isNotEmpty ||
             mergedShared.events.isNotEmpty ||
-            mergedShared.reminders.isNotEmpty) {
+            mergedShared.reminders.isNotEmpty ||
+            mergedShared.activitySubcategories.isNotEmpty) {
           await cloudAdapter.pushHouseholdSnapshot(
             ownerUserId: entry.value,
             householdId: entry.key,
@@ -777,7 +857,8 @@ class FirestoreSyncCoordinator {
         final sharedSnapshot = await _db.getRecordsForHousehold(entry.key);
         if (sharedSnapshot.pets.isEmpty &&
             sharedSnapshot.events.isEmpty &&
-            sharedSnapshot.reminders.isEmpty) {
+            sharedSnapshot.reminders.isEmpty &&
+            sharedSnapshot.activitySubcategories.isEmpty) {
           continue;
         }
         await adapter.pushHouseholdSnapshot(
@@ -879,6 +960,9 @@ class FirestoreSyncCoordinator {
             }
             for (final r in remote.reminders) {
               await _db.upsertReminderFromRemote(r);
+            }
+            for (final item in remote.activitySubcategories) {
+              await _db.upsertActivitySubcategoryFromRemote(item);
             }
           });
           hasRemoteHouseholds = remote.households.isNotEmpty;

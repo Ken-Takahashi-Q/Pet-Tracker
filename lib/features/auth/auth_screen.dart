@@ -14,6 +14,7 @@ import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
+import '../../data/remote/household_invite_service.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
 class AuthScreen extends ConsumerStatefulWidget {
@@ -896,14 +897,40 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        user.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: AppTheme.headingStyle(
-                          fontSize: 22,
-                          color: onSurface,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              user.displayName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: AppTheme.headingStyle(
+                                fontSize: 22,
+                                color: onSurface,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: s.editDisplayName,
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            onPressed: auth.isLoading
+                                ? null
+                                : () => _showEditDisplayNameDialog(
+                                    context,
+                                    user,
+                                  ),
+                            icon: Icon(
+                              Icons.edit_outlined,
+                              size: 18,
+                              color: subtextColor,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -1152,6 +1179,100 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
     if (confirmed == true) {
       await ref.read(authProvider.notifier).unlinkGoogleAccount();
     }
+  }
+
+  Future<void> _showEditDisplayNameDialog(
+    BuildContext context,
+    AuthUser user,
+  ) async {
+    final s = ref.read(stringsProvider);
+    final messenger = ScaffoldMessenger.of(context);
+    final updatedName = await showDialog<String>(
+      context: context,
+      builder: (_) => _EditDisplayNameDialog(
+        s: s,
+        initialName: user.displayName,
+      ),
+    );
+    if (updatedName == null || !mounted) return;
+    final trimmed = updatedName.trim();
+    if (trimmed.isEmpty || trimmed == user.displayName) return;
+
+    final ok = await ref.read(authProvider.notifier).updateDisplayName(trimmed);
+    if (!ok || !mounted) return;
+    await ref
+        .read(householdShareControllerProvider.notifier)
+        .updateCurrentUserDisplayName(trimmed);
+    if (!mounted) return;
+    messenger.showSnackBar(SnackBar(content: Text(s.displayNameSaved)));
+  }
+}
+
+class _EditDisplayNameDialog extends StatefulWidget {
+  const _EditDisplayNameDialog({
+    required this.s,
+    required this.initialName,
+  });
+
+  final AppStrings s;
+  final String initialName;
+
+  @override
+  State<_EditDisplayNameDialog> createState() => _EditDisplayNameDialogState();
+}
+
+class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialName,
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _controller.text.trim();
+    if (trimmed.isEmpty) {
+      setState(() => _error = widget.s.enterDisplayNameWarning);
+      return;
+    }
+    Navigator.of(context).pop(trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.s;
+    return AlertDialog(
+      title: Text(s.editDisplayName),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        maxLength: 60,
+        textCapitalization: TextCapitalization.words,
+        onChanged: (_) {
+          if (_error != null) setState(() => _error = null);
+        },
+        onSubmitted: (_) => _submit(),
+        decoration: InputDecoration(
+          labelText: s.displayNameLabel,
+          hintText: s.displayNameHint,
+          errorText: _error,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(s.cancel),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(s.save),
+        ),
+      ],
+    );
   }
 }
 

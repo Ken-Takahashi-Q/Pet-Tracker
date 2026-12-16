@@ -723,8 +723,8 @@ class _ExpenseDetailSheet extends StatelessWidget {
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final dateText =
         '${event.occurredAt.day} ${s.shortMonthName(event.occurredAt.month)} ${event.occurredAt.year}';
-    final subtypeLabel = event.subtype != null
-        ? presetLabelForSubtype(event.subtype!, isThai: s.isThai)
+    final subtypeLabel = event.subcategoryId != null
+        ? subcategoryNameForId(event.subcategoryId!, isThai: s.isThai)
         : null;
 
     return ClipRRect(

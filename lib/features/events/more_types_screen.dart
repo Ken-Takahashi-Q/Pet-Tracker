@@ -14,19 +14,19 @@ class MoreEventPick {
   const MoreEventPick({
     required this.type,
     required this.label,
-    this.subtype,
+    this.subcategoryId,
     this.returnHome = false,
   });
 
   const MoreEventPick.returnHome()
       : type = EventType.document,
         label = '',
-        subtype = null,
+        subcategoryId = null,
         returnHome = true;
 
   final EventType type;
   final String label;
-  final String? subtype;
+  final String? subcategoryId;
   final bool returnHome;
 }
 

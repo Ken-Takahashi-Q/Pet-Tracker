@@ -6,7 +6,7 @@ rules_version = '2';
 //
 // All user data is strictly scoped under /users/{userId}.
 // Note: /users/{userId} is a virtual namespace container (not a stored
-// document) and is denied by default; only the 4 subcollections below
+// document) and is denied by default; only the 5 subcollections below
 // are accessible to the authenticated owner (request.auth.uid == userId).
 //
 // 1. Collection: /users/{userId}/households/{householdId}
@@ -252,6 +252,7 @@ service cloud.firestore {
                'id',
                'name',
                'memberIds',
+               'petIds',
                'createdBy',
                'createdAt',
                'updatedAt',
@@ -263,6 +264,8 @@ service cloud.firestore {
              (!('memberIds' in data) ||
               data.memberIds == null ||
               isValidMemberIds(data.memberIds)) &&
+             (!('petIds' in data) ||
+              (data.petIds is list && data.petIds.size() <= 50)) &&
              isValidCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
@@ -322,6 +325,39 @@ service cloud.firestore {
              isOptionalNullableTimestamp('deletedAt');
     }
 
+    function isValidActivitySubcategory(data, userId, subcategoryId) {
+      return hasRequiredFields([
+               'id',
+               'householdId',
+               'eventType',
+               'nameEn',
+               'nameTh',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             hasOnlyAllowedFields([
+               'id',
+               'householdId',
+               'eventType',
+               'nameEn',
+               'nameTh',
+               'createdBy',
+               'createdAt',
+               'updatedAt',
+               'deletedAt'
+             ]) &&
+             isNonEmptyString(data.id, 128) &&
+             data.id == subcategoryId &&
+             isNonEmptyString(data.householdId, 128) &&
+             isValidEventType(data.eventType) &&
+             isNonEmptyString(data.nameEn, 80) &&
+             isNonEmptyString(data.nameTh, 80) &&
+             isValidCreatedBy(userId) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             isOptionalNullableTimestamp('deletedAt');
+    }
+
     function isValidEvent(data, userId, eventId) {
       return hasRequiredFields([
                'id',
@@ -339,6 +375,7 @@ service cloud.firestore {
                'petId',
                'type',
                'subtype',
+               'subcategoryId',
                'occurredAt',
                'title',
                'note',
@@ -359,6 +396,7 @@ service cloud.firestore {
              isNonEmptyString(data.petId, 128) &&
              isValidEventType(data.type) &&
              isOptionalNullableString('subtype', 100) &&
+             isOptionalNullableString('subcategoryId', 100) &&
              data.occurredAt is timestamp &&
              isNonEmptyString(data.title, 200) &&
              isOptionalNullableString('note', 2000) &&
@@ -399,6 +437,7 @@ service cloud.firestore {
                'title',
                'eventType',
                'subtype',
+               'subcategoryId',
                'anchor',
                'repeatEvery',
                'repeatUnit',
@@ -419,6 +458,7 @@ service cloud.firestore {
              isNonEmptyString(data.title, 200) &&
              isValidEventType(data.eventType) &&
              isOptionalNullableString('subtype', 100) &&
+             isOptionalNullableString('subcategoryId', 100) &&
              data.anchor is timestamp &&
              (!('repeatEvery' in data) ||
               data.repeatEvery == null ||
@@ -520,6 +560,21 @@ service cloud.firestore {
     // Collection Rules (Strict Owner-Only Scoping)
     // ===============================================================
 
+    // Per-account UI preferences (for example, the user's own pet order).
+    // These are intentionally separate from household data so each member can
+    // arrange the same shared pets independently.
+    match /users/{userId}/preferences/{preferenceId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) &&
+        preferenceId == 'petOrder' &&
+        request.resource.data.keys().hasOnly(['petIds', 'updatedAt']) &&
+        request.resource.data.keys().hasAll(['petIds', 'updatedAt']) &&
+        request.resource.data.petIds is list &&
+        request.resource.data.petIds.size() <= 100 &&
+        request.resource.data.updatedAt is timestamp;
+      allow delete: if isOwner(userId);
+    }
+
     match /users/{userId}/households/{householdId} {
       allow read: if isOwner(userId) ||
                      (isAuthenticated() &&
@@ -527,10 +582,19 @@ service cloud.firestore {
                       request.auth.uid in resource.data.memberIds);
       allow create: if isOwner(userId) &&
                        isValidHousehold(request.resource.data, userId, householdId);
-      allow update: if isOwner(userId) &&
-                       isValidHousehold(request.resource.data, userId, householdId) &&
-                       areImmutableFieldsUnchanged(['id', 'createdAt']) &&
-                       createdByNotDowngraded();
+      allow update: if (
+                         isOwner(userId) &&
+                         isValidHousehold(request.resource.data, userId, householdId) &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                         createdByNotDowngraded()
+                       ) || (
+                         isHouseholdMember(userId, householdId) &&
+                         request.resource.data.diff(resource.data).affectedKeys()
+                           .hasOnly(['petIds', 'updatedAt']) &&
+                         request.resource.data.petIds is list &&
+                         request.resource.data.petIds.size() <= 50 &&
+                         request.resource.data.updatedAt is timestamp
+                       );
       allow delete: if isOwner(userId);
     }
 
@@ -560,6 +624,34 @@ service cloud.firestore {
                        request.resource.data.householdId == resource.data.householdId &&
                        isValidEvent(request.resource.data, userId, eventId) &&
                        areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                       createdByNotDowngraded();
+      allow delete: if isOwner(userId);
+    }
+
+    match /users/{userId}/activitySubcategories/{subcategoryId} {
+      allow read: if isOwner(userId) ||
+                     isHouseholdMember(userId, resource.data.householdId);
+      allow create: if (isOwner(userId) ||
+                        isHouseholdMember(userId, request.resource.data.householdId)) &&
+                       isValidActivitySubcategory(
+                         request.resource.data,
+                         userId,
+                         subcategoryId
+                       );
+      allow update: if (isOwner(userId) ||
+                        isHouseholdMember(userId, resource.data.householdId)) &&
+                       request.resource.data.householdId == resource.data.householdId &&
+                       isValidActivitySubcategory(
+                         request.resource.data,
+                         userId,
+                         subcategoryId
+                       ) &&
+                       areImmutableFieldsUnchanged([
+                         'id',
+                         'householdId',
+                         'eventType',
+                         'createdAt'
+                       ]) &&
                        createdByNotDowngraded();
       allow delete: if isOwner(userId);
     }

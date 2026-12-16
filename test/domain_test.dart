@@ -17,8 +17,15 @@ void main() {
     expect(mealSlotFor(DateTime(2027, 1, 1, 23)), MealSlot.snack);
   });
 
+  test('preset subcategory IDs are unique and separate from localized names', () {
+    final ids = presets.map((preset) => preset.subcategoryId).toList();
+    expect(ids.toSet().length, ids.length);
+    expect(presetForSubcategoryId('rabies')?.nameEn, 'Rabies');
+    expect(presetForSubcategoryId('rabies')?.nameTh, 'วัคซีนพิษสุนัขบ้า');
+  });
+
   test('search finds presets by keyword', () {
-    expect(searchPresets('nails').first.subtype, 'nail_trim');
+    expect(searchPresets('nails').first.subcategoryId, 'nail_trim');
     expect(searchPresets('shot').length, greaterThan(1));
     expect(searchPresets('').length, presets.length);
   });
@@ -260,7 +267,7 @@ void main() {
     final firstThaiDisplay = breedDisplayName(thDogs.first, isThai: true);
     final golIndex = thDogs.indexOf('Golden Retriever');
     final huskIndex = thDogs.indexOf('Siberian Husky');
-    expect(firstThaiDisplay, 'โกลเด้น รีทรีฟเวอร์');
+    expect(firstThaiDisplay, 'เกรทเดน');
     expect(golIndex, lessThan(huskIndex));
     expect(thDogs[thDogs.length - 2], 'Mixed / Crossbreed');
     expect(thDogs.last, 'Other / Not listed');

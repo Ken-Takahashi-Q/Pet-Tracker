@@ -40,23 +40,23 @@ void main() {
 
   test('presets, searchPresets, and presetLabelForSubtype support EN and TH', () {
     expect(
-      presetLabelForSubtype('rabies', isThai: false),
+      subcategoryNameForId('rabies', isThai: false),
       'Rabies',
     );
     expect(
-      presetLabelForSubtype('rabies', isThai: true),
+      subcategoryNameForId('rabies', isThai: true),
       'วัคซีนพิษสุนัขบ้า',
     );
     expect(
-      presetLabelForSubtype('food_bag', isThai: true),
+      subcategoryNameForId('food_bag', isThai: true),
       'ค่าอาหารและขนม',
     );
 
     final thaiSearch = searchPresets('เห็บ');
-    expect(thaiSearch.any((p) => p.subtype == 'flea_tick'), isTrue);
+    expect(thaiSearch.any((p) => p.subcategoryId == 'flea_tick'), isTrue);
 
     final billSearch = searchPresets('clinic');
-    expect(billSearch.any((p) => p.subtype == 'vet_bill'), isTrue);
+    expect(billSearch.any((p) => p.subcategoryId == 'vet_bill'), isTrue);
   });
 
   testWidgets(
@@ -143,7 +143,7 @@ void main() {
         householdId: hId,
         petId: petId,
         type: EventType.expense,
-        subtype: 'food_bag',
+        subcategoryId: 'food_bag',
         title: 'Pet food & treats',
         amountMinor: 125000,
         currency: 'THB',

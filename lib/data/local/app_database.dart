@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../domain/activity_subcategory.dart';
 import '../../domain/meal.dart';
 import '../../domain/reminder_schedule.dart';
 import 'tables.dart';
@@ -27,12 +28,35 @@ class AppDatabase extends _$AppDatabase {
   /// For tests: pass an in-memory executor.
   AppDatabase.forTesting(super.executor);
 
+  /// Version of the portable JSON export format (independent of SQLite schema).
+  static const int exportSchemaVersion = 5;
+
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    onCreate: (m) async {
+      await m.createAll();
+      await customStatement('''
+        CREATE TABLE activity_subcategories (
+          id TEXT PRIMARY KEY NOT NULL,
+          household_id TEXT NOT NULL,
+          event_type TEXT NOT NULL,
+          name_en TEXT NOT NULL,
+          name_th TEXT NOT NULL,
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT,
+          FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE CASCADE
+        )
+      ''');
+      await customStatement('''
+        CREATE INDEX activity_subcategories_household_type_idx
+        ON activity_subcategories(household_id, event_type, deleted_at)
+      ''');
+    },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
         await m.addColumn(events, events.groupId);
@@ -40,6 +64,26 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) {
         await m.addColumn(reminders, reminders.leadMinutes);
         await m.addColumn(reminders, reminders.note);
+      }
+      if (from < 7) {
+        await customStatement('''
+          CREATE TABLE IF NOT EXISTS activity_subcategories (
+            id TEXT PRIMARY KEY NOT NULL,
+            household_id TEXT NOT NULL,
+            event_type TEXT NOT NULL,
+            name_en TEXT NOT NULL,
+            name_th TEXT NOT NULL,
+            created_by TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            deleted_at TEXT,
+            FOREIGN KEY (household_id) REFERENCES households(id) ON DELETE CASCADE
+          )
+        ''');
+        await customStatement('''
+          CREATE INDEX IF NOT EXISTS activity_subcategories_household_type_idx
+          ON activity_subcategories(household_id, event_type, deleted_at)
+        ''');
       }
       if (from < 6) {
         final cols = await customSelect('PRAGMA table_info(pets)').get();
@@ -64,6 +108,8 @@ class AppDatabase extends _$AppDatabase {
 
   final StreamController<void> _localChangesController =
       StreamController<void>.broadcast();
+  final StreamController<void> _subcategoryChangesController =
+      StreamController<void>.broadcast();
 
   /// Emits whenever a local mutation occurs that should be pushed to remote sync.
   Stream<void> get localChanges => _localChangesController.stream;
@@ -71,6 +117,12 @@ class AppDatabase extends _$AppDatabase {
   void _notifyLocalChange() {
     if (!_localChangesController.isClosed) {
       _localChangesController.add(null);
+    }
+  }
+
+  void _notifySubcategoryChange() {
+    if (!_subcategoryChangesController.isClosed) {
+      _subcategoryChangesController.add(null);
     }
   }
 
@@ -86,6 +138,7 @@ class AppDatabase extends _$AppDatabase {
   @override
   Future<void> close() async {
     await _localChangesController.close();
+    await _subcategoryChangesController.close();
     return super.close();
   }
 
@@ -171,6 +224,8 @@ class AppDatabase extends _$AppDatabase {
   /// without emitting local-change sync notifications.
   Future<void> clearAllLocalData() async {
     await transaction(() async {
+      await customStatement('DELETE FROM activity_subcategories');
+      _notifySubcategoryChange();
       await delete(reminders).go();
       await delete(events).go();
       await delete(pets).go();
@@ -187,6 +242,11 @@ class AppDatabase extends _$AppDatabase {
       )..where((h) => h.createdBy.equals(userId))).get();
       final householdIds = {for (final h in ownedHouseholds) h.id};
       if (householdIds.isNotEmpty) {
+        await customStatement(
+          'DELETE FROM activity_subcategories WHERE household_id IN (${List.filled(householdIds.length, '?').join(',')})',
+          householdIds.toList(),
+        );
+        _notifySubcategoryChange();
         await (delete(
           reminders,
         )..where((r) => r.householdId.isIn(householdIds))).go();
@@ -367,7 +427,7 @@ class AppDatabase extends _$AppDatabase {
     required String petId,
     required EventType type,
     required String title,
-    String? subtype,
+    String? subcategoryId,
     DateTime? occurredAt,
     String? note,
     double? value,
@@ -376,6 +436,7 @@ class AppDatabase extends _$AppDatabase {
     String? mediaRef,
     String? reminderId,
     String? groupId,
+    bool notify = true,
   }) async {
     final now = DateTime.now();
     final id = _uuid.v4();
@@ -385,7 +446,7 @@ class AppDatabase extends _$AppDatabase {
         householdId: householdId,
         petId: petId,
         type: type,
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         occurredAt: occurredAt ?? now,
         title: title,
         note: Value(note),
@@ -400,7 +461,7 @@ class AppDatabase extends _$AppDatabase {
         updatedAt: now,
       ),
     );
-    _notifyLocalChange();
+    if (notify) _notifyLocalChange();
     return id;
   }
 
@@ -557,7 +618,7 @@ class AppDatabase extends _$AppDatabase {
     required String title,
     required DateTime occurredAt,
     EventType? type,
-    String? subtype,
+    String? subcategoryId,
     String? note,
     double? value,
     int? amountMinor,
@@ -573,7 +634,7 @@ class AppDatabase extends _$AppDatabase {
         type: type != null ? Value(type) : const Value.absent(),
         title: Value(title),
         occurredAt: Value(occurredAt),
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         note: Value(note),
         value: Value(value),
         amountMinor: Value(amountMinor),
@@ -663,44 +724,74 @@ class AppDatabase extends _$AppDatabase {
         .watch();
   }
 
-  /// Completes a reminder atomically: logs an event stamped now and advances
-  /// [nextDue] (or marks one-off reminders as done). Returns the created event ID.
+  /// Finds an event created from the same reminder snapshot. This makes
+  /// completion/skip safe against double taps and stale UI snapshots.
+  Future<Event?> _eventForReminderSnapshot(Reminder reminder) {
+    return (select(events)
+          ..where(
+            (e) =>
+                e.reminderId.equals(reminder.id) &
+                e.deletedAt.isNull() &
+                e.createdAt.isBiggerOrEqualValue(reminder.updatedAt),
+          )
+          ..orderBy([(e) => OrderingTerm.desc(e.createdAt)])
+          ..limit(1))
+        .getSingleOrNull();
+  }
+
+  /// Completes a reminder atomically and idempotently.
   Future<String> completeReminder(Reminder reminder) async {
     final eventId = await transaction(() async {
+      final current = await (select(reminders)
+            ..where((r) => r.id.equals(reminder.id))
+            ..limit(1))
+          .getSingleOrNull();
+      if (current == null || current.deletedAt != null) {
+        throw StateError('Reminder no longer exists.');
+      }
+      if (current.status != ReminderStatus.active ||
+          current.nextDue != reminder.nextDue) {
+        final existing = await _eventForReminderSnapshot(reminder);
+        if (existing != null && existing.note != 'Skipped') {
+          return existing.id;
+        }
+        throw StateError('Reminder has changed. Refresh before completing it.');
+      }
+
       final now = DateTime.now();
-      final eventId = await addEvent(
-        householdId: reminder.householdId,
-        petId: reminder.petId,
-        type: reminder.eventType,
-        subtype: reminder.subtype,
-        title: reminder.title,
-        note: reminder.note,
+      final createdEventId = await addEvent(
+        householdId: current.householdId,
+        petId: current.petId,
+        type: current.eventType,
+        subcategoryId: current.subcategoryId,
+        title: current.title,
+        note: current.note,
         occurredAt: now,
-        reminderId: reminder.id,
+        reminderId: current.id,
+        notify: false,
       );
 
-      final every = reminder.repeatEvery;
-      final unit = reminder.repeatUnit;
+      final every = current.repeatEvery;
+      final unit = current.repeatUnit;
       if (every != null && every > 0 && unit != null) {
         final nextDue = advanceReminderDate(
-          reminder.nextDue,
+          current.nextDue,
           every,
           unit,
-          anchorDay: reminder.anchor.day,
+          anchorDay: current.anchor.day,
         );
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(nextDue: Value(nextDue), updatedAt: Value(now)),
         );
       } else {
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(
             status: const Value(ReminderStatus.done),
             updatedAt: Value(now),
           ),
         );
       }
-
-      return eventId;
+      return createdEventId;
     });
     _notifyLocalChange();
     return eventId;
@@ -775,7 +866,7 @@ class AppDatabase extends _$AppDatabase {
     required String petId,
     required String title,
     required EventType eventType,
-    String? subtype,
+    String? subcategoryId,
     required DateTime nextDue,
     int? repeatEvery,
     String? repeatUnit,
@@ -792,7 +883,7 @@ class AppDatabase extends _$AppDatabase {
         petId: petId,
         title: title,
         eventType: eventType,
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         anchor: nextDue,
         repeatEvery: Value(repeatEvery),
         repeatUnit: Value(repeatUnit),
@@ -828,7 +919,7 @@ class AppDatabase extends _$AppDatabase {
     required String petId,
     required String title,
     required EventType eventType,
-    String? subtype,
+    String? subcategoryId,
     required DateTime nextDue,
     int? repeatEvery,
     String? repeatUnit,
@@ -843,7 +934,7 @@ class AppDatabase extends _$AppDatabase {
         petId: Value(petId),
         title: Value(title),
         eventType: Value(eventType),
-        subtype: Value(subtype),
+        subtype: Value(subcategoryId),
         anchor: Value(nextDue),
         nextDue: Value(nextDue),
         repeatEvery: Value(repeatEvery),
@@ -859,44 +950,59 @@ class AppDatabase extends _$AppDatabase {
     _notifyLocalChange();
   }
 
-  /// Skips the current occurrence: logs a skipped event for an honest record
-  /// and advances [nextDue] (or marks one-off reminders as done).
+  /// Skips the current occurrence atomically and idempotently.
   Future<String> skipReminder(Reminder reminder) async {
     final eventId = await transaction(() async {
+      final current = await (select(reminders)
+            ..where((r) => r.id.equals(reminder.id))
+            ..limit(1))
+          .getSingleOrNull();
+      if (current == null || current.deletedAt != null) {
+        throw StateError('Reminder no longer exists.');
+      }
+      if (current.status != ReminderStatus.active ||
+          current.nextDue != reminder.nextDue) {
+        final existing = await _eventForReminderSnapshot(reminder);
+        if (existing != null && existing.note == 'Skipped') {
+          return existing.id;
+        }
+        throw StateError('Reminder has changed. Refresh before skipping it.');
+      }
+
       final now = DateTime.now();
-      final eventId = await addEvent(
-        householdId: reminder.householdId,
-        petId: reminder.petId,
-        type: reminder.eventType,
-        subtype: reminder.subtype,
-        title: reminder.title,
+      final createdEventId = await addEvent(
+        householdId: current.householdId,
+        petId: current.petId,
+        type: current.eventType,
+        subcategoryId: current.subcategoryId,
+        title: current.title,
         note: 'Skipped',
         occurredAt: now,
-        reminderId: reminder.id,
+        reminderId: current.id,
+        notify: false,
       );
 
-      final every = reminder.repeatEvery;
-      final unit = reminder.repeatUnit;
+      final every = current.repeatEvery;
+      final unit = current.repeatUnit;
       if (every != null && every > 0 && unit != null) {
         final nextDue = advanceReminderDate(
-          reminder.nextDue,
+          current.nextDue,
           every,
           unit,
-          anchorDay: reminder.anchor.day,
+          anchorDay: current.anchor.day,
         );
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(nextDue: Value(nextDue), updatedAt: Value(now)),
         );
       } else {
-        await (update(reminders)..where((r) => r.id.equals(reminder.id))).write(
+        await (update(reminders)..where((r) => r.id.equals(current.id))).write(
           RemindersCompanion(
             status: const Value(ReminderStatus.done),
             updatedAt: Value(now),
           ),
         );
       }
-
-      return eventId;
+      return createdEventId;
     });
     _notifyLocalChange();
     return eventId;
@@ -974,7 +1080,7 @@ class AppDatabase extends _$AppDatabase {
       petId: petId,
       type: EventType.meal,
       title: mealSlotFor(when).label,
-      subtype: pet.foodPortion,
+      subcategoryId: pet.foodPortion,
       occurredAt: when,
     );
   }
@@ -1008,6 +1114,12 @@ class AppDatabase extends _$AppDatabase {
                 )
                 ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
               .get();
+    final subcategoryRows = scopedIds.isEmpty
+        ? const <QueryRow>[]
+        : await customSelect(
+            'SELECT * FROM activity_subcategories WHERE household_id IN (${List.filled(scopedIds.length, '?').join(',')}) AND deleted_at IS NULL',
+            variables: scopedIds.map(Variable.withString).toList(),
+          ).get();
     final reminderRows = scopedIds.isEmpty
         ? const <Reminder>[]
         : await (select(reminders)
@@ -1018,7 +1130,7 @@ class AppDatabase extends _$AppDatabase {
               .get();
 
     final payload = <String, dynamic>{
-      'schemaVersion': schemaVersion,
+      'schemaVersion': exportSchemaVersion,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'households': [
         for (final h in householdRows)
@@ -1058,7 +1170,8 @@ class AppDatabase extends _$AppDatabase {
             'householdId': e.householdId,
             'petId': e.petId,
             'type': e.type.name,
-            'subtype': e.subtype,
+            'subcategoryId': e.subcategoryId,
+            'subtype': e.subcategoryId,
             'occurredAt': e.occurredAt.toUtc().toIso8601String(),
             'title': e.title,
             'note': e.note,
@@ -1071,6 +1184,18 @@ class AppDatabase extends _$AppDatabase {
             'updatedAt': e.updatedAt.toUtc().toIso8601String(),
           },
       ],
+      'activitySubcategories': [
+        for (final row in subcategoryRows)
+          {
+            'id': row.read<String>('id'),
+            'householdId': row.read<String>('household_id'),
+            'eventType': row.read<String>('event_type'),
+            'nameEn': row.read<String>('name_en'),
+            'nameTh': row.read<String>('name_th'),
+            'createdAt': row.read<String>('created_at'),
+            'updatedAt': row.read<String>('updated_at'),
+          },
+      ],
       'reminders': [
         for (final r in reminderRows)
           {
@@ -1079,7 +1204,8 @@ class AppDatabase extends _$AppDatabase {
             'petId': r.petId,
             'title': r.title,
             'eventType': r.eventType.name,
-            'subtype': r.subtype,
+            'subcategoryId': r.subcategoryId,
+            'subtype': r.subcategoryId,
             'anchor': r.anchor.toUtc().toIso8601String(),
             'repeatEvery': r.repeatEvery,
             'repeatUnit': r.repeatUnit,
@@ -1107,6 +1233,7 @@ class AppDatabase extends _$AppDatabase {
         pets: [],
         events: [],
         reminders: [],
+        activitySubcategories: [],
       );
     }
 
@@ -1119,6 +1246,7 @@ class AppDatabase extends _$AppDatabase {
         pets: [],
         events: [],
         reminders: [],
+        activitySubcategories: [],
       );
     }
     final householdIds = {for (final h in householdRows) h.id};
@@ -1137,6 +1265,10 @@ class AppDatabase extends _$AppDatabase {
               ))
               .get();
 
+    final subcategoryRows = await customSelect(
+      'SELECT * FROM activity_subcategories WHERE household_id IN (${List.filled(householdIds.length, '?').join(',')})',
+      variables: householdIds.map(Variable.withString).toList(),
+    ).get();
     final reminderRows = petIds.isEmpty
         ? const <Reminder>[]
         : await (select(reminders)..where(
@@ -1151,6 +1283,7 @@ class AppDatabase extends _$AppDatabase {
       pets: petRows,
       events: eventRows,
       reminders: reminderRows,
+      activitySubcategories: subcategoryRows.map(_activitySubcategoryFromRow).toList(),
     );
   }
 
@@ -1180,6 +1313,10 @@ class AppDatabase extends _$AppDatabase {
                     e.petId.isIn(petIds),
               ))
               .get();
+    final subcategoryRows = await customSelect(
+      'SELECT * FROM activity_subcategories WHERE household_id = ?',
+      variables: [Variable.withString(householdId)],
+    ).get();
     final reminderRows = petIds.isEmpty
         ? const <Reminder>[]
         : await (select(reminders)..where(
@@ -1193,6 +1330,7 @@ class AppDatabase extends _$AppDatabase {
       pets: petRows,
       events: eventRows,
       reminders: reminderRows,
+      activitySubcategories: subcategoryRows.map(_activitySubcategoryFromRow).toList(),
     );
   }
 
@@ -1208,6 +1346,224 @@ class AppDatabase extends _$AppDatabase {
       return;
     }
     await into(households).insertOnConflictUpdate(remote);
+  }
+
+  /// Live list of active custom subcategories for a household and event type.
+  Stream<List<ActivitySubcategory>> watchActivitySubcategories(
+    String householdId, {
+    EventType? type,
+  }) {
+    final sql = StringBuffer('''
+      SELECT id, household_id, event_type, name_en, name_th, created_by,
+             created_at, updated_at, deleted_at
+      FROM activity_subcategories
+      WHERE household_id = ? AND deleted_at IS NULL
+    ''');
+    final variables = <Variable<Object>>[Variable.withString(householdId)];
+    if (type != null) {
+      sql.write(' AND event_type = ?');
+      variables.add(Variable.withString(type.name));
+    }
+    sql.write(' ORDER BY name_en COLLATE NOCASE');
+    return _watchActivitySubcategories(sql.toString(), variables);
+  }
+
+  Stream<List<ActivitySubcategory>> _watchActivitySubcategories(
+    String sql,
+    List<Variable<Object>> variables,
+  ) async* {
+    Future<List<ActivitySubcategory>> readRows() async {
+      final rows = await customSelect(sql, variables: variables).get();
+      return rows.map(_activitySubcategoryFromRow).toList();
+    }
+
+    yield await readRows();
+    await for (final _ in _subcategoryChangesController.stream) {
+      yield await readRows();
+    }
+  }
+
+  ActivitySubcategory _activitySubcategoryFromRow(QueryRow row) {
+    final typeName = row.read<String>('event_type');
+    final deletedAt = row.readNullable<String>('deleted_at');
+    return ActivitySubcategory(
+      id: row.read<String>('id'),
+      householdId: row.read<String>('household_id'),
+      eventType: EventType.values.firstWhere(
+        (type) => type.name == typeName,
+        orElse: () => EventType.note,
+      ),
+      nameEn: row.read<String>('name_en'),
+      nameTh: row.read<String>('name_th'),
+      createdBy: row.readNullable<String>('created_by'),
+      createdAt: DateTime.parse(row.read<String>('created_at')),
+      updatedAt: DateTime.parse(row.read<String>('updated_at')),
+      deletedAt: deletedAt == null ? null : DateTime.parse(deletedAt),
+    );
+  }
+
+  Future<ActivitySubcategory?> getActivitySubcategory(String id) async {
+    final row = await customSelect(
+      'SELECT * FROM activity_subcategories WHERE id = ? AND deleted_at IS NULL LIMIT 1',
+      variables: [Variable.withString(id)],
+    ).getSingleOrNull();
+    return row == null ? null : _activitySubcategoryFromRow(row);
+  }
+
+  Future<String> addActivitySubcategory({
+    required String householdId,
+    required EventType eventType,
+    required String nameEn,
+    required String nameTh,
+  }) async {
+    final en = nameEn.trim();
+    final th = nameTh.trim().isEmpty ? en : nameTh.trim();
+    if (en.isEmpty) throw ArgumentError('English name is required.');
+    if (en.length > 80 || th.length > 80) {
+      throw ArgumentError('Subcategory names must be 80 characters or fewer.');
+    }
+    await _validateActivitySubcategoryName(
+      householdId: householdId,
+      eventType: eventType,
+      nameEn: en,
+      nameTh: th,
+    );
+    final now = DateTime.now().toUtc();
+    final id = _uuid.v4();
+    await customStatement(
+      '''INSERT INTO activity_subcategories
+      (id, household_id, event_type, name_en, name_th, created_by, created_at, updated_at, deleted_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)''',
+      [
+        id,
+        householdId,
+        eventType.name,
+        en,
+        th,
+        currentUserId,
+        now.toIso8601String(),
+        now.toIso8601String(),
+      ],
+    );
+    _notifySubcategoryChange();
+    _notifyLocalChange();
+    return id;
+  }
+
+  Future<void> _validateActivitySubcategoryName({
+    required String householdId,
+    required EventType eventType,
+    required String nameEn,
+    required String nameTh,
+    String? excludingId,
+  }) async {
+    final rows = await customSelect(
+      '''SELECT id, name_en, name_th FROM activity_subcategories
+      WHERE household_id = ? AND event_type = ? AND deleted_at IS NULL''',
+      variables: [
+        Variable.withString(householdId),
+        Variable.withString(eventType.name),
+      ],
+    ).get();
+    for (final row in rows) {
+      if (row.read<String>('id') == excludingId) continue;
+      final sameEn =
+          row.read<String>('name_en').toLowerCase() == nameEn.toLowerCase();
+      final sameTh =
+          row.read<String>('name_th').toLowerCase() == nameTh.toLowerCase();
+      if (sameEn || sameTh) {
+        throw StateError('A subcategory with this name already exists.');
+      }
+    }
+  }
+
+  Future<void> renameActivitySubcategory({
+    required String id,
+    required String nameEn,
+    required String nameTh,
+  }) async {
+    final current = await customSelect(
+      'SELECT household_id, event_type FROM activity_subcategories WHERE id = ? AND deleted_at IS NULL',
+      variables: [Variable.withString(id)],
+    ).getSingleOrNull();
+    if (current == null) throw StateError('Subcategory no longer exists.');
+    final en = nameEn.trim();
+    final th = nameTh.trim().isEmpty ? en : nameTh.trim();
+    if (en.isEmpty) throw ArgumentError('English name is required.');
+    if (en.length > 80 || th.length > 80) {
+      throw ArgumentError('Subcategory names must be 80 characters or fewer.');
+    }
+    final householdId = current.read<String>('household_id');
+    final typeName = current.read<String>('event_type');
+    final type = EventType.values.firstWhere((e) => e.name == typeName);
+    await _validateActivitySubcategoryName(
+      householdId: householdId,
+      eventType: type,
+      nameEn: en,
+      nameTh: th,
+      excludingId: id,
+    );
+    await customStatement(
+      'UPDATE activity_subcategories SET name_en = ?, name_th = ?, updated_at = ? WHERE id = ?',
+      [
+        en,
+        th,
+        DateTime.now().toUtc().toIso8601String(),
+        id,
+      ],
+    );
+    _notifySubcategoryChange();
+    _notifyLocalChange();
+  }
+
+  Future<void> softDeleteActivitySubcategory(String id) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await customStatement(
+      'UPDATE activity_subcategories SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+      [
+        now,
+        now,
+        id,
+      ],
+    );
+    _notifySubcategoryChange();
+    _notifyLocalChange();
+  }
+
+  Future<void> upsertActivitySubcategoryFromRemote(
+    ActivitySubcategory remote,
+  ) async {
+    final existing = await customSelect(
+      'SELECT updated_at FROM activity_subcategories WHERE id = ? LIMIT 1',
+      variables: [Variable.withString(remote.id)],
+    ).getSingleOrNull();
+    if (existing != null &&
+        DateTime.parse(existing.read<String>('updated_at'))
+            .isAfter(remote.updatedAt)) {
+      return;
+    }
+    await customStatement(
+      '''INSERT INTO activity_subcategories
+      (id, household_id, event_type, name_en, name_th, created_by, created_at, updated_at, deleted_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        household_id=excluded.household_id, event_type=excluded.event_type,
+        name_en=excluded.name_en, name_th=excluded.name_th,
+        created_by=excluded.created_by, created_at=excluded.created_at,
+        updated_at=excluded.updated_at, deleted_at=excluded.deleted_at''',
+      [
+        remote.id,
+        remote.householdId,
+        remote.eventType.name,
+        remote.nameEn,
+        remote.nameTh,
+        remote.createdBy,
+        remote.createdAt.toUtc().toIso8601String(),
+        remote.updatedAt.toUtc().toIso8601String(),
+        remote.deletedAt?.toUtc().toIso8601String(),
+      ],
+    );
+    _notifySubcategoryChange();
   }
 
   /// Watches the active household row by [householdId].
@@ -1290,7 +1646,16 @@ class AppDatabase extends _$AppDatabase {
           .write(
             RemindersCompanion(deletedAt: Value(now), updatedAt: Value(now)),
           );
+      await customStatement(
+        'UPDATE activity_subcategories SET deleted_at = ?, updated_at = ? WHERE household_id = ? AND deleted_at IS NULL',
+        [
+          now.toUtc().toIso8601String(),
+          now.toUtc().toIso8601String(),
+          householdId,
+        ],
+      );
     });
+    _notifySubcategoryChange();
     _notifyLocalChange();
   }
 
@@ -1337,6 +1702,17 @@ class AppDatabase extends _$AppDatabase {
   }
 }
 
+/// Stable domain-facing names for the legacy Drift `subtype` columns.
+/// The SQLite column is intentionally retained to avoid a destructive migration;
+/// its values are identifiers, never localized display names.
+extension EventSubcategoryId on Event {
+  String? get subcategoryId => subtype;
+}
+
+extension ReminderSubcategoryId on Reminder {
+  String? get subcategoryId => subtype;
+}
+
 /// Snapshot of a user's local/remote records used for sync.
 class UserSyncSnapshot {
   const UserSyncSnapshot({
@@ -1344,13 +1720,15 @@ class UserSyncSnapshot {
     required this.pets,
     required this.events,
     required this.reminders,
+    this.activitySubcategories = const [],
   });
 
   final List<Household> households;
   final List<Pet> pets;
   final List<Event> events;
   final List<Reminder> reminders;
+  final List<ActivitySubcategory> activitySubcategories;
 
-  bool get isEmpty =>
-      households.isEmpty && pets.isEmpty && events.isEmpty && reminders.isEmpty;
+  bool get isEmpty => households.isEmpty && pets.isEmpty && events.isEmpty &&
+      reminders.isEmpty && activitySubcategories.isEmpty;
 }

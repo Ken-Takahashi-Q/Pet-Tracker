@@ -123,7 +123,7 @@ class Events extends Table {
   TextColumn get petId => text().references(Pets, #id)();
   TextColumn get type => textEnum<EventType>()();
   TextColumn get subtype =>
-      text().nullable()(); // preset, e.g. rabies, nail_trim, or meal portion
+      text().nullable()(); // legacy SQL name; stores a stable subcategory ID
   DateTimeColumn get occurredAt => dateTime()();
   TextColumn get title => text()();
   TextColumn get note => text().nullable()();
@@ -152,7 +152,7 @@ class Reminders extends Table {
   TextColumn get title => text()();
   TextColumn get eventType =>
       textEnum<EventType>()(); // type created on completion
-  TextColumn get subtype => text().nullable()();
+  TextColumn get subtype => text().nullable()(); // legacy SQL name; stores a stable subcategory ID
   DateTimeColumn get anchor =>
       dateTime()(); // first due date; later dates computed from it
   IntColumn get repeatEvery => integer().nullable()(); // null = one-off
