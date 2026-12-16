@@ -59,6 +59,7 @@ Future<void> clearHomeWidgetData() async {
       await HomeWidget.saveWidgetData<String>(key, '');
     }
     await HomeWidget.saveWidgetData<int>('pet_count', 0);
+    await HomeWidget.saveWidgetData<bool>('is_pro', false);
     await HomeWidget.saveWidgetData<bool>('breakfast_done', false);
     await HomeWidget.saveWidgetData<bool>('lunch_done', false);
     await HomeWidget.saveWidgetData<bool>('dinner_done', false);
