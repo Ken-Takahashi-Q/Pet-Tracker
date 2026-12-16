@@ -34,9 +34,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
   String? _nameError;
   String? _nameFeedback;
 
-  bool _sendingRequest = false;
   String? _joinError;
-  String? _joinFeedback;
   String? _requestActionError;
   bool _copiedFeedback = false;
 
@@ -211,36 +209,27 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
         _joinError = s.householdInviteErrorMessage(
           HouseholdInviteError.invalidCode,
         );
-        _joinFeedback = null;
       });
       return false;
     }
-    setState(() {
-      _sendingRequest = true;
-      _joinError = null;
-      _joinFeedback = null;
-    });
-    try {
-      final result = await ref
-          .read(householdShareControllerProvider.notifier)
-          .sendJoinRequest(raw);
-      if (!mounted) return false;
-      if (!result.ok) {
-        setState(() {
-          _joinError = s.householdInviteErrorMessage(
-            result.error ?? HouseholdInviteError.codeNotFound,
-          );
-        });
-      } else {
-        HapticFeedback.mediumImpact();
-        _codeController.clear();
-        setState(() => _joinFeedback = s.inviteRequestSent);
-        return true;
-      }
+
+    setState(() => _joinError = null);
+    final result = await ref
+        .read(householdShareControllerProvider.notifier)
+        .sendJoinRequest(raw);
+    if (!mounted) return false;
+    if (!result.ok) {
+      setState(() {
+        _joinError = s.householdInviteErrorMessage(
+          result.error ?? HouseholdInviteError.codeNotFound,
+        );
+      });
       return false;
-    } finally {
-      if (mounted) setState(() => _sendingRequest = false);
     }
+
+    HapticFeedback.mediumImpact();
+    _codeController.clear();
+    return true;
   }
 
   Future<void> _showJoinHomeModal(AppStrings s) async {
@@ -248,7 +237,6 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     _codeController.clear();
     setState(() {
       _joinError = null;
-      _joinFeedback = null;
     });
     await showModalBottomSheet<void>(
       context: context,
