@@ -1,3 +1,7 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -170,24 +174,90 @@ class PetOrderNotifier extends StateNotifier<List<String>> {
   final String? _userId;
   static const String _legacyKey = 'pet_order_v1';
   bool _userChanged = false;
+  int _localRevision = 0;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _remoteSub;
 
   String get _key => 'pet_order_${_userId ?? 'guest'}';
+
+  DocumentReference<Map<String, dynamic>>? get _remoteRef {
+    final userId = _userId;
+    if (userId == null || userId.isEmpty || Firebase.apps.isEmpty) return null;
+    if (FirebaseAuth.instance.currentUser?.uid != userId) return null;
+    return FirebaseFirestore.instance
+        .collection('users')
+        .doc(userId)
+        .collection('preferences')
+        .doc('petOrder');
+  }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
     if (_userChanged || !mounted) return;
-    final stored = prefs.getStringList(_key) ?? prefs.getStringList(_legacyKey);
+
+    // Never fall back to the old global key for signed-in accounts: doing so
+    // caused one account's order to leak into another account on the same device.
+    final stored = prefs.getStringList(_key) ??
+        (_userId == null ? prefs.getStringList(_legacyKey) : null);
     if (stored != null && stored.isNotEmpty) {
       state = List<String>.unmodifiable(stored);
+    }
+
+    final remoteRef = _remoteRef;
+    if (remoteRef == null) return;
+    final revisionAtSubscribe = _localRevision;
+    _remoteSub = remoteRef.snapshots().listen(
+      (snapshot) async {
+        if (!mounted) return;
+        if (!snapshot.exists) {
+          // Migrate a pre-existing local order once, or create the cloud
+          // preference on the first reorder from this device.
+          if (state.isNotEmpty || _localRevision > revisionAtSubscribe) {
+            await _writeRemote(remoteRef, state);
+          }
+          return;
+        }
+        final rawIds = snapshot.data()?['petIds'];
+        final ids = rawIds is List
+            ? rawIds.whereType<String>().toList(growable: false)
+            : const <String>[];
+        state = List<String>.unmodifiable(ids);
+        await prefs.setStringList(_key, ids);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Pet order sync listen failed: $error');
+      },
+    );
+  }
+
+  Future<void> _writeRemote(
+    DocumentReference<Map<String, dynamic>> remoteRef,
+    List<String> ids,
+  ) async {
+    try {
+      await remoteRef.set({
+        'petIds': ids,
+        'updatedAt': FieldValue.serverTimestamp(),
+      }, SetOptions(merge: true));
+    } catch (error) {
+      debugPrint('Pet order sync write failed: $error');
     }
   }
 
   Future<void> setOrder(List<String> orderedIds) async {
     _userChanged = true;
+    _localRevision++;
     final next = List<String>.unmodifiable(orderedIds);
     state = next;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_key, next);
+    final remoteRef = _remoteRef;
+    if (remoteRef != null) await _writeRemote(remoteRef, next);
+  }
+
+  @override
+  void dispose() {
+    _remoteSub?.cancel();
+    super.dispose();
   }
 }
 
