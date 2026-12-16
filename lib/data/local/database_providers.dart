@@ -159,77 +159,74 @@ final activeHouseholdStreamProvider = StreamProvider<Household?>((ref) async* {
   yield* db.watchHousehold(householdId);
 });
 
-/// Persists user-defined pet ordering per account across launches.
+/// Persists pet ordering at household scope so every household member
+/// observes the same order on every signed-in device.
 final petOrderProvider =
     StateNotifierProvider<PetOrderNotifier, List<String>>((ref) {
-  final userId = ref.watch(authProvider.select((s) => s.user?.id));
-  return PetOrderNotifier(userId);
+  final householdId = ref.watch(localHouseholdIdProvider).valueOrNull;
+  final db = ref.watch(appDatabaseProvider);
+  return PetOrderNotifier(householdId, db);
 });
 
 class PetOrderNotifier extends StateNotifier<List<String>> {
-  PetOrderNotifier([this._userId]) : super(const []) {
-    _load();
+  PetOrderNotifier(this._householdId, this._db) : super(const []) {
+    if (_householdId != null && _householdId!.isNotEmpty) _load();
   }
 
-  final String? _userId;
-  static const String _legacyKey = 'pet_order_v1';
+  final String? _householdId;
+  final AppDatabase _db;
   bool _userChanged = false;
   int _localRevision = 0;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _remoteSub;
 
-  String get _key => 'pet_order_${_userId ?? 'guest'}';
+  String get _key => 'pet_order_household_${_householdId ?? 'none'}';
 
-  DocumentReference<Map<String, dynamic>>? get _remoteRef {
-    final userId = _userId;
-    if (userId == null || userId.isEmpty || Firebase.apps.isEmpty) return null;
-    if (FirebaseAuth.instance.currentUser?.uid != userId) return null;
+  Future<DocumentReference<Map<String, dynamic>>?> _remoteRef() async {
+    final householdId = _householdId;
+    if (householdId == null || householdId.isEmpty || Firebase.apps.isEmpty) {
+      return null;
+    }
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+    final household = await _db.getHousehold(householdId);
+    final ownerUserId = household?.createdBy;
+    if (ownerUserId == null || ownerUserId.isEmpty) return null;
     return FirebaseFirestore.instance
         .collection('users')
-        .doc(userId)
-        .collection('preferences')
-        .doc('petOrder');
+        .doc(ownerUserId)
+        .collection('households')
+        .doc(householdId);
   }
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    if (_userChanged || !mounted) return;
-
-    // Never fall back to the old global key for signed-in accounts: doing so
-    // caused one account's order to leak into another account on the same device.
-    final stored = prefs.getStringList(_key) ??
-        (_userId == null ? prefs.getStringList(_legacyKey) : null);
+    if (!mounted || _userChanged) return;
+    final stored = prefs.getStringList(_key);
     if (stored != null && stored.isNotEmpty) {
       state = List<String>.unmodifiable(stored);
     }
 
-    final remoteRef = _remoteRef;
-    if (remoteRef == null) return;
+    final remoteRef = await _remoteRef();
+    if (!mounted || remoteRef == null) return;
     final revisionAtSubscribe = _localRevision;
-    _remoteSub = remoteRef.snapshots().listen(
-      (snapshot) async {
-        if (!mounted) return;
-        // Firestore emits a cache snapshot before the server snapshot. Do not
-        // treat a cache miss as a missing cloud preference and overwrite data.
-        if (snapshot.metadata.isFromCache && !snapshot.exists) return;
-        if (!snapshot.exists) {
-          // Migrate a pre-existing local order once, or create the cloud
-          // preference on the first reorder from this device.
-          if (state.isNotEmpty || _localRevision > revisionAtSubscribe) {
-            await _writeRemote(remoteRef, state);
-          }
-          return;
+    _remoteSub = remoteRef.snapshots().listen((snapshot) async {
+      if (!mounted) return;
+      if (snapshot.metadata.isFromCache && !snapshot.exists) return;
+      if (!snapshot.exists) {
+        if (state.isNotEmpty || _localRevision > revisionAtSubscribe) {
+          await _writeRemote(remoteRef, state);
         }
-        final rawIds = snapshot.data()?['petIds'];
-        final ids = rawIds is List
-            ? rawIds.whereType<String>().toList(growable: false)
-            : const <String>[];
-        state = List<String>.unmodifiable(ids);
-        await prefs.setStringList(_key, ids);
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        debugPrint('Pet order sync listen failed: $error');
-      },
-    );
+        return;
+      }
+      final rawIds = snapshot.data()?['petIds'];
+      final ids = rawIds is List
+          ? rawIds.whereType<String>().toList(growable: false)
+          : const <String>[];
+      state = List<String>.unmodifiable(ids);
+      await prefs.setStringList(_key, ids);
+    }, onError: (Object error, StackTrace stackTrace) {
+      debugPrint('Household pet order sync listen failed: $error');
+    });
   }
 
   Future<void> _writeRemote(
@@ -237,12 +234,12 @@ class PetOrderNotifier extends StateNotifier<List<String>> {
     List<String> ids,
   ) async {
     try {
-      await remoteRef.set({
+      await remoteRef.update({
         'petIds': ids,
         'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true));
+      });
     } catch (error) {
-      debugPrint('Pet order sync write failed: $error');
+      debugPrint('Household pet order sync write failed: $error');
     }
   }
 
@@ -253,7 +250,7 @@ class PetOrderNotifier extends StateNotifier<List<String>> {
     state = next;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList(_key, next);
-    final remoteRef = _remoteRef;
+    final remoteRef = await _remoteRef();
     if (remoteRef != null) await _writeRemote(remoteRef, next);
   }
 
