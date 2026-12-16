@@ -622,6 +622,7 @@ class _AppShellState extends ConsumerState<AppShell>
                         ),
                     ],
                   ),
+                ),
               ),
             ),
           );
