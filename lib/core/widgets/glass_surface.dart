@@ -2,9 +2,10 @@ import 'dart:ui';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Real-time Gaussian frosted glass surface (one live BackdropFilter per card,
-/// so blur follows scrolling/paging instead of a shared cached backdrop) used across cards, chips, headers,
-/// and sheets with lightweight translucent tinting and subtle border framing.
+/// Shared live backdrop for glass cards. A single key lets Flutter reuse the
+/// backdrop capture across moving cards instead of rasterizing each blur alone.
+final BackdropKey _glassBackdropKey = BackdropKey();
+
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
@@ -76,7 +77,8 @@ class GlassSurface extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radius,
         child: enableBlur
-            ? BackdropFilter.grouped(
+            ? BackdropFilter(
+                backdropKey: _glassBackdropKey,
                 filter: ImageFilter.blur(
                   sigmaX: blurSigma,
                   sigmaY: blurSigma,
