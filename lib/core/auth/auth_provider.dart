@@ -452,6 +452,9 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
     ref.watch(googleAuthAdapterProvider),
     emailAdapter: ref.watch(emailAuthAdapterProvider),
     onUserAuthenticated: (user, {previousUserId}) async {
+      if (previousUserId != null && previousUserId != user.id) {
+        await clearHomeWidgetData();
+      }
       db.currentUserId = user.id;
       if (previousUserId != null && previousUserId != user.id) {
         await db.claimLocalDataForUser(
