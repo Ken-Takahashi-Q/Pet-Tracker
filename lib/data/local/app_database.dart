@@ -1226,6 +1226,28 @@ class AppDatabase extends _$AppDatabase {
   /// Returns local records (including soft-deleted rows) strictly owned by
   /// [userId] within households owned by [userId]. Invited households and any
   /// foreign rows are excluded so they are never pushed to `users/{userId}`.
+  /// Live pets whose household is neither created by [userId] nor listed in
+  /// [sharedHouseholdIds]. `pushUserSnapshot` only uploads owned households,
+  /// so these pets are never backed up to Firestore.
+  Future<List<Pet>> getUnsyncablePets(
+    String userId, {
+    Set<String> sharedHouseholdIds = const <String>{},
+  }) async {
+    if (userId.isEmpty) return const <Pet>[];
+    final owned = await (select(
+      households,
+    )..where((h) => h.createdBy.equals(userId))).get();
+    final okIds = <String>{
+      for (final h in owned) h.id,
+      ...sharedHouseholdIds,
+    };
+    final query = select(pets)..where((p) => p.deletedAt.isNull());
+    if (okIds.isNotEmpty) {
+      query.where((p) => p.householdId.isNotIn(okIds));
+    }
+    return query.get();
+  }
+
   Future<UserSyncSnapshot> getAllRecordsForUser(String userId) async {
     if (userId.isEmpty) {
       return const UserSyncSnapshot(

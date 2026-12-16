@@ -380,6 +380,24 @@ class AppStrings {
       : 'All pets, events, and reminders saved on this device will stay intact. If you signed in with Email earlier, your Email session will be restored.';
   String get unlinkAction => isThai ? 'ยกเลิกการเชื่อมต่อ' : 'Unlink';
   String get deleteAccount => isThai ? 'ลบบัญชี' : 'Delete account';
+  String get backupComplete =>
+      isThai ? 'สำรองข้อมูลเสร็จแล้ว' : 'Backup complete';
+  String get backupIncompleteWarning => isThai
+      ? 'ยังสำรองไม่เสร็จ ข้อมูลล่าสุดอาจอยู่บนเครื่องนี้เท่านั้น'
+      : 'Backup not finished - latest changes may exist only on this device';
+  String get cloudBackup => isThai ? 'สำรองข้อมูลบนคลาวด์' : 'Cloud backup';
+  String backupSyncedAt(String time) =>
+      isThai ? 'สำรองแล้ว · $time' : 'Backed up · $time';
+  String get backupSyncing => isThai ? 'กำลังสำรองข้อมูล…' : 'Backing up…';
+  String get backupWaiting => isThai
+      ? 'รอสำรองข้อมูล · อย่าลบแอปตอนนี้'
+      : 'Waiting to back up · keep the app installed';
+  String get backupProblem => isThai
+      ? 'สำรองไม่สำเร็จ จะลองใหม่เอง · แตะเพื่อลองตอนนี้'
+      : 'Backup failed, retrying · tap to retry now';
+  String backupUnsyncablePets(int n) => isThai
+      ? '$n ตัวยังไม่ถูกสำรอง (บ้านไม่ได้ผูกกับบัญชีนี้)'
+      : '$n pet(s) not backed up (household not linked to this account)';
   String get deleteAccountConfirmTitle =>
       isThai ? 'ลบบัญชีของคุณ?' : 'Delete your account?';
   String get deleteAccountConfirmBody => isThai

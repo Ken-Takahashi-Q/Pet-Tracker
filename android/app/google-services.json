@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "837973006192-dcftlutd0hjvt20uk010kv34h2shiupp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "work.highbridge.pettracker",
+            "certificate_hash": "496e666eb2e0ffda0024f7852699eab9a623ae2d"
+          }
+        },
+        {
           "client_id": "837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com",
           "client_type": 3
         }
