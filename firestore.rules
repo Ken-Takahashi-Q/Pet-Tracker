@@ -252,6 +252,7 @@ service cloud.firestore {
                'id',
                'name',
                'memberIds',
+               'petIds',
                'createdBy',
                'createdAt',
                'updatedAt',
@@ -263,6 +264,8 @@ service cloud.firestore {
              (!('memberIds' in data) ||
               data.memberIds == null ||
               isValidMemberIds(data.memberIds)) &&
+             (!('petIds' in data) ||
+              (data.petIds is list && data.petIds.size() <= 50)) &&
              isValidCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
@@ -579,10 +582,19 @@ service cloud.firestore {
                       request.auth.uid in resource.data.memberIds);
       allow create: if isOwner(userId) &&
                        isValidHousehold(request.resource.data, userId, householdId);
-      allow update: if isOwner(userId) &&
-                       isValidHousehold(request.resource.data, userId, householdId) &&
-                       areImmutableFieldsUnchanged(['id', 'createdAt']) &&
-                       createdByNotDowngraded();
+      allow update: if (
+                         isOwner(userId) &&
+                         isValidHousehold(request.resource.data, userId, householdId) &&
+                         areImmutableFieldsUnchanged(['id', 'createdAt']) &&
+                         createdByNotDowngraded()
+                       ) || (
+                         isHouseholdMember(userId, householdId) &&
+                         request.resource.data.diff(resource.data).affectedKeys()
+                           .hasOnly(['petIds', 'updatedAt']) &&
+                         request.resource.data.petIds is list &&
+                         request.resource.data.petIds.size() <= 50 &&
+                         request.resource.data.updatedAt is timestamp
+                       );
       allow delete: if isOwner(userId);
     }
 
