@@ -76,7 +76,7 @@ class GlassSurface extends StatelessWidget {
       child: ClipRRect(
         borderRadius: radius,
         child: enableBlur
-            ? BackdropFilter(
+            ? BackdropFilter.grouped(
                 filter: ImageFilter.blur(
                   sigmaX: blurSigma,
                   sigmaY: blurSigma,
