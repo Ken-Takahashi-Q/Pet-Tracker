@@ -398,16 +398,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       onTap: () => context.push(AppRoutes.household),
                     ),
                     _SettingsTile(
-                      icon: Icons.category_outlined,
-                      title: s.isThai ? 'หมวดย่อยกิจกรรม' : 'Activity subcategories',
-                      subtitle: s.isThai
-                          ? 'เพิ่มและแก้ไขหมวดบันทึกของคุณ'
-                          : 'Create and rename your activity categories',
-                      onSurface: onSurface,
-                      subtextColor: subtextColor,
-                      onTap: () => context.push(AppRoutes.subcategories),
-                    ),
-                    _SettingsTile(
                       icon: Icons.workspace_premium_outlined,
                       title: s.subscription,
                       subtitle: s.subscriptionSubtitle,
