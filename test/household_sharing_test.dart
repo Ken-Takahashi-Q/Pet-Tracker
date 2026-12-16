@@ -1022,7 +1022,8 @@ void main() {
       );
     });
 
-    // 1 home & not subscribed: invitation code input and pending requests remain visible.
+    // 1 home & not subscribed: Premium banner is visible, and Add home opens
+    // the invite-code modal instead of showing the form inline.
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -1034,16 +1035,21 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Subscribe to join more homes'), findsNothing);
+    expect(find.text('Premium membership'), findsOneWidget);
     expect(find.text('Pending join requests'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Send invitation by 6-letter code'),
+      find.text('Add home'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Send invitation by 6-letter code'), findsOneWidget);
+    await tester.tap(find.text('Add home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Join a home'), findsOneWidget);
     expect(find.text('Send request'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
 
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, 500));
+    await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
 
@@ -1082,19 +1088,16 @@ void main() {
 
     expect(find.text('Pending join requests'), findsNothing);
 
-    // Join card is still shown (dimmed) but covered by a Subscribe button.
+    // At the free two-home limit the Premium banner remains available and
+    // Add home routes to the subscription modal instead of the join form.
     await tester.scrollUntilVisible(
-      find.text('Subscribe to join more homes'),
+      find.text('Premium membership'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Send invitation by 6-letter code'), findsOneWidget);
-    expect(find.text('Send request'), findsOneWidget);
-    expect(find.text('Subscribe to join more homes'), findsOneWidget);
-
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Subscribe to join more homes'));
+    expect(find.text('Add home'), findsOneWidget);
+    expect(find.text('Premium membership'), findsOneWidget);
+    await tester.tap(find.text('Premium membership'));
     await tester.pumpAndSettle();
 
     expect(find.text('More than 1 photo per activity'), findsOneWidget);
