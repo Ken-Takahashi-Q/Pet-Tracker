@@ -48,6 +48,34 @@ Future<void> registerHomeWidgetCallback() async {
   }
 }
 
+/// Clears all account-specific widget data and displays a neutral sign-in state.
+Future<void> clearHomeWidgetData() async {
+  if (kIsWeb) return;
+  try {
+    for (final key in [
+      'account_id', 'household_id', 'pet_id', 'pet_name', 'pet_count',
+      'breakfast_done', 'lunch_done', 'dinner_done', 'snack_count',
+      'water_count', 'weight_label', 'next_reminder_text',
+    ]) {
+      await HomeWidget.saveWidgetData<String>(key, '');
+    }
+    await HomeWidget.saveWidgetData<int>('pet_count', 0);
+    await HomeWidget.saveWidgetData<bool>('breakfast_done', false);
+    await HomeWidget.saveWidgetData<bool>('lunch_done', false);
+    await HomeWidget.saveWidgetData<bool>('dinner_done', false);
+    await HomeWidget.saveWidgetData<int>('snack_count', 0);
+    await HomeWidget.saveWidgetData<int>('water_count', 0);
+    await HomeWidget.saveWidgetData<String>('pet_name', 'Sign in to Pet Tracker');
+    await HomeWidget.saveWidgetData<String>(
+      'next_reminder_text',
+      'Sign in to view your pets',
+    );
+    await HomeWidget.updateWidget(androidName: kAndroidWidgetProviderName);
+  } catch (e) {
+    debugPrint('HomeWidget clear skipped: $e');
+  }
+}
+
 /// Pushes the active pet's daily care summary into the native Home Screen Widget.
 Future<void> syncHomeWidgetData({
   required String? householdId,
@@ -61,6 +89,20 @@ Future<void> syncHomeWidgetData({
 }) async {
   if (kIsWeb) return;
   try {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    String? accountId;
+    final rawAuth = prefs.getString('auth_user_v1');
+    if (rawAuth != null && rawAuth.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawAuth);
+        if (decoded is Map<String, dynamic>) {
+          accountId = decoded['id'] as String?;
+        }
+      } catch (_) {}
+    }
+    await HomeWidget.saveWidgetData<String>('account_id', accountId ?? '');
+    await HomeWidget.saveWidgetData<String>('household_id', householdId ?? '');
     final activePets = pets.where((p) => p.passedAwayAt == null).toList();
     if (activePets.isEmpty) {
       await HomeWidget.saveWidgetData<String>('household_id', householdId ?? '');
@@ -207,6 +249,27 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
   final isPro = await HomeWidget.getWidgetData<bool>('is_pro') ?? false;
   final action = uri.queryParameters['type'];
   final householdId = await HomeWidget.getWidgetData<String>('household_id');
+  final widgetAccountId =
+      await HomeWidget.getWidgetData<String>('account_id') ?? '';
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  String? signedInAccountId;
+  final rawAuth = prefs.getString('auth_user_v1');
+  if (rawAuth != null && rawAuth.isNotEmpty) {
+    try {
+      final decoded = jsonDecode(rawAuth);
+      if (decoded is Map<String, dynamic>) {
+        signedInAccountId = decoded['id'] as String?;
+      }
+    } catch (_) {}
+  }
+  if (signedInAccountId == null ||
+      signedInAccountId.isEmpty ||
+      widgetAccountId.isEmpty ||
+      signedInAccountId != widgetAccountId) {
+    await clearHomeWidgetData();
+    return;
+  }
   final savedPetId =
       uri.queryParameters['petId'] ??
       await HomeWidget.getWidgetData<String>('pet_id');
@@ -235,6 +298,19 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
     final pets = await db.watchPets(householdId).first;
     final activePets = pets.where((p) => p.passedAwayAt == null).toList();
     if (activePets.isEmpty) return;
+    final orderedIds =
+        prefs.getStringList('pet_order_household_$householdId') ?? const [];
+    final rank = <String, int>{
+      for (var i = 0; i < orderedIds.length; i++) orderedIds[i]: i,
+    };
+    activePets.sort((a, b) {
+      final ai = rank[a.id];
+      final bi = rank[b.id];
+      if (ai != null && bi != null) return ai.compareTo(bi);
+      if (ai != null) return -1;
+      if (bi != null) return 1;
+      return a.createdAt.compareTo(b.createdAt);
+    });
 
     var targetPet = activePets
             .where((p) => p.id == savedPetId)
