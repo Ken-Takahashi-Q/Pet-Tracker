@@ -64,6 +64,66 @@
           ]
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:837973006192:android:b3846f25b16a2d032da1b5",
+        "android_client_info": {
+          "package_name": "work.highbridge.pettracker.dev"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "837973006192-1mfr0lua325aqqdfi7qsh9fm9luqp2lu.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "work.highbridge.pettracker.dev",
+            "certificate_hash": "eaef458db3cee32aece68db807397e92bcd8a06a"
+          }
+        },
+        {
+          "client_id": "837973006192-b5nga1rmb4psaa9v4f4rd99v5853lrvh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "work.highbridge.pettracker.dev",
+            "certificate_hash": "81eb0c04430303615d248e977bb68ab320e046dd"
+          }
+        },
+        {
+          "client_id": "837973006192-ff7o47da3jb1503550ecvl4a6im04b9p.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "work.highbridge.pettracker.dev",
+            "certificate_hash": "496e666eb2e0ffda0024f7852699eab9a623ae2d"
+          }
+        },
+        {
+          "client_id": "837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyApq-En-oXUr0TDwLWG1PZoq_DNQNRde8Q"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "837973006192-k6u1djpotmm3ki6f08h9f7avbsrosn7s.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "work.highbridge.pettracker"
+              }
+            }
+          ]
+        }
+      }
     }
   ],
   "configuration_version": "1"
