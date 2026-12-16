@@ -53,9 +53,8 @@ Future<void> clearHomeWidgetData() async {
   if (kIsWeb) return;
   try {
     for (final key in [
-      'account_id', 'household_id', 'pet_id', 'pet_name', 'pet_count',
-      'breakfast_done', 'lunch_done', 'dinner_done', 'snack_count',
-      'water_count', 'weight_label', 'next_reminder_text',
+      'account_id', 'household_id', 'pet_id', 'pet_name',
+      'weight_label', 'next_reminder_text',
     ]) {
       await HomeWidget.saveWidgetData<String>(key, '');
     }
