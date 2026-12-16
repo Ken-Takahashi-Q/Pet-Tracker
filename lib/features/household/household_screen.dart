@@ -224,7 +224,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
       final result = await ref
           .read(householdShareControllerProvider.notifier)
           .sendJoinRequest(raw);
-      if (!mounted) return;
+      if (!mounted) return false;
       if (!result.ok) {
         setState(() {
           _joinError = s.householdInviteErrorMessage(
@@ -244,6 +244,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
   }
 
   Future<void> _showJoinHomeModal(AppStrings s) async {
+    var modalSending = false;
     _codeController.clear();
     setState(() {
       _joinError = null;
@@ -328,15 +329,15 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                     width: double.infinity,
                     height: 48,
                     child: FilledButton(
-                      onPressed: _sendingRequest
+                      onPressed: modalSending
                           ? null
                           : () async {
-                              setSheetState(() {});
+                              setSheetState(() => modalSending = true);
                               final sent = await _sendRequest(s);
                               if (sent && sheetContext.mounted) {
                                 Navigator.of(sheetContext).pop();
                               } else if (sheetContext.mounted) {
-                                setSheetState(() {});
+                                setSheetState(() => modalSending = false);
                               }
                             },
                       style: FilledButton.styleFrom(
@@ -346,7 +347,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                           borderRadius: BorderRadius.circular(18),
                         ),
                       ),
-                      child: _sendingRequest
+                      child: modalSending
                           ? const SizedBox(
                               width: 18,
                               height: 18,
