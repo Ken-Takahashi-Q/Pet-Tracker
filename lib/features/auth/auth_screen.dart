@@ -1042,51 +1042,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.cloud_done_outlined,
-                        color: AppColors.secondary,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              s.syncReadyTitle,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              s.syncReadySubtitle,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: subtextColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  _BackupButton(enabled: !auth.isLoading),
-                  Divider(
-                    height: 28,
-                    thickness: 1,
-                    color: subtextColor.withValues(alpha: 0.25),
-                  ),
-                  BackupStatusLine(s: s),
-                  const SizedBox(height: 10),
-                  SelectableText(
-                    '${s.accountUidLabel}: ${user.id}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: subtextColor,
-                    ),
+                  _BackupCard(
+                    enabled: !auth.isLoading,
+                    userId: user.id,
                   ),
                 ],
               ),
