@@ -509,6 +509,27 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                             ],
                           ),
                         ),
+                        if (!kBillingPurchaseEnabled) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.peach.withValues(alpha: 0.24),
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              s.comingSoonBadge,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: onSurface,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
                         Icon(Icons.chevron_right_rounded, color: subtextColor),
                       ],
                     ),

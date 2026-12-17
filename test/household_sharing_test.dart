@@ -1049,8 +1049,11 @@ void main() {
 
     expect(find.text('Up to 3 photos per activity'), findsOneWidget);
     expect(find.text('Be in 4 homes'), findsOneWidget);
+    expect(find.text('Coming soon'), findsWidgets);
+    expect(find.text('Upgrade to Pro'), findsNothing);
+    expect(find.text('Restore purchases'), findsNothing);
 
-    await tester.tap(find.text('Close'));
+    Navigator.of(tester.element(find.text('Be in 4 homes'))).pop();
     await tester.pumpAndSettle();
   });
 
@@ -1164,8 +1167,11 @@ void main() {
 
     expect(find.text('Up to 3 photos per activity'), findsOneWidget);
     expect(find.text('Be in 4 homes'), findsOneWidget);
+    expect(find.text('Coming soon'), findsWidgets);
+    expect(find.text('Upgrade to Pro'), findsNothing);
+    expect(find.text('Restore purchases'), findsNothing);
 
-    await tester.tap(find.text('Close'));
+    Navigator.of(tester.element(find.text('Be in 4 homes'))).pop();
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());

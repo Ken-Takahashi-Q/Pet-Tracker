@@ -36,9 +36,11 @@ class _SubscriptionModalSheetState
   @override
   void initState() {
     super.initState();
-    Future.microtask(
-      () => ref.read(subscriptionControllerProvider.notifier).refresh(),
-    );
+    if (kBillingPurchaseEnabled) {
+      Future.microtask(
+        () => ref.read(subscriptionControllerProvider.notifier).refresh(),
+      );
+    }
   }
 
   Package? _resolvePackage(SubscriptionState sub, _PlanChoice choice) {
@@ -197,10 +199,36 @@ class _SubscriptionModalSheetState
                           fontWeight: FontWeight.w800,
                         ),
                       ),
+                    )
+                  else if (!kBillingPurchaseEnabled)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.peach.withValues(alpha: 0.24),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Text(
+                        s.comingSoonBadge,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: onSurface,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
                 ],
               ),
-
+              if (!kBillingPurchaseEnabled) ...[
+                const SizedBox(height: 8),
+                Text(
+                  s.subscriptionModalSubtitle,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: subtextColor,
+                  ),
+                ),
+              ],
               const SizedBox(height: 10),
               _CompactProPerksCard(
                 perks: [
@@ -232,6 +260,32 @@ class _SubscriptionModalSheetState
                     icon: const Icon(Icons.manage_accounts_outlined, size: 18),
                     label: Text(
                       s.proManageSubscription,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ),
+              ] else if (!kBillingPurchaseEnabled) ...[
+                Text(
+                  s.subscriptionComingSoon,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: subtextColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: FilledButton.icon(
+                    onPressed: null,
+                    style: FilledButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    icon: const Icon(Icons.schedule_rounded, size: 18),
+                    label: Text(
+                      s.comingSoonBadge,
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                   ),
@@ -314,40 +368,28 @@ class _SubscriptionModalSheetState
                   ),
                 ),
               ],
-              const SizedBox(height: 2),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                    ),
-                    onPressed: sub.isLoading ? null : _handleRestore,
-                    child: Text(
-                      s.proRestorePurchases,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: subtextColor,
-                        fontWeight: FontWeight.w700,
+              if (kBillingPurchaseEnabled) ...[
+                const SizedBox(height: 2),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                      ),
+                      onPressed: sub.isLoading ? null : _handleRestore,
+                      child: Text(
+                        s.proRestorePurchases,
+                        style: theme.textTheme.labelMedium?.copyWith(
+                          color: subtextColor,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      visualDensity: VisualDensity.compact,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                    ),
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: Text(
-                      s.close,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: subtextColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

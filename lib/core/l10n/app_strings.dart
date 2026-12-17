@@ -831,8 +831,9 @@ class AppStrings {
       ? 'สลับดูแลสัตว์เลี้ยงระหว่างบ้านได้ไม่จำกัดเกิน 2 บ้าน'
       : 'Join and switch between more than 2 shared homes seamlessly.';
   String get subscriptionComingSoon => isThai
-      ? 'แผนสมาชิกพรีเมียมจะเปิดให้บริการเร็วๆ นี้'
-      : 'Pro plans are coming soon.';
+      ? 'แผนสมาชิกพรีเมียมจะเปิดให้บริการเร็ว ๆ นี้'
+      : 'Premium plans are coming soon.';
+  String get comingSoonBadge => isThai ? 'เร็ว ๆ นี้' : 'Coming soon';
   String get proActiveBadge => isThai ? 'ใช้งานอยู่' : 'ACTIVE';
   String get proManageSubscription =>
       isThai ? 'จัดการการสมัครสมาชิก' : 'Manage subscription';

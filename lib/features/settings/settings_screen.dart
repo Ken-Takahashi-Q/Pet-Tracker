@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
 import '../../core/auth/auth_provider.dart';
+import '../../core/billing/revenuecat_service.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/theme/app_theme.dart';
@@ -365,7 +366,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                     _SettingsTile(
                       icon: Icons.workspace_premium_outlined,
                       title: s.subscription,
-                      subtitle: s.subscriptionSubtitle,
+                      subtitle: kBillingPurchaseEnabled
+                          ? s.subscriptionSubtitle
+                          : s.subscriptionComingSoon,
                       onSurface: onSurface,
                       subtextColor: subtextColor,
                       onTap: () => showSubscriptionModal(context),

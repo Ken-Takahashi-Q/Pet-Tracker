@@ -8,6 +8,15 @@ import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 
 import '../auth/auth_provider.dart';
 
+/// Whether live subscription checkout & plan pricing are enabled in the UI.
+/// Defaults to `false` ("Coming soon" mode) until Google Play Billing &
+/// RevenueCat products are configured; enable later by setting default to
+/// `true` or passing `--dart-define=ENABLE_BILLING=true`.
+const bool kBillingPurchaseEnabled = bool.fromEnvironment(
+  'ENABLE_BILLING',
+  defaultValue: false,
+);
+
 /// RevenueCat entitlement identifier configured in the dashboard.
 const String kPetTrackerProEntitlement = 'pet_tracker_pro';
 
@@ -43,7 +52,7 @@ class RevenueCatConfig {
 
   /// Initializes RevenueCat once at startup after `Firebase.initializeApp()`.
   static Future<void> initialize({String? initialUserId}) async {
-    if (_initialized || kIsWeb) return;
+    if (_initialized || kIsWeb || !kBillingPurchaseEnabled) return;
     final key = _apiKey;
     if (key.isEmpty || (!kDebugMode && key.startsWith('test_'))) {
       debugPrint(
