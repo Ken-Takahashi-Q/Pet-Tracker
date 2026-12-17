@@ -22,6 +22,14 @@
           }
         },
         {
+          "client_id": "837973006192-7oige2cas2d2rj7ucsgp5vkk4e2dui77.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "work.highbridge.pettracker",
+            "certificate_hash": "30b213d3946ba330e60bdbdcbbb10c8f174416a1"
+          }
+        },
+        {
           "client_id": "837973006192-bgr5r4r4k2tadmeutlcu7auovkrisfu3.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
@@ -79,6 +87,14 @@
           "android_info": {
             "package_name": "work.highbridge.pettracker.dev",
             "certificate_hash": "eaef458db3cee32aece68db807397e92bcd8a06a"
+          }
+        },
+        {
+          "client_id": "837973006192-4jvc8jsej6hvfojtvg7u7kqv990a3b8s.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "work.highbridge.pettracker.dev",
+            "certificate_hash": "30b213d3946ba330e60bdbdcbbb10c8f174416a1"
           }
         },
         {
