@@ -86,6 +86,7 @@ Future<void> syncHomeWidgetData({
   required String weightUnit,
   required bool isPro,
   String? preferredPetId,
+  String? householdName,
 }) async {
   if (kIsWeb) return;
   try {
@@ -103,6 +104,9 @@ Future<void> syncHomeWidgetData({
     }
     await HomeWidget.saveWidgetData<String>('account_id', accountId ?? '');
     await HomeWidget.saveWidgetData<String>('household_id', householdId ?? '');
+    if (householdName != null) {
+      await HomeWidget.saveWidgetData<String>('household_name', householdName);
+    }
     final activePets = pets.where((p) => p.passedAwayAt == null).toList();
     if (activePets.isEmpty) {
       await HomeWidget.saveWidgetData<String>('household_id', householdId ?? '');
@@ -270,6 +274,15 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
     await clearHomeWidgetData();
     return;
   }
+  if (action == 'next_household') {
+    await _switchWidgetHousehold(
+      currentHouseholdId: householdId,
+      accountId: signedInAccountId,
+      isPro: isPro,
+    );
+    return;
+  }
+
   final savedPetId =
       uri.queryParameters['petId'] ??
       await HomeWidget.getWidgetData<String>('pet_id');
@@ -417,6 +430,68 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
     );
   } catch (e) {
     debugPrint('HomeWidget background action failed: $e');
+  } finally {
+    await db.close();
+  }
+}
+
+/// Cycles to the next cached household from the Android widget and
+/// persists the same selection key used by [SelectedHouseholdNotifier].
+Future<void> _switchWidgetHousehold({
+  required String? currentHouseholdId,
+  required String accountId,
+  required bool isPro,
+}) async {
+  final rawIds = await HomeWidget.getWidgetData<String>('household_ids');
+  final rawNames = await HomeWidget.getWidgetData<String>('household_names');
+  if (rawIds == null || rawIds.isEmpty) return;
+
+  List<String> ids;
+  List<String> names;
+  try {
+    ids = (jsonDecode(rawIds) as List<dynamic>).cast<String>();
+    names = rawNames == null
+        ? <String>[]
+        : (jsonDecode(rawNames) as List<dynamic>).cast<String>();
+  } catch (_) {
+    return;
+  }
+  if (ids.length < 2) return;
+
+  final currentIndex = ids.indexOf(currentHouseholdId ?? '');
+  final nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % ids.length;
+  final nextHouseholdId = ids[nextIndex];
+  final nextHouseholdName =
+      nextIndex < names.length ? names[nextIndex] : 'My household';
+
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString('selected_household_$accountId', nextHouseholdId);
+
+  final db = AppDatabase();
+  try {
+    db.currentUserId = accountId;
+    final pets = await db.watchPets(nextHouseholdId).first;
+    final activePets = pets.where((pet) => pet.passedAwayAt == null).toList();
+    final todayEvents = await db.watchTodayEvents(nextHouseholdId).first;
+    final reminders =
+        await db.watchUpcomingReminders(nextHouseholdId).first;
+    final latestWeight = activePets.isEmpty
+        ? null
+        : await db.watchLatestWeight(activePets.first.id).first;
+
+    await syncHomeWidgetData(
+      householdId: nextHouseholdId,
+      pets: pets,
+      todayEvents: todayEvents,
+      upcomingReminders: reminders,
+      latestWeight: latestWeight,
+      weightUnit: await HomeWidget.getWidgetData<String>('weight_unit') ?? 'kg',
+      isPro: isPro,
+      preferredPetId: activePets.firstOrNull?.id,
+      householdName: nextHouseholdName,
+    );
+  } catch (e) {
+    debugPrint('HomeWidget household switch failed: $e');
   } finally {
     await db.close();
   }
