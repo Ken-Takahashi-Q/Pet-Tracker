@@ -1042,48 +1042,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _BackupCard(
-                    enabled: !auth.isLoading,
-                    userId: user.id,
-                  ),
+                  _BackupCard(enabled: !auth.isLoading, userId: user.id),
                 ],
               ),
             ),
           ),
-        const SizedBox(height: 18),
-        FadeSlideIn(
-          delay: const Duration(milliseconds: 100),
-          child: PressableScale(
-            onTap: auth.isLoading
-                ? null
-                : () => ref.read(authProvider.notifier).signOut(),
-            child: GlassSurface(
-              borderRadius: 24,
-              padding: const EdgeInsets.symmetric(vertical: 15),
-              child: Center(
-                child: Text(
-                  s.signOut,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.overdue,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        Center(
-          child: TextButton(
-            onPressed: auth.isLoading
-                ? null
-                : () => confirmDeleteAccount(context, ref),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.overdue,
-            ),
-            child: Text(s.deleteAccount),
-          ),
-        ),
       ],
     );
   }

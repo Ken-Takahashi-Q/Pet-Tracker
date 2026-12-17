@@ -371,8 +371,7 @@ class AppStrings {
       : 'Link your Google account anytime. All data saved on this device will stay safely linked to your account.';
   String get connectGoogleButton =>
       isThai ? 'เชื่อมต่อบัญชี Google' : 'Connect Google account';
-  String get backupNowButton =>
-      isThai ? 'สำรองข้อมูลตอนนี้' : 'Back up now';
+  String get backupNowButton => isThai ? 'สำรองข้อมูลตอนนี้' : 'Back up now';
   String get backupButtonRunning =>
       isThai ? 'กำลังสำรองข้อมูล...' : 'Backing up...';
   String get accountUidLabel => isThai ? 'รหัสบัญชี' : 'Account ID';
@@ -441,9 +440,8 @@ class AppStrings {
       : 'Email not verified yet. Please click the link in your inbox first.';
   String get useAnotherAccount =>
       isThai ? 'ใช้บัญชีอื่น' : 'Use another account';
-  String get syncReadyTitle => isThai
-      ? 'เชื่อมต่อการซิงค์คลาวด์แล้ว'
-      : 'Cloud sync connected';
+  String get syncReadyTitle =>
+      isThai ? 'เชื่อมต่อการซิงค์คลาวด์แล้ว' : 'Cloud sync connected';
   String get syncReadySubtitle => isThai
       ? 'ข้อมูลสัตว์เลี้ยง กิจกรรม และการแจ้งเตือนถูกเก็บในเครื่องและสำรองซิงค์ขึ้นคลาวด์อัตโนมัติ'
       : 'Your pets, activities, and reminders are stored locally and synced to the cloud automatically.';
@@ -690,9 +688,8 @@ class AppStrings {
   String get removeMember => isThai ? 'นำออก' : 'Remove';
   String get joinAHome =>
       isThai ? 'ส่งคำขอเข้าร่วมบ้าน' : 'Send invitation by 6-letter code';
-  String get enterInviteCodeHint => isThai
-      ? 'กรอกรหัส 6 ตัวอักษร'
-      : 'Enter 6-letter code';
+  String get enterInviteCodeHint =>
+      isThai ? 'กรอกรหัส 6 ตัวอักษร' : 'Enter 6-letter code';
   String get sendInvitationRequest =>
       isThai ? 'ส่งคำขอเข้าร่วม' : 'Send request';
   String get inviteRequestSent => isThai
@@ -825,13 +822,14 @@ class AppStrings {
   String get subscriptionModalSubtitle => isThai
       ? 'ปลดล็อกฟีเจอร์เพิ่มเติมสำหรับการดูแลสัตว์เลี้ยงและบ้าน'
       : 'Unlock extra capacity for pet memories and shared homes.';
-  String get proFeatureMultiPhotoTitle =>
-      isThai ? 'เพิ่มรูปภาพได้สูงสุด 3 รูปต่อกิจกรรม' : 'Up to 3 photos per activity';
+  String get proFeatureMultiPhotoTitle => isThai
+      ? 'เพิ่มรูปภาพได้สูงสุด 3 รูปต่อกิจกรรม'
+      : 'Up to 3 photos per activity';
   String get proFeatureMultiPhotoDesc => isThai
       ? 'แนบรูปภาพได้สูงสุด 3 รูปในแต่ละกิจกรรมและบันทึกความทรงจำ'
       : 'Attach up to 3 photos to every timeline event and milestone.';
   String get proFeatureMultiHomeTitle =>
-      isThai ? 'เข้าร่วมได้มากกว่า 2 บ้าน' : 'Be in 2+ homes';
+      isThai ? 'เข้าร่วมได้ 4 บ้าน' : 'Be in 4 homes';
   String get proFeatureMultiHomeDesc => isThai
       ? 'สลับดูแลสัตว์เลี้ยงระหว่างบ้านได้ไม่จำกัดเกิน 2 บ้าน'
       : 'Join and switch between more than 2 shared homes seamlessly.';
@@ -859,20 +857,21 @@ class AppStrings {
   String get proPlanMonthlyTitle => isThai ? 'รายเดือน' : 'Monthly';
   String get proPlanMonthlySub =>
       isThai ? 'ยกเลิกได้ทุกเมื่อ' : 'Cancel anytime';
-  String get proPlanLifetimeTitle =>
-      isThai ? 'ซื้อขาด (ตลอดชีพ)' : 'Lifetime';
+  String get proPlanLifetimeTitle => isThai ? 'ซื้อขาด (ตลอดชีพ)' : 'Lifetime';
   String get proPlanLifetimeSub => isThai
       ? 'จ่ายครั้งเดียว ใช้ฟีเจอร์ Pro ตลอดไป'
       : 'One-time purchase · Pro forever';
   String get proStartTrialCta =>
       isThai ? 'เริ่มทดลองใช้ฟรี 7 วัน' : 'Start 7-day free trial';
-  String get proContinueCta => isThai ? 'สมัคร Pet-Tracker Pro' : 'Upgrade to Pro';
+  String get proContinueCta =>
+      isThai ? 'สมัคร Pet-Tracker Pro' : 'Upgrade to Pro';
   String get proUpgradeCta =>
       isThai ? 'อัปเกรดเป็น Pet-Tracker Pro' : 'Upgrade to Pro';
   String get proRestorePurchases =>
       isThai ? 'กู้คืนการซื้อ' : 'Restore purchases';
-  String get proPurchaseSuccess =>
-      isThai ? 'เปิดใช้งาน Pet-Tracker Pro แล้ว' : 'Welcome to Pet-Tracker Pro!';
+  String get proPurchaseSuccess => isThai
+      ? 'เปิดใช้งาน Pet-Tracker Pro แล้ว'
+      : 'Welcome to Pet-Tracker Pro!';
   String get proRestoreSuccess =>
       isThai ? 'กู้คืนสิทธิ์ Pro เรียบร้อยแล้ว' : 'Pro subscription restored.';
   String get proRestoreNoneFound => isThai
