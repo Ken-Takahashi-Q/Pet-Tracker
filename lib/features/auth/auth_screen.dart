@@ -15,7 +15,7 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
-import '../../core/widgets/backup_status_line.dart';
+import '../../data/remote/sync_status.dart';
 import '../../data/remote/firestore_sync_service.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
@@ -43,8 +43,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
   Timer? _resendCooldownTimer;
   int _resendCooldown = 0;
 
-  static final RegExp _emailPattern =
-      RegExp(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$');
+  static final RegExp _emailPattern = RegExp(
+    r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$',
+  );
 
   @override
   void initState() {
@@ -77,13 +78,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
 
   void _syncVerificationPolling(String? pendingEmail) {
     if (pendingEmail != null) {
-      _verificationPollTimer ??= Timer.periodic(
-        const Duration(seconds: 3),
-        (_) {
-          if (!mounted) return;
-          ref.read(authProvider.notifier).checkEmailVerification();
-        },
-      );
+      _verificationPollTimer ??= Timer.periodic(const Duration(seconds: 3), (
+        _,
+      ) {
+        if (!mounted) return;
+        ref.read(authProvider.notifier).checkEmailVerification();
+      });
     } else {
       _verificationPollTimer?.cancel();
       _verificationPollTimer = null;
@@ -97,21 +97,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
   void _startResendCooldown() {
     _resendCooldownTimer?.cancel();
     setState(() => _resendCooldown = 30);
-    _resendCooldownTimer = Timer.periodic(
-      const Duration(seconds: 1),
-      (timer) {
-        if (!mounted) {
-          timer.cancel();
-          return;
-        }
-        if (_resendCooldown <= 1) {
-          timer.cancel();
-          setState(() => _resendCooldown = 0);
-        } else {
-          setState(() => _resendCooldown -= 1);
-        }
-      },
-    );
+    _resendCooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldown <= 1) {
+        timer.cancel();
+        setState(() => _resendCooldown = 0);
+      } else {
+        setState(() => _resendCooldown -= 1);
+      }
+    });
   }
 
   void _handleEmailFocusChange() {
@@ -139,8 +136,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
       emailError = null;
     }
 
-    final passwordError =
-        password.trim().length < 6 ? s.enterPasswordWarning : null;
+    final passwordError = password.trim().length < 6
+        ? s.enterPasswordWarning
+        : null;
 
     if (emailError != null || passwordError != null) {
       setState(() {
@@ -174,16 +172,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         canPop: false,
         child: Scaffold(
           body: AmbientBackground(
-            child: SafeArea(
-              child: TodayLoadingSkeleton(),
-            ),
+            child: SafeArea(child: TodayLoadingSkeleton()),
           ),
         ),
       );
     }
 
-    final canPop = GoRouter.maybeOf(context)?.canPop() ??
-        Navigator.of(context).canPop();
+    final canPop =
+        GoRouter.maybeOf(context)?.canPop() ?? Navigator.of(context).canPop();
     final allowBack = user != null && canPop;
 
     return PopScope(
@@ -246,8 +242,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                minHeight:
-                    (constraints.maxHeight - 48).clamp(0.0, double.infinity),
+                minHeight: (constraints.maxHeight - 48).clamp(
+                  0.0,
+                  double.infinity,
+                ),
               ),
               child: Center(
                 child: ConstrainedBox(
@@ -271,20 +269,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                                 subtextColor: subtextColor,
                               )
                             : _showEmailForm
-                                ? _buildEmailFormStep(
-                                    theme: theme,
-                                    s: s,
-                                    auth: auth,
-                                    onSurface: onSurface,
-                                    subtextColor: subtextColor,
-                                  )
-                                : _buildChoiceStep(
-                                    theme: theme,
-                                    s: s,
-                                    auth: auth,
-                                    onSurface: onSurface,
-                                    subtextColor: subtextColor,
-                                  ),
+                            ? _buildEmailFormStep(
+                                theme: theme,
+                                s: s,
+                                auth: auth,
+                                onSurface: onSurface,
+                                subtextColor: subtextColor,
+                              )
+                            : _buildChoiceStep(
+                                theme: theme,
+                                s: s,
+                                auth: auth,
+                                onSurface: onSurface,
+                                subtextColor: subtextColor,
+                              ),
                       ),
                     ),
                   ),
@@ -338,29 +336,20 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                 width: 2,
               ),
             ),
-            child: Icon(
-              Icons.pets_rounded,
-              size: 30,
-              color: onSurface,
-            ),
+            child: Icon(Icons.pets_rounded, size: 30, color: onSurface),
           ),
         ),
         const SizedBox(height: 14),
         Text(
           s.signInPromptTitle,
           textAlign: TextAlign.center,
-          style: AppTheme.headingStyle(
-            fontSize: 24,
-            color: onSurface,
-          ),
+          style: AppTheme.headingStyle(fontSize: 24, color: onSurface),
         ),
         const SizedBox(height: 6),
         Text(
           s.signInBlurb,
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: subtextColor,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: subtextColor),
         ),
         if (auth.errorMessage != null) ...[
           const SizedBox(height: 12),
@@ -436,11 +425,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         const SizedBox(height: 14),
         Row(
           children: [
-            Expanded(
-              child: Divider(
-                color: onSurface.withValues(alpha: 0.14),
-              ),
-            ),
+            Expanded(child: Divider(color: onSurface.withValues(alpha: 0.14))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
@@ -451,11 +436,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                 ),
               ),
             ),
-            Expanded(
-              child: Divider(
-                color: onSurface.withValues(alpha: 0.14),
-              ),
-            ),
+            Expanded(child: Divider(color: onSurface.withValues(alpha: 0.14))),
           ],
         ),
         const SizedBox(height: 14),
@@ -528,11 +509,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                   width: 36,
                   height: 36,
                   child: Center(
-                    child: Icon(
-                      Icons.chevron_left,
-                      size: 20,
-                      color: onSurface,
-                    ),
+                    child: Icon(Icons.chevron_left, size: 20, color: onSurface),
                   ),
                 ),
               ),
@@ -541,10 +518,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
               child: Text(
                 s.emailSignInTitle,
                 textAlign: TextAlign.center,
-                style: AppTheme.headingStyle(
-                  fontSize: 20,
-                  color: onSurface,
-                ),
+                style: AppTheme.headingStyle(fontSize: 20, color: onSurface),
               ),
             ),
             const SizedBox(width: 36),
@@ -716,18 +690,13 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         Text(
           s.verifyEmailTitle,
           textAlign: TextAlign.center,
-          style: AppTheme.headingStyle(
-            fontSize: 23,
-            color: onSurface,
-          ),
+          style: AppTheme.headingStyle(fontSize: 23, color: onSurface),
         ),
         const SizedBox(height: 8),
         Text(
           s.verifyEmailSubtitle(email),
           textAlign: TextAlign.center,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: subtextColor,
-          ),
+          style: theme.textTheme.bodyMedium?.copyWith(color: subtextColor),
         ),
         if (auth.errorMessage != null) ...[
           const SizedBox(height: 12),
@@ -825,9 +794,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         TextButton(
           onPressed: auth.isLoading
               ? null
-              : () => ref
-                  .read(authProvider.notifier)
-                  .cancelPendingVerification(),
+              : () =>
+                    ref.read(authProvider.notifier).cancelPendingVerification(),
           child: Text(s.useAnotherAccount),
         ),
       ],
@@ -844,8 +812,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
     required Color onSurface,
     required Color subtextColor,
   }) {
-    final providerBadge =
-        user.provider == 'email' ? s.signedInWithEmail : s.signedInWithGoogle;
+    final providerBadge = user.provider == 'email'
+        ? s.signedInWithEmail
+        : s.signedInWithGoogle;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
@@ -878,10 +847,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
               const SizedBox(width: 44),
             Text(
               s.accountTitle,
-              style: AppTheme.headingStyle(
-                fontSize: 22,
-                color: onSurface,
-              ),
+              style: AppTheme.headingStyle(fontSize: 22, color: onSurface),
             ),
             const SizedBox(width: 44),
           ],
@@ -922,10 +888,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                             ),
                             onPressed: auth.isLoading
                                 ? null
-                                : () => _showEditDisplayNameDialog(
-                                    context,
-                                    user,
-                                  ),
+                                : () =>
+                                      _showEditDisplayNameDialog(context, user),
                             icon: Icon(
                               Icons.edit_outlined,
                               size: 18,
@@ -1028,8 +992,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                     onTap: auth.isLoading
                         ? null
                         : () => ref
-                            .read(authProvider.notifier)
-                            .linkGoogleAccount(),
+                              .read(authProvider.notifier)
+                              .linkGoogleAccount(),
                     child: Container(
                       height: 48,
                       decoration: BoxDecoration(
@@ -1162,10 +1126,8 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
     final messenger = ScaffoldMessenger.of(context);
     final updatedName = await showDialog<String>(
       context: context,
-      builder: (_) => _EditDisplayNameDialog(
-        s: s,
-        initialName: user.displayName,
-      ),
+      builder: (_) =>
+          _EditDisplayNameDialog(s: s, initialName: user.displayName),
     );
     if (updatedName == null || !mounted) return;
     final trimmed = updatedName.trim();
@@ -1182,10 +1144,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
 }
 
 class _EditDisplayNameDialog extends StatefulWidget {
-  const _EditDisplayNameDialog({
-    required this.s,
-    required this.initialName,
-  });
+  const _EditDisplayNameDialog({required this.s, required this.initialName});
 
   final AppStrings s;
   final String initialName;
@@ -1240,32 +1199,33 @@ class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: Text(s.cancel),
         ),
-        FilledButton(
-          onPressed: _submit,
-          child: Text(s.save),
-        ),
+        FilledButton(onPressed: _submit, child: Text(s.save)),
       ],
     );
   }
 }
 
-class _BackupButton extends ConsumerStatefulWidget {
-  const _BackupButton({required this.enabled});
+class _BackupCard extends ConsumerStatefulWidget {
+  const _BackupCard({required this.enabled, required this.userId});
 
   final bool enabled;
+  final String userId;
 
   @override
-  ConsumerState<_BackupButton> createState() => _BackupButtonState();
+  ConsumerState<_BackupCard> createState() => _BackupCardState();
 }
 
-class _BackupButtonState extends ConsumerState<_BackupButton> {
+class _BackupCardState extends ConsumerState<_BackupCard> {
   bool _busy = false;
 
+  static String _time(DateTime value) =>
+      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+
   Future<void> _run() async {
+    if (_busy || !widget.enabled) return;
     setState(() => _busy = true);
     await ref.read(firestoreSyncProvider).backupNow();
-    if (!mounted) return;
-    setState(() => _busy = false);
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
@@ -1319,8 +1279,10 @@ class _LoginLanguageSwitch extends ConsumerWidget {
               },
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 180),
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: current == lang ? AppColors.peach : Colors.transparent,
                   borderRadius: BorderRadius.circular(16),
