@@ -15,7 +15,7 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
-import '../../core/widgets/backup_status_line.dart';
+import '../../data/remote/sync_status.dart';
 import '../../data/remote/firestore_sync_service.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
@@ -1078,47 +1078,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Icon(
-                        Icons.cloud_done_outlined,
-                        color: AppColors.secondary,
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              s.syncReadyTitle,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: onSurface,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              s.syncReadySubtitle,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: subtextColor,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  _BackupButton(enabled: !auth.isLoading),
-                  const SizedBox(height: 8),
-                  BackupStatusLine(s: s),
-                  const SizedBox(height: 10),
-                  SelectableText(
-                    '${s.accountUidLabel}: ${user.id}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: subtextColor,
-                    ),
+                  _BackupCard(
+                    enabled: !auth.isLoading,
+                    userId: user.id,
                   ),
                 ],
               ),
@@ -1245,41 +1207,161 @@ class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
   }
 }
 
-class _BackupButton extends ConsumerStatefulWidget {
-  const _BackupButton({required this.enabled});
+class _BackupCard extends ConsumerStatefulWidget {
+  const _BackupCard({required this.enabled, required this.userId});
 
   final bool enabled;
+  final String userId;
 
   @override
-  ConsumerState<_BackupButton> createState() => _BackupButtonState();
+  ConsumerState<_BackupCard> createState() => _BackupCardState();
 }
 
-class _BackupButtonState extends ConsumerState<_BackupButton> {
+class _BackupCardState extends ConsumerState<_BackupCard> {
   bool _busy = false;
 
+  static String _time(DateTime value) =>
+      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
+
   Future<void> _run() async {
+    if (_busy || !widget.enabled) return;
     setState(() => _busy = true);
     await ref.read(firestoreSyncProvider).backupNow();
-    if (!mounted) return;
-    setState(() => _busy = false);
+    if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(stringsProvider);
-    return SizedBox(
-      height: 44,
-      child: OutlinedButton.icon(
-        onPressed: (_busy || !widget.enabled) ? null : _run,
-        icon: _busy
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.cloud_upload_outlined, size: 18),
-        label: Text(_busy ? s.backupButtonRunning : s.backupNowButton),
-      ),
+    final theme = Theme.of(context);
+    final onSurface = theme.colorScheme.onSurface;
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final coordinator = ref.watch(firestoreSyncProvider);
+
+    return ValueListenableBuilder<SyncStatus>(
+      valueListenable: coordinator.status,
+      builder: (context, status, _) {
+        final Color stateColor;
+        final IconData stateIcon;
+        final String stateText;
+
+        if (status.unsyncablePets > 0) {
+          stateColor = AppColors.overdue;
+          stateIcon = Icons.warning_amber_rounded;
+          stateText = s.backupUnsyncablePets(status.unsyncablePets);
+        } else {
+          switch (status.phase) {
+            case SyncPhase.syncing:
+              stateColor = theme.colorScheme.primary;
+              stateIcon = Icons.cloud_upload_outlined;
+              stateText = s.backupSyncing;
+            case SyncPhase.pending:
+              stateColor = AppColors.overdue;
+              stateIcon = Icons.cloud_queue_outlined;
+              stateText = s.backupIncompleteWarning;
+            case SyncPhase.error:
+              stateColor = AppColors.overdue;
+              stateIcon = Icons.cloud_off_outlined;
+              stateText = s.backupProblem;
+            case SyncPhase.synced:
+              stateColor = AppColors.secondary;
+              stateIcon = Icons.cloud_done_rounded;
+              stateText = status.lastSyncedAt == null
+                  ? s.backupComplete
+                  : '${s.backupComplete} · ${_time(status.lastSyncedAt!)}';
+          }
+        }
+
+        final isSyncing = _busy || status.phase == SyncPhase.syncing;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    Icons.cloud_sync_outlined,
+                    color: theme.colorScheme.primary,
+                    size: 22,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        s.cloudBackup,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w800,
+                          color: onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        s.syncReadySubtitle,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: stateColor.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(stateIcon, size: 18, color: stateColor),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      stateText,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: stateColor,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 48,
+              child: FilledButton.icon(
+                onPressed: (!widget.enabled || isSyncing) ? null : _run,
+                icon: isSyncing
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.cloud_upload_outlined, size: 18),
+                label: Text(isSyncing ? s.backupButtonRunning : s.backupNowButton),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SelectableText(
+              '${s.accountUidLabel}: ${widget.userId}',
+              style: theme.textTheme.bodySmall?.copyWith(color: muted),
+            ),
+          ],
+        );
+      },
     );
   }
 }
