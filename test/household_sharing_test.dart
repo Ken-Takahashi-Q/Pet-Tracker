@@ -48,6 +48,9 @@ class _RecordingNotificationService extends NotificationService {
   Future<bool> requestPermissions() async => true;
 
   @override
+  Future<bool> areOsNotificationsEnabled() async => true;
+
+  @override
   Future<void> cancelAll() async {
     cancelAllCalls++;
   }
@@ -328,23 +331,53 @@ void main() {
     await tester.pumpAndSettle();
 
     // Displays 1/4 members and pending request from May.
+    await tester.scrollUntilVisible(
+      find.text('Members (1/4)'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Members (1/4)'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Decline'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('May'), findsOneWidget);
     expect(find.text('Accept'), findsOneWidget);
     expect(find.text('Decline'), findsOneWidget);
 
     // Edit home name to 'Cozy Paws'.
+    await tester.scrollUntilVisible(
+      find.text('Edit'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(find.text('Edit'));
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byType(TextField).first);
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).first, 'Cozy Paws');
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Save'));
     await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Cozy Paws'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Home name'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Home name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cozy Paws'), findsWidgets);
 
     // Accept pending request from May -> becomes Members (2/4).
+    await tester.scrollUntilVisible(
+      find.text('Accept'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.ensureVisible(find.text('Accept'));
     await tester.tap(find.text('Accept'));
     await tester.pumpAndSettle();
@@ -352,14 +385,25 @@ void main() {
     expect(find.text('Members (2/4)'), findsOneWidget);
     expect(find.text('No pending requests right now'), findsOneWidget);
 
-    // Send a 6-letter invitation to join home 2 ('Luna Villa').
-    await tester.ensureVisible(find.byType(TextField).last);
+    // Send a 6-letter invitation to join home 2 ('Luna Villa') via Join a home modal.
+    await tester.scrollUntilVisible(
+      find.text('Join a home'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Join a home'));
+    await tester.tap(find.text('Join a home'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField).last, home2Code);
     await tester.ensureVisible(find.text('Send request'));
     await tester.tap(find.text('Send request'));
     await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Luna Villa'));
+    await tester.scrollUntilVisible(
+      find.text('Luna Villa'),
+      150,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('Luna Villa'), findsOneWidget);
     expect(find.text('Pending'), findsOneWidget);
 
@@ -369,8 +413,17 @@ void main() {
     );
     container.read(languageProvider.notifier).setLanguage(AppLanguage.th);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('สมาชิก (2/4)'));
+    await tester.scrollUntilVisible(
+      find.text('สมาชิก (2/4)'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text('สมาชิก (2/4)'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text(AppStrings.of(AppLanguage.th).pendingRequests),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     expect(find.text(AppStrings.of(AppLanguage.th).pendingRequests),
         findsOneWidget);
 
@@ -877,6 +930,8 @@ void main() {
       200,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(find.byIcon(Icons.person_remove_outlined));
+    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.person_remove_outlined));
     await tester.pumpAndSettle();
 
@@ -992,8 +1047,8 @@ void main() {
     await tester.tap(find.text('Subscription'));
     await tester.pumpAndSettle();
 
-    expect(find.text('More than 1 photo per activity'), findsOneWidget);
-    expect(find.text('Be in 2+ homes'), findsOneWidget);
+    expect(find.text('Up to 3 photos per activity'), findsOneWidget);
+    expect(find.text('Be in 4 homes'), findsOneWidget);
 
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();
@@ -1022,7 +1077,7 @@ void main() {
       );
     });
 
-    // 1 home & not subscribed: Premium banner is visible, and Add home opens
+    // 1 home & not subscribed: Premium banner is visible, and Join a home opens
     // the invite-code modal instead of showing the form inline.
     await tester.pumpWidget(
       ProviderScope(
@@ -1036,19 +1091,26 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Premium membership'), findsOneWidget);
-    expect(find.text('Pending join requests'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Add home'),
+      find.text('Pending join requests'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.tap(find.text('Add home'));
+    expect(find.text('Pending join requests'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Join a home'),
+      -200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Join a home'));
     await tester.pumpAndSettle();
-    expect(find.text('Join a home'), findsOneWidget);
+    await tester.tap(find.text('Join a home'));
+    await tester.pumpAndSettle();
+    expect(find.text('Join a home'), findsWidgets);
     expect(find.text('Send request'), findsOneWidget);
     expect(find.byType(TextField), findsOneWidget);
 
-    await tester.drag(find.byType(Scrollable).last, const Offset(0, 500));
+    Navigator.of(tester.element(find.text('Send request'))).pop();
     await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
@@ -1089,19 +1151,19 @@ void main() {
     expect(find.text('Pending join requests'), findsNothing);
 
     // At the free two-home limit the Premium banner remains available and
-    // Add home routes to the subscription modal instead of the join form.
+    // Join a home routes to the subscription modal instead of the join form.
     await tester.scrollUntilVisible(
       find.text('Premium membership'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    expect(find.text('Add home'), findsOneWidget);
+    expect(find.text('Join a home'), findsOneWidget);
     expect(find.text('Premium membership'), findsOneWidget);
     await tester.tap(find.text('Premium membership'));
     await tester.pumpAndSettle();
 
-    expect(find.text('More than 1 photo per activity'), findsOneWidget);
-    expect(find.text('Be in 2+ homes'), findsOneWidget);
+    expect(find.text('Up to 3 photos per activity'), findsOneWidget);
+    expect(find.text('Be in 4 homes'), findsOneWidget);
 
     await tester.tap(find.text('Close'));
     await tester.pumpAndSettle();

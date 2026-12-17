@@ -478,7 +478,7 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('household_sharing_v1');
       await prefs.remove('household_notifications_v1');
-      await clearHomeWidgetData();
+      unawaited(clearHomeWidgetData());
     },
     onPurgeUserData: (userId) async {
       await db.clearLocalDataForUser(userId);
@@ -1047,6 +1047,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (purgeUserId != null && purgeUserId.isNotEmpty) {
       await prefs.remove('selected_household_$purgeUserId');
       await prefs.remove('pet_order_$purgeUserId');
+      await prefs.remove('pet_order_v1');
       await _forgetKnownUser(prefs, purgeUserId);
     }
   }

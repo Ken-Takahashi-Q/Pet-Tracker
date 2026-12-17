@@ -311,7 +311,7 @@ void main() {
   });
 
   testWidgets(
-      'AddEventFormSheet follow-up shows Select date picker after 1 yr and saves one-off reminder',
+      'AddEventFormSheet picking a future date switches to Set reminder and saves one-off reminder',
       (tester) async {
     late String hId;
     late String petId;
@@ -346,29 +346,39 @@ void main() {
     await tester.tap(find.text('Open vaccine form'));
     await tester.pumpAndSettle();
 
-    final followUpSwitch = find.byType(Switch);
-    await tester.ensureVisible(followUpSwitch);
-    await tester.tap(followUpSwitch);
-    await tester.pumpAndSettle();
+    expect(find.text('None'), findsOneWidget);
+    expect(find.text('Daily'), findsOneWidget);
+    expect(find.text('Weekly'), findsOneWidget);
+    expect(find.text('Monthly'), findsOneWidget);
+    expect(find.text('Yearly'), findsOneWidget);
+    expect(find.text('Save event'), findsOneWidget);
 
-    expect(find.text('1 mo'), findsOneWidget);
-    expect(find.text('6 mos'), findsOneWidget);
-    expect(find.text('1 yr'), findsOneWidget);
-    expect(find.text('Select date'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Select date'));
-    await tester.tap(find.text('Select date'));
+    await tester.ensureVisible(find.text('Today'));
+    await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
 
     expect(find.byType(CalendarDatePicker), findsOneWidget);
+    final now = DateTime.now();
+    final daysInMonth = DateUtils.getDaysInMonth(now.year, now.month);
+    final nextDayLabel = now.day < daysInMonth ? '${now.day + 1}' : '1';
+    if (now.day >= daysInMonth) {
+      await tester.tap(find.byTooltip('Next month'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byType(CalendarDatePicker),
+        matching: find.text(nextDayLabel),
+      ),
+    );
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
 
-    // Custom date chip is now selected instead of 'Select date'.
-    expect(find.text('Select date'), findsNothing);
+    expect(find.text('Today'), findsNothing);
+    expect(find.text('Set reminder'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Save event'));
-    await tester.tap(find.text('Save event'));
+    await tester.ensureVisible(find.text('Set reminder'));
+    await tester.tap(find.text('Set reminder'));
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());

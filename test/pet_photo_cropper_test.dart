@@ -112,9 +112,12 @@ void main() {
 
     await tester.tap(find.text('Use photo'));
     await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 150)),
-    );
+    await tester.runAsync(() async {
+      final deadline = DateTime.now().add(const Duration(seconds: 5));
+      while (croppedResult == null && DateTime.now().isBefore(deadline)) {
+        await Future<void>.delayed(const Duration(milliseconds: 25));
+      }
+    });
     await tester.pumpAndSettle();
 
     expect(croppedResult, isNotNull);

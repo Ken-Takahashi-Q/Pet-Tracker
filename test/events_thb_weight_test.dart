@@ -276,7 +276,7 @@ void main() {
   });
 
   testWidgets(
-      'AddEventFormSheet supports Cats species selection and equal THB cost splitting',
+      'AddEventFormSheet supports multi-pet selection and equal THB cost splitting',
       (tester) async {
     late String dogId;
     late String cat1Id;
@@ -317,10 +317,14 @@ void main() {
     await tester.tap(find.text('Open form'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Cats (2)'), findsOneWidget);
-    expect(find.text('Dogs (1)'), findsOneWidget);
+    expect(find.text('Mochi'), findsOneWidget);
+    expect(find.text('Biscuit'), findsOneWidget);
+    expect(find.text('Luna'), findsOneWidget);
 
-    await tester.tap(find.text('Cats (2)'));
+    // Deselect Mochi (default first pet) and select both cats.
+    await tester.tap(find.text('Mochi'));
+    await tester.tap(find.text('Biscuit'));
+    await tester.tap(find.text('Luna'));
     await tester.pumpAndSettle();
 
     expect(find.text('Split equally'), findsOneWidget);
@@ -355,14 +359,15 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('CostsScreen filters by species group chip (Cats (2))',
+  testWidgets('CostsScreen totals all pets and filters by selectedPetId',
       (tester) async {
+    late String cat1Id;
     await tester.runAsync(() async {
       final hId = await db.ensureLocalHousehold();
       final dogId =
           await db.addPet(householdId: hId, name: 'Mochi', species: 'dog');
       await Future<void>.delayed(const Duration(milliseconds: 5));
-      final cat1Id =
+      cat1Id =
           await db.addPet(householdId: hId, name: 'Biscuit', species: 'cat');
       await Future<void>.delayed(const Duration(milliseconds: 5));
       final cat2Id =
@@ -414,12 +419,22 @@ void main() {
     expect(find.text('฿1,800'), findsWidgets);
     expect(find.text('Dog grooming'), findsOneWidget);
 
-    await tester.tap(find.text('Cats (2)'));
+    // Filter to cat1Id via selectedPetId -> 500 THB (Cat food A only).
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: CostsScreen(selectedPetId: cat1Id, onAddExpense: () {}),
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('฿1,000'), findsWidgets);
+    expect(find.text('฿500'), findsWidgets);
     expect(find.text('Cat food A'), findsOneWidget);
-    expect(find.text('Cat food B'), findsOneWidget);
+    expect(find.text('Cat food B'), findsNothing);
     expect(find.text('Dog grooming'), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());

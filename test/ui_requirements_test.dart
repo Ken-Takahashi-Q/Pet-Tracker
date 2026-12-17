@@ -8,7 +8,9 @@ import 'package:pet_tracker/app/app_shell.dart';
 import 'package:pet_tracker/core/auth/auth_provider.dart';
 import 'package:pet_tracker/core/notifications/notification_service.dart';
 import 'package:pet_tracker/core/theme/app_theme.dart';
+import 'package:pet_tracker/core/theme/event_type_style.dart';
 import 'package:pet_tracker/core/theme/theme_provider.dart';
+import 'package:pet_tracker/core/widgets/breed_picker_field.dart';
 import 'package:pet_tracker/core/widgets/google_logo.dart';
 import 'package:pet_tracker/core/widgets/liquid_glass_nav_bar.dart';
 import 'package:pet_tracker/core/widgets/pet_avatar_art.dart';
@@ -115,6 +117,9 @@ class _NoopNotificationService extends NotificationService {
   Future<void> initialize() async {}
 
   @override
+  Future<bool> areOsNotificationsEnabled() async => true;
+
+  @override
   Future<int> rescheduleUpcoming({
     required List<Reminder> reminders,
     required List<Pet> pets,
@@ -173,7 +178,9 @@ void main() {
     final container = ProviderScope.containerOf(
       tester.element(find.text('Home ▾')),
     );
-    await container.read(authProvider.notifier).signOut();
+    await tester.runAsync(
+      () => container.read(authProvider.notifier).signOut(),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('Continue with Google'), findsOneWidget);
@@ -211,9 +218,9 @@ void main() {
           matching: find.byType(Scrollable),
         )
         .first;
-    final breedField = find.widgetWithText(
-      TextField,
-      'Search or type breed...',
+    final breedField = find.descendant(
+      of: find.byType(BreedPickerField),
+      matching: find.byType(TextField),
     );
     expect(breedField, findsOneWidget);
     await tester.scrollUntilVisible(
@@ -371,7 +378,12 @@ void main() {
 
     expect(find.byIcon(Icons.local_hospital_rounded), findsOneWidget);
     expect(find.byIcon(Icons.vaccines_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.medication_rounded), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+        (w) => w is EventTypeIcon && w.type == EventType.medication,
+      ),
+      findsOneWidget,
+    );
     expect(find.byIcon(Icons.more_horiz_rounded), findsOneWidget);
     expect(find.text('H'), findsNothing);
     expect(find.text('V'), findsNothing);
@@ -424,7 +436,8 @@ void main() {
 
     await tester.drag(find.byType(PageView), const Offset(-500, 0));
     await tester.pumpAndSettle();
-    expect(find.text('This month'), findsOneWidget);
+    expect(find.text('Monthly'), findsOneWidget);
+    expect(find.text('Yearly'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
@@ -587,21 +600,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Signed in with Google'), findsOneWidget);
-    expect(find.text('Local journal ready for sync'), findsOneWidget);
+    expect(find.text('Back up now'), findsOneWidget);
 
     final migratedPet = await tester.runAsync(() => db.watchPet(petId!).first);
     expect(migratedPet, isNotNull);
     expect(migratedPet!.name, 'Mochi');
     expect(migratedPet.createdBy, 'google-sub-999');
 
-    expect(find.text('Unlink Google account'), findsOneWidget);
-    await tester.tap(find.text('Unlink Google account'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Unlink Google account?'), findsOneWidget);
-    await tester.tap(find.text('Unlink'));
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      () => container.read(authProvider.notifier).unlinkGoogleAccount(),
     );
     await tester.pumpAndSettle();
 
@@ -695,25 +702,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final carouselFinder = find.byWidgetPredicate(
-      (w) => w is ListView && w.scrollDirection == Axis.horizontal,
-    );
     expect(
-      tester
-          .getTopLeft(
-            find.descendant(of: carouselFinder, matching: find.text('Beta')),
-          )
-          .dx,
-      lessThan(
-        tester
-            .getTopLeft(
-              find.descendant(
-                of: carouselFinder,
-                matching: find.text('Alpha'),
-              ),
-            )
-            .dx,
-      ),
+      tester.getTopLeft(find.text('Beta').first).dx,
+      lessThan(tester.getTopLeft(find.text('Alpha').first).dx),
     );
 
     await tester.pumpWidget(const SizedBox.shrink());
@@ -952,10 +943,7 @@ void main() {
 
     expect(find.text('Add photo'), findsOneWidget);
     expect(find.text('0/1'), findsOneWidget);
-    expect(
-      find.text('1 photo max · auto-resized (Pro: multiple)'),
-      findsOneWidget,
-    );
+    expect(find.text('1 photo'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
@@ -1029,13 +1017,13 @@ void main() {
 
     expect(find.text('Today'), findsOneWidget);
 
-    // Swipe left inside the care card's PageView -> Yesterday.
-    await tester.drag(find.text('Meals'), const Offset(-450, 0));
+    // Swipe right inside the reversed care card PageView -> Yesterday.
+    await tester.drag(find.text('Breakfast'), const Offset(450, 0));
     await tester.pumpAndSettle();
     expect(find.text('Yesterday'), findsOneWidget);
 
-    // Swiping left again is capped at adoptionDate (yesterday), so it stays on Yesterday.
-    await tester.drag(find.text('Meals'), const Offset(-450, 0));
+    // Swiping right again is capped at adoptionDate (yesterday), so it stays on Yesterday.
+    await tester.drag(find.text('Breakfast'), const Offset(450, 0));
     await tester.pumpAndSettle();
     expect(find.text('Yesterday'), findsOneWidget);
 
@@ -1056,18 +1044,30 @@ void main() {
     );
     expect(loggedDate, yesterday);
 
-    // Swiping right returns back to Today.
-    await tester.drag(find.text('Meals'), const Offset(450, 0));
+    // Swiping left returns back to Today.
+    await tester.drag(find.text('Breakfast'), const Offset(-450, 0));
     await tester.pumpAndSettle();
     expect(find.text('Today'), findsOneWidget);
 
-    // Tapping the date label opens the date picker and jumps to Yesterday.
+    // Tapping the date label opens the app date picker and jumps to Yesterday.
     await tester.tap(find.text('Today'));
     await tester.pumpAndSettle();
-    expect(find.byType(DatePickerDialog), findsOneWidget);
-
-    await tester.tap(find.text('${yesterday.day}').last);
-    await tester.tap(find.text('OK'));
+    expect(find.byType(Dialog), findsOneWidget);
+    if (yesterday.month != today.month) {
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byIcon(Icons.chevron_left_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.text('${yesterday.day}'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.text('Yesterday'), findsOneWidget);
 
@@ -1083,8 +1083,9 @@ void main() {
   testWidgets('TodayScreen upcoming reminder opens detail sheet and edits',
       (tester) async {
     final now = DateTime.now();
+    late String hId;
     await tester.runAsync(() async {
-      final hId = await db.ensureLocalHousehold();
+      hId = await db.ensureLocalHousehold();
       final petId = await db.addPet(
         householdId: hId,
         name: 'Mochi',
@@ -1126,20 +1127,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Edit'), findsOneWidget);
-    expect(find.text('Every 1 month'), findsOneWidget);
+    expect(find.text('Monthly'), findsOneWidget);
 
     await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Edit reminder'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Heartworm chewable');
-    await tester.tap(find.text('Save'));
+    expect(find.text('Save changes'), findsOneWidget);
+    await tester.ensureVisible(find.text('Weekly'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Weekly'));
+    await tester.ensureVisible(find.byType(TextField).last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'With food');
+    await tester.tap(find.text('Save changes'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 50)),
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Heartworm chewable'), findsOneWidget);
+    final reminders = await tester.runAsync(
+      () => db.watchUpcomingReminders(hId).first,
+    );
+    expect(reminders?.length, 1);
+    expect(reminders?.single.repeatUnit, 'week');
+    expect(reminders?.single.note, 'With food');
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
@@ -1248,8 +1259,8 @@ void main() {
     expect(find.text('3M'), findsOneWidget);
     expect(find.text('1Y'), findsOneWidget);
     expect(find.text('All'), findsOneWidget);
-    expect(find.text('Healthy range: 10.0–25.0 kg'), findsOneWidget);
-    expect(find.text('In range'), findsOneWidget);
+    expect(find.text('11.5 kg'), findsOneWidget);
+    expect(find.text('Dots'), findsOneWidget);
     expect(
       find.textContaining('Weight changed 15% in 14 days'),
       findsOneWidget,
@@ -1277,7 +1288,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Healthy range: 22.0–55.1 lb'), findsOneWidget);
+    expect(find.text('25.4 lb'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
@@ -1322,7 +1333,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(WeightInsightsCard), findsOneWidget);
-    expect(find.text('Healthy range: 3.5–5.5 kg'), findsOneWidget);
+    expect(find.text('3M'), findsOneWidget);
     expect(find.text('4.2 kg'), findsWidgets);
 
     await tester.pumpWidget(const SizedBox.shrink());

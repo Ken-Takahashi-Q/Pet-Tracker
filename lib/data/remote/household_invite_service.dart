@@ -1469,38 +1469,6 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
         householdCreatedAt: ownedCreatedAt,
       );
 
-      // Keep the available homes in the native widget's shared preferences so
-      // its background action can cycle homes without launching the app.
-      try {
-        await HomeWidget.saveWidgetData<String>(
-          'household_ids',
-          jsonEncode(userHomes.map((home) => home.householdId).toList()),
-        );
-        await HomeWidget.saveWidgetData<String>(
-          'household_names',
-          jsonEncode(userHomes.map((home) => home.householdName).toList()),
-        );
-        final activeHome = userHomes
-            .where((home) => home.householdId == activeId)
-            .firstOrNull;
-        if (activeHome != null) {
-          await HomeWidget.saveWidgetData<String>(
-            'household_name',
-            activeHome.householdName,
-          );
-        }
-        await HomeWidget.saveWidgetData<int>(
-          'household_count',
-          userHomes.length,
-        );
-        await HomeWidget.updateWidget(
-          androidName: 'PetTrackerWidgetProvider',
-        );
-      } catch (_) {
-        // Widget preferences are best-effort; household switching in-app
-        // remains available if the launcher widget is unavailable.
-      }
-
       final sent = await _repo.sentRequestsForUser(user.id);
       final notifications = await _repo.notificationsForUser(user.id);
       if (mounted && seq == _refreshSeq) {
@@ -1522,11 +1490,49 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
           notifications: notifications,
         );
       }
+      unawaited(_syncWidgetHouseholdChoices(userHomes, activeId));
       await _dispatchOsNotifications(notifications);
     } catch (_) {
       if (mounted && seq == _refreshSeq) {
         state = const HouseholdSharingState(isLoading: false);
       }
+    }
+  }
+
+  Future<void> _syncWidgetHouseholdChoices(
+    List<HouseholdShareRecord> userHomes,
+    String activeId,
+  ) async {
+    // Keep the available homes in the native widget's shared preferences so
+    // its background action can cycle homes without launching the app.
+    try {
+      await HomeWidget.saveWidgetData<String>(
+        'household_ids',
+        jsonEncode(userHomes.map((home) => home.householdId).toList()),
+      );
+      await HomeWidget.saveWidgetData<String>(
+        'household_names',
+        jsonEncode(userHomes.map((home) => home.householdName).toList()),
+      );
+      final activeHome = userHomes
+          .where((home) => home.householdId == activeId)
+          .firstOrNull;
+      if (activeHome != null) {
+        await HomeWidget.saveWidgetData<String>(
+          'household_name',
+          activeHome.householdName,
+        );
+      }
+      await HomeWidget.saveWidgetData<int>(
+        'household_count',
+        userHomes.length,
+      );
+      await HomeWidget.updateWidget(
+        androidName: 'PetTrackerWidgetProvider',
+      );
+    } catch (_) {
+      // Widget preferences are best-effort; household switching in-app
+      // remains available if the launcher widget is unavailable.
     }
   }
 
