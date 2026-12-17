@@ -1703,8 +1703,46 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       ownerUserId: user.id,
       name: trimmed.isEmpty ? 'My household' : trimmed,
     );
-    await _ref.read(selectedHouseholdIdProvider.notifier).selectHousehold(id);
-    await refresh();
+
+    // Switch the active household explicitly. The selected ID is persisted
+    // separately from localHouseholdIdProvider, so invalidate the cached
+    // FutureProvider before refreshing; otherwise refresh() can keep using
+    // the previous household and make the newly created home appear to be
+    // associated with the old one.
+    _switchingHouseholdId = id;
+    if (mounted) {
+      state = state.copyWith(switchingHouseholdId: id);
+    }
+    try {
+      await _ref
+          .read(selectedHouseholdIdProvider.notifier)
+          .selectHousehold(id);
+      _ref.invalidate(localHouseholdIdProvider);
+      await _ref.read(localHouseholdIdProvider.future);
+
+      // Wait until the active household stream reflects the new ID before
+      // refreshing household-sharing state and returning to the UI.
+      try {
+        await _ref
+            .read(activeHouseholdStreamProvider.future)
+            .timeout(const Duration(seconds: 6));
+      } catch (_) {}
+      await refresh();
+      final currentStreamId =
+          _ref.read(activeHouseholdStreamProvider).valueOrNull?.id;
+      if (currentStreamId == id) {
+        _switchingHouseholdId = null;
+        if (mounted && state.switchingHouseholdId != null) {
+          state = state.copyWith(clearSwitchingHouseholdId: true);
+        }
+      }
+    } catch (_) {
+      _switchingHouseholdId = null;
+      if (mounted && state.switchingHouseholdId != null) {
+        state = state.copyWith(clearSwitchingHouseholdId: true);
+      }
+      rethrow;
+    }
     return const HouseholdActionResult.success();
   }
 
