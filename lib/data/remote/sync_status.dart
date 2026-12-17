@@ -39,6 +39,7 @@ class SyncStatus {
     DateTime? lastSyncedAt,
     String? lastError,
     bool clearError = false,
+    bool clearLastSyncedAt = false,
     int? unsyncablePets,
   }) {
     return SyncStatus(
