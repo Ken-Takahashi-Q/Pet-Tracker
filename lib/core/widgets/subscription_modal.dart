@@ -410,7 +410,6 @@ class _CompactPlanTile extends StatelessWidget {
     required this.price,
     required this.period,
     required this.onTap,
-    this.badge,
   });
 
   final bool selected;
@@ -418,7 +417,6 @@ class _CompactPlanTile extends StatelessWidget {
   final String price;
   final String period;
   final VoidCallback onTap;
-  final String? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -446,33 +444,7 @@ class _CompactPlanTile extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              height: 16,
-              child: badge != null
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.peach,
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      alignment: Alignment.center,
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Text(
-                          badge!,
-                          style: const TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                      ),
-                    )
-                  : const SizedBox.shrink(),
-            ),
+            const SizedBox(height: 16),
             const SizedBox(height: 4),
             FittedBox(
               fit: BoxFit.scaleDown,
