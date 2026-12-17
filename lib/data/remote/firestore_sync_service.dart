@@ -1055,7 +1055,12 @@ class FirestoreSyncCoordinator {
   }
 
   void _onPushFailure(String userId, int epoch, Object error) {
-    _setStatus(epoch, phase: SyncPhase.error, lastError: error.toString());
+    _setStatus(
+      epoch,
+      phase: SyncPhase.error,
+      lastError: error.toString(),
+      clearLastSyncedAt: true,
+    );
     if (_disposed || epoch != _userEpoch) return;
     final delay =
         _retryBackoff[_retryAttempt.clamp(0, _retryBackoff.length - 1)];
