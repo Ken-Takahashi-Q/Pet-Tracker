@@ -16,6 +16,7 @@ import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
 import '../../data/remote/firestore_sync_service.dart';
+import 'delete_account_flow.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
 class AuthScreen extends ConsumerStatefulWidget {
@@ -1069,6 +1070,18 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                 ),
               ),
             ),
+          ),
+        ),
+        const SizedBox(height: 24),
+        Center(
+          child: TextButton(
+            onPressed: auth.isLoading
+                ? null
+                : () => confirmDeleteAccount(context, ref),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.overdue,
+            ),
+            child: Text(s.deleteAccount),
           ),
         ),
       ],
