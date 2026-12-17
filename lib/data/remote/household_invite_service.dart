@@ -7,6 +7,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:home_widget/home_widget.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -1467,6 +1468,39 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
         user.id,
         householdCreatedAt: ownedCreatedAt,
       );
+
+      // Keep the available homes in the native widget's shared preferences so
+      // its background action can cycle homes without launching the app.
+      try {
+        await HomeWidget.saveWidgetData<String>(
+          'household_ids',
+          jsonEncode(userHomes.map((home) => home.householdId).toList()),
+        );
+        await HomeWidget.saveWidgetData<String>(
+          'household_names',
+          jsonEncode(userHomes.map((home) => home.householdName).toList()),
+        );
+        final activeHome = userHomes
+            .where((home) => home.householdId == activeId)
+            .firstOrNull;
+        if (activeHome != null) {
+          await HomeWidget.saveWidgetData<String>(
+            'household_name',
+            activeHome.householdName,
+          );
+        }
+        await HomeWidget.saveWidgetData<int>(
+          'household_count',
+          userHomes.length,
+        );
+        await HomeWidget.updateWidget(
+          androidName: 'PetTrackerWidgetProvider',
+        );
+      } catch (_) {
+        // Widget preferences are best-effort; household switching in-app
+        // remains available if the launcher widget is unavailable.
+      }
+
       final sent = await _repo.sentRequestsForUser(user.id);
       final notifications = await _repo.notificationsForUser(user.id);
       if (mounted && seq == _refreshSeq) {
