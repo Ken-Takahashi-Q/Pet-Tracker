@@ -386,8 +386,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final shareState = ref.watch(householdShareControllerProvider);
     final authUser = ref.watch(authProvider).user;
     final isSubscribed = ref.watch(isProProvider);
+    final homeLimit = isSubscribed ? maxHomesPerProUser : maxHomesPerUser;
     final showProBanner =
-        !isSubscribed && shareState.userHomes.length >= maxHomesPerUser;
+        !isSubscribed && shareState.userHomes.length >= homeLimit;
 
     final record = shareState.activeRecord;
     final switchingId = shareState.switchingHouseholdId;
@@ -417,7 +418,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final canCreateHome =
         authUser != null &&
         ownedCount < maxOwnedHomesPerUser &&
-        (isSubscribed || userHomes.length < maxHomesPerUser);
+        userHomes.length < homeLimit;
     final showCreateHomeAction =
         authUser != null && ownedCount < maxOwnedHomesPerUser;
 
