@@ -310,6 +310,14 @@ const presets = <Preset>[
   // Expenses (THB)
   Preset(
     EventType.expense,
+    'vet_bill',
+    'Vet bills',
+    'ค่ารักษาพยาบาลสัตว์',
+    ['vet', 'clinic', 'hospital', 'medical'],
+    ['คลินิก', 'โรงพยาบาลสัตว์', 'ค่าหมอ', 'รักษา'],
+  ),
+  Preset(
+    EventType.expense,
     'food_bag',
     'Food & treats',
     'ค่าอาหารและขนม',
