@@ -11,11 +11,13 @@ import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/ambient_background.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/backup_status_line.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
 import '../../data/remote/firestore_sync_service.dart';
+import 'delete_account_flow.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
 class AuthScreen extends ConsumerStatefulWidget {
@@ -932,7 +934,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
           ),
         ),
         const SizedBox(height: 12),
-        if (user.provider == 'email')
+        if (user.provider == 'email') ...[
           FadeSlideIn(
             delay: const Duration(milliseconds: 50),
             child: GlassSurface(
@@ -1031,8 +1033,43 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                 ],
               ),
             ),
-          )
-        else
+          ),
+          const SizedBox(height: 12),
+          FadeSlideIn(
+            delay: const Duration(milliseconds: 75),
+            child: GlassSurface(
+              borderRadius: 24,
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(
+                        Icons.cloud_done_outlined,
+                        color: AppColors.secondary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          s.cloudBackup,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  BackupStatusLine(s: s),
+                  const SizedBox(height: 12),
+                  _BackupCard(enabled: !auth.isLoading, userId: user.id),
+                ],
+              ),
+            ),
+          ),
+        ] else
           FadeSlideIn(
             delay: const Duration(milliseconds: 50),
             child: GlassSurface(
@@ -1041,13 +1078,133 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Icon(
+                        Icons.cloud_done_outlined,
+                        color: AppColors.secondary,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              s.syncReadyTitle,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w800,
+                                color: onSurface,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              s.syncReadySubtitle,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: subtextColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  BackupStatusLine(s: s),
+                  const SizedBox(height: 12),
                   _BackupCard(enabled: !auth.isLoading, userId: user.id),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      onPressed: auth.isLoading
+                          ? null
+                          : () => _confirmUnlinkGoogle(context, ref, s),
+                      icon: const Icon(Icons.link_off_rounded, size: 18),
+                      label: Text(s.unlinkGoogleAccount),
+                    ),
+                  ),
                 ],
               ),
             ),
           ),
+        const SizedBox(height: 18),
+        FadeSlideIn(
+          delay: const Duration(milliseconds: 100),
+          child: PressableScale(
+            onTap: auth.isLoading
+                ? null
+                : () => ref.read(authProvider.notifier).signOut(),
+            child: GlassSurface(
+              borderRadius: 24,
+              padding: const EdgeInsets.symmetric(vertical: 15),
+              child: Center(
+                child: Text(
+                  s.signOut,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: AppColors.overdue,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 36),
+        Center(
+          child: TextButton(
+            onPressed: auth.isLoading
+                ? null
+                : () => confirmDeleteAccount(context, ref),
+            style: TextButton.styleFrom(foregroundColor: AppColors.overdue),
+            child: Text(s.deleteAccount),
+          ),
+        ),
       ],
     );
+  }
+
+  Future<void> _confirmUnlinkGoogle(
+    BuildContext context,
+    WidgetRef ref,
+    AppStrings s,
+  ) async {
+    // Push pending changes while still signed in; unlinking ends this session.
+    unawaited(ref.read(firestoreSyncProvider).flushNow(force: true));
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Text(s.unlinkGoogleConfirmTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(s.unlinkGoogleConfirmBody),
+              const SizedBox(height: 14),
+              BackupStatusLine(s: s),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: Text(s.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.overdue,
+                foregroundColor: Colors.white,
+              ),
+              child: Text(s.unlinkAction),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed == true) {
+      await ref.read(authProvider.notifier).unlinkGoogleAccount();
+    }
   }
 
   Future<void> _showEditDisplayNameDialog(

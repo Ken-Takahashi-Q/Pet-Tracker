@@ -384,6 +384,96 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
+
+  test(
+      'backupNow claims unclaimed/email records for active user and excludes other Firebase UIDs',
+      () async {
+    final remote = _InMemoryRemoteSyncAdapter();
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final coordinator = FirestoreSyncCoordinator(db: db, adapter: remote);
+    addTearDown(coordinator.dispose);
+
+    // Stray email-owned household on this device -> should be claimed and backed up.
+    db.currentUserId = 'email:alice@example.com';
+    final emailHousehold = await db.ensureLocalHousehold();
+    await db.addPet(householdId: emailHousehold, name: 'Mochi', species: 'dog');
+
+    // Another Firebase UID's household cached on this device -> must stay excluded.
+    db.currentUserId = 'other-firebase-uid';
+    final otherHousehold = await db.ensureLocalHousehold();
+    await db.addPet(
+      householdId: otherHousehold,
+      name: 'OtherPet',
+      species: 'cat',
+    );
+
+    const activeUid = 'google-uid-active';
+    db.currentUserId = activeUid;
+    coordinator.setActiveUser(activeUid);
+    await coordinator.waitForInitialPull(activeUid);
+
+    final ok = await coordinator.backupNow();
+    expect(ok, isTrue);
+
+    final pushed = remote.store[activeUid];
+    expect(pushed, isNotNull);
+    expect(pushed!.households.map((h) => h.id), [emailHousehold]);
+    expect(pushed.pets.map((p) => p.name), ['Mochi']);
+    expect(pushed.households.single.createdBy, activeUid);
+    expect(pushed.pets.single.createdBy, activeUid);
+  });
+
+  test(
+      'pull-before-push preserves newer remote edits from another device when pushing local changes',
+      () async {
+    final remote = _InMemoryRemoteSyncAdapter();
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+    final coordinator = FirestoreSyncCoordinator(db: db, adapter: remote);
+    addTearDown(coordinator.dispose);
+
+    const uid = 'multi-device-uid';
+    db.currentUserId = uid;
+    coordinator.setActiveUser(uid);
+    final hId = await db.ensureLocalHousehold(ownerUserId: uid);
+    final pet1 = await db.addPet(
+      householdId: hId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+    await coordinator.syncForUser(uid);
+
+    // Another device updates Mochi on remote with a newer timestamp.
+    final newerRemoteTime = DateTime.now().add(const Duration(minutes: 5));
+    final initialSnap = remote.store[uid]!;
+    remote.store[uid] = UserSyncSnapshot(
+      households: initialSnap.households,
+      pets: [
+        initialSnap.pets.single.copyWith(
+          name: 'Mochi Renamed Remotely',
+          updatedAt: newerRemoteTime,
+        ),
+      ],
+      events: initialSnap.events,
+      reminders: initialSnap.reminders,
+      activitySubcategories: initialSnap.activitySubcategories,
+    );
+
+    // Local device logs an unrelated meal event and flushes.
+    await db.addEvent(
+      householdId: hId,
+      petId: pet1,
+      type: EventType.meal,
+      title: 'Breakfast',
+    );
+    await coordinator.flushNow(force: true);
+
+    final localPet = await db.watchPet(pet1).first;
+    expect(localPet?.name, 'Mochi Renamed Remotely');
+    expect(remote.store[uid]?.pets.single.name, 'Mochi Renamed Remotely');
+    expect(remote.store[uid]?.events.length, 1);
+  });
 }
 
 class _TestGoogleAdapter implements GoogleAuthAdapter {

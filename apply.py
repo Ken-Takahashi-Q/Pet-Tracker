@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """
-Pet-Tracker fix patch (run AFTER apply_all.py):
+Pet-Tracker fix 3 (run AFTER apply_fix2.py).
 
-  - Manual "Back up now" now writes documents one by one with createdBy set to
-    the signed-in account, so records created under another account are no
-    longer rejected by the Firestore rules (which sank the whole batch), and
-    any document that still fails is named in the backup status error.
-  - Adds a divider line under the "Back up now" button.
+Bug in the earlier backup patch: it stamped createdBy = this account on EVERY
+record. Records created by another member of your household (valid, written
+by their own app) must keep their creator, and the rules forbid changing a
+creator once set (createdByNotDowngraded), so those documents were rejected.
+
+Now: a household found under another account is claimed by this account;
+other records are written as-is, and only if the rules reject that are they
+written again with this account as creator.
 
 Usage (repo root):
-  python apply_fix.py --dry-run
-  python apply_fix.py
+  python apply_fix3.py --dry-run
+  python apply_fix3.py
 """
 
 from __future__ import annotations
@@ -22,10 +25,8 @@ from pathlib import Path
 
 # (kind, file, description, start/anchor, end, new, check)
 PATCHES = [
-    ('exact', 'lib/data/remote/firestore_sync_service.dart', 'Add per-document writer', '  static bool _isOversizedInlineMedia(String? ref) {', None, "  /// Manual backup path: writes each document on its own so one rejected\n  /// document (for example by security rules) cannot sink a whole batch, and\n  /// reports exactly which documents failed.\n  static Future<void> _writeEachReportingFailures(\n    List<\n      ({\n        DocumentReference<Map<String, dynamic>> ref,\n        Map<String, dynamic> data,\n        bool merge,\n      })\n    >\n    writes,\n  ) async {\n    final failures = <String>[];\n    for (var i = 0; i < writes.length; i += 10) {\n      await Future.wait(\n        writes.skip(i).take(10).map((w) async {\n          try {\n            final future = w.merge\n                ? w.ref.set(w.data, SetOptions(merge: true))\n                : w.ref.set(w.data);\n            await future.timeout(const Duration(seconds: 15));\n          } on FirebaseException catch (e) {\n            failures.add('${w.ref.path} [${e.code}]');\n          } on TimeoutException {\n            failures.add('${w.ref.path} [timeout]');\n          }\n        }),\n      );\n    }\n    if (failures.isNotEmpty) {\n      throw StateError(\n        '${failures.length} of ${writes.length} documents could not be '\n        'saved. First: ${failures.first}',\n      );\n    }\n  }\n\n  static bool _isOversizedInlineMedia(String? ref) {", None),
-    ('exact', 'lib/data/remote/firestore_sync_service.dart', 'Use per-document writer for manual backup', '      if (writes.isEmpty) {\n        if (throwOnError) {\n          await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));\n        }\n        return;\n      }\n', None, "      if (writes.isEmpty) {\n        if (throwOnError) {\n          await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));\n        }\n        return;\n      }\n      if (includeAllOwners) {\n        // Records created under another account must carry this account as\n        // creator, or the security rules reject them (createdBy must be this\n        // user's uid).\n        for (final w in writes) {\n          if (w.data.containsKey('createdBy')) w.data['createdBy'] = userId;\n        }\n        await _writeEachReportingFailures(writes);\n        return;\n      }\n", None),
-    ('exact', 'lib/data/remote/firestore_sync_service.dart', 'Longer backup timeout', '.timeout(const Duration(seconds: 25));', None, '.timeout(const Duration(seconds: 120));', None),
-    ('exact', 'lib/features/auth/auth_screen.dart', 'Divider under Back up now button', '                  _BackupButton(enabled: !auth.isLoading),\n                  const SizedBox(height: 8),\n', None, '                  _BackupButton(enabled: !auth.isLoading),\n                  Divider(\n                    height: 28,\n                    thickness: 1,\n                    color: subtextColor.withValues(alpha: 0.25),\n                  ),\n', None),
+    ('exact', 'lib/data/remote/firestore_sync_service.dart', 'Backup: claim households only, keep record creators', "      if (includeAllOwners) {\n        // Records created under another account must carry this account as\n        // creator, or the security rules reject them (createdBy must be this\n        // user's uid).\n        for (final w in writes) {\n          if (w.data.containsKey('createdBy')) w.data['createdBy'] = userId;\n        }\n        if (perDocument) {\n          await _writeEachReportingFailures(writes);\n          return;\n        }\n      }\n", None, "      if (includeAllOwners) {\n        // A household found under another account is claimed by this account:\n        // the rules require a household's createdBy to be its owner. Other\n        // records keep their creator (members create records too); see\n        // _writeEachReportingFailures for the fallback.\n        for (final w in writes) {\n          if (w.ref.parent.id == 'households' &&\n              w.data.containsKey('createdBy')) {\n            w.data['createdBy'] = userId;\n          }\n        }\n        if (perDocument) {\n          await _writeEachReportingFailures(writes, userId);\n          return;\n        }\n      }\n", None),
+    ('range', 'lib/data/remote/firestore_sync_service.dart', 'Backup: retry with this account as creator only if rules reject', '  /// Manual backup path: writes each document on its own', '  static bool _isOversizedInlineMedia(String? ref) {', "  /// Manual backup path: writes each document on its own so one rejected\n  /// document (for example by security rules) cannot sink a whole batch, and\n  /// reports exactly which documents failed. A record whose createdBy is\n  /// another account is written as-is first (members legitimately create\n  /// records); only if the rules reject that is it written again with\n  /// [userId] as creator.\n  static Future<void> _writeEachReportingFailures(\n    List<\n      ({\n        DocumentReference<Map<String, dynamic>> ref,\n        Map<String, dynamic> data,\n        bool merge,\n      })\n    >\n    writes,\n    String userId,\n  ) async {\n    Future<void> write(\n      DocumentReference<Map<String, dynamic>> ref,\n      Map<String, dynamic> data,\n      bool merge,\n    ) {\n      final future = merge\n          ? ref.set(data, SetOptions(merge: true))\n          : ref.set(data);\n      return future.timeout(const Duration(seconds: 15));\n    }\n\n    final failures = <String>[];\n    for (var i = 0; i < writes.length; i += 10) {\n      await Future.wait(\n        writes.skip(i).take(10).map((w) async {\n          try {\n            try {\n              await write(w.ref, w.data, w.merge);\n            } on FirebaseException catch (e) {\n              final creator = w.data['createdBy'];\n              if (e.code != 'permission-denied' ||\n                  creator is! String ||\n                  creator == userId) {\n                rethrow;\n              }\n              await write(w.ref, {...w.data, 'createdBy': userId}, w.merge);\n            }\n          } on FirebaseException catch (e) {\n            failures.add('${w.ref.path} [${e.code}]');\n          } on TimeoutException {\n            failures.add('${w.ref.path} [timeout]');\n          }\n        }),\n      );\n    }\n    if (failures.isNotEmpty) {\n      throw StateError(\n        '${failures.length} of ${writes.length} documents could not be '\n        'saved. First: ${failures.first}',\n      );\n    }\n  }\n\n", None),
 ]
 
 
@@ -35,6 +36,8 @@ def apply_one(text, kind, start, end, new, check):
         return text, "SKIP"
     if kind == "exact":
         n = text.count(start)
+        if n == 0 and not new:
+            return text, "SKIP"
         if n != 1:
             return text, f"FAIL: anchor found {n} times (need 1)"
         return text.replace(start, new, 1), "OK"

@@ -80,15 +80,17 @@ class _AppShellState extends ConsumerState<AppShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       // Push pending changes before the OS may suspend or kill the app.
-      unawaited(ref.read(firestoreSyncProvider).flushNow());
+      unawaited(ref.read(firestoreSyncProvider).onAppResumed());
     }
     if (state == AppLifecycleState.resumed) {
-      unawaited(ref.read(firestoreSyncProvider).flushNow());
+      unawaited(ref.read(firestoreSyncProvider).onAppResumed());
       _onAppResumed();
     }
   }
 
   Future<void> _onAppResumed() async {
+    await ref.read(selectedHouseholdIdProvider.notifier).reloadFromPrefs();
+    if (!mounted) return;
     final widgetMutated = await consumeHomeWidgetDirtyFlag();
     if (!mounted) return;
     if (widgetMutated) {
@@ -655,7 +657,10 @@ class _AppShellState extends ConsumerState<AppShell>
     ref.listen<AsyncValue<List<Pet>>>(petsStreamProvider, (_, _) {
       _syncHomeWidget();
     });
-    ref.listen<AsyncValue<List<Reminder>>>(upcomingRemindersStreamProvider, (_, _) {
+    ref.listen<AsyncValue<List<Reminder>>>(upcomingRemindersStreamProvider, (
+      _,
+      _,
+    ) {
       _syncHomeWidget();
     });
     ref.listen<bool>(isProProvider, (_, _) {

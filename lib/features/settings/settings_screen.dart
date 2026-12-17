@@ -13,6 +13,8 @@ import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/subscription_modal.dart';
 import '../../data/local/database_providers.dart';
+import '../../data/remote/firestore_sync_service.dart';
+import '../../data/remote/sync_status.dart';
 
 /// Screen 17 & 19: Settings, Language (EN/TH), Appearance (System / Light / Dark),
 /// Units, notifications, households, and data export.
@@ -354,6 +356,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       subtextColor: subtextColor,
                       onTap: () => context.push(AppRoutes.household),
                     ),
+                    if (auth.isSignedIn)
+                      _BackupStatusTile(
+                        s: s,
+                        onSurface: onSurface,
+                        subtextColor: subtextColor,
+                      ),
                     _SettingsTile(
                       icon: Icons.workspace_premium_outlined,
                       title: s.subscription,
@@ -595,6 +603,61 @@ class _AccountBadge extends StatelessWidget {
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => fallback,
       ),
+    );
+  }
+}
+
+class _BackupStatusTile extends ConsumerWidget {
+  const _BackupStatusTile({
+    required this.s,
+    required this.onSurface,
+    required this.subtextColor,
+  });
+
+  final AppStrings s;
+  final Color onSurface;
+  final Color subtextColor;
+
+  static String _hhmm(DateTime t) =>
+      '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final coordinator = ref.watch(firestoreSyncProvider);
+    return ValueListenableBuilder<SyncStatus>(
+      valueListenable: coordinator.status,
+      builder: (context, st, _) {
+        final IconData icon;
+        final String subtitle;
+        if (st.phase == SyncPhase.error) {
+          icon = Icons.cloud_off_outlined;
+          subtitle = s.backupProblem;
+        } else if (st.unsyncablePets > 0) {
+          icon = Icons.warning_amber_outlined;
+          subtitle = s.backupUnsyncablePets(st.unsyncablePets);
+        } else if (st.phase == SyncPhase.syncing) {
+          icon = Icons.cloud_upload_outlined;
+          subtitle = s.backupSyncing;
+        } else if (st.phase == SyncPhase.pending) {
+          icon = Icons.cloud_queue_outlined;
+          subtitle = s.backupWaiting;
+        } else {
+          icon = Icons.cloud_done_outlined;
+          subtitle = st.lastSyncedAt == null
+              ? s.cloudBackup
+              : s.backupSyncedAt(_hhmm(st.lastSyncedAt!));
+        }
+        return _SettingsTile(
+          icon: icon,
+          title: s.cloudBackup,
+          subtitle: subtitle,
+          onSurface: onSurface,
+          subtextColor: subtextColor,
+          onTap: () {
+            coordinator.flushNow(force: true);
+          },
+        );
+      },
     );
   }
 }

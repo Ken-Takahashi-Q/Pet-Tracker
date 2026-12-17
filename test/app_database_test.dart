@@ -603,4 +603,98 @@ void main() {
     final list = await db.watchPets(hId).first;
     expect(list.map((p) => p.name).toList(), ['Zara', 'Alpha']);
   });
+
+  test(
+      'claimLocalDataForUser migrates activity_subcategories and soft-deleted rows, and export includes mediaRef',
+      () async {
+    db.currentUserId = 'email:alice@example.com';
+    final hId = await db.ensureLocalHousehold();
+    final petId = await db.addPet(
+      householdId: hId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+    final subId = await db.addActivitySubcategory(
+      householdId: hId,
+      eventType: EventType.vetVisit,
+      nameEn: 'Dental',
+      nameTh: 'ทำฟัน',
+    );
+    final activeEventId = await db.addEvent(
+      householdId: hId,
+      petId: petId,
+      type: EventType.vetVisit,
+      title: 'Checkup',
+      mediaRef: 'data:image/png;base64,AAAA',
+    );
+    final deletedEventId = await db.addEvent(
+      householdId: hId,
+      petId: petId,
+      type: EventType.note,
+      title: 'Deleted Note',
+    );
+    await db.softDeleteEvent(deletedEventId);
+
+    db.currentUserId = 'google-uid-1';
+    await db.claimLocalDataForUser(
+      'google-uid-1',
+      previousUserId: 'email:alice@example.com',
+      claimLocalEmailRecords: true,
+    );
+
+    final sub = await db.getActivitySubcategory(subId);
+    expect(sub?.createdBy, 'google-uid-1');
+
+    final deletedRow = await (db.select(
+      db.events,
+    )..where((e) => e.id.equals(deletedEventId))).getSingle();
+    expect(deletedRow.createdBy, 'google-uid-1');
+
+    final exported = jsonDecode(await db.exportAllDataAsJson())
+        as Map<String, dynamic>;
+    final exportedEvents = exported['events'] as List<dynamic>;
+    final activeExport = exportedEvents.cast<Map<String, dynamic>>().firstWhere(
+          (e) => e['id'] == activeEventId,
+        );
+    expect(activeExport['mediaRef'], 'data:image/png;base64,AAAA');
+  });
+
+  test(
+      'upsertPetFromRemote ignores sub-second differences on the same Unix second',
+      () async {
+    const userId = 'user-1';
+    db.currentUserId = userId;
+    final hId = await db.ensureLocalHousehold(ownerUserId: userId);
+    final base = DateTime.utc(2026, 12, 11, 10, 0, 5, 0);
+
+    final localPet = Pet(
+      id: 'pet-sec-1',
+      householdId: hId,
+      name: 'Local Name',
+      species: 'dog',
+      foodPortion: 'medium',
+      createdBy: userId,
+      createdAt: base,
+      updatedAt: base,
+    );
+    await db.upsertPetFromRemote(localPet);
+
+    // Same second with +500ms should NOT overwrite local.
+    await db.upsertPetFromRemote(
+      localPet.copyWith(
+        name: 'Same-Second Remote',
+        updatedAt: base.add(const Duration(milliseconds: 500)),
+      ),
+    );
+    expect((await db.watchPet('pet-sec-1').first)?.name, 'Local Name');
+
+    // Next whole second (+1000ms) SHOULD overwrite local.
+    await db.upsertPetFromRemote(
+      localPet.copyWith(
+        name: 'Next-Second Remote',
+        updatedAt: base.add(const Duration(seconds: 1)),
+      ),
+    );
+    expect((await db.watchPet('pet-sec-1').first)?.name, 'Next-Second Remote');
+  });
 }

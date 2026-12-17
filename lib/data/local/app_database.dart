@@ -59,11 +59,34 @@ class AppDatabase extends _$AppDatabase {
     },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
-        await m.addColumn(events, events.groupId);
+        final cols = await customSelect('PRAGMA table_info(events)').get();
+        final colNames = {for (final row in cols) row.read<String>('name')};
+        if (!colNames.contains('group_id')) {
+          await m.addColumn(events, events.groupId);
+        }
       }
       if (from < 3) {
-        await m.addColumn(reminders, reminders.leadMinutes);
-        await m.addColumn(reminders, reminders.note);
+        final cols = await customSelect('PRAGMA table_info(reminders)').get();
+        final colNames = {for (final row in cols) row.read<String>('name')};
+        if (!colNames.contains('lead_minutes')) {
+          await m.addColumn(reminders, reminders.leadMinutes);
+        }
+        if (!colNames.contains('note')) {
+          await m.addColumn(reminders, reminders.note);
+        }
+      }
+      if (from < 6) {
+        final cols = await customSelect('PRAGMA table_info(pets)').get();
+        final colNames = {for (final row in cols) row.read<String>('name')};
+        if (!colNames.contains('gender')) {
+          await m.addColumn(pets, pets.gender);
+        }
+        if (!colNames.contains('passed_away_at')) {
+          await m.addColumn(pets, pets.passedAwayAt);
+        }
+        if (!colNames.contains('memorial_note')) {
+          await m.addColumn(pets, pets.memorialNote);
+        }
       }
       if (from < 7) {
         await customStatement('''
@@ -84,19 +107,6 @@ class AppDatabase extends _$AppDatabase {
           CREATE INDEX IF NOT EXISTS activity_subcategories_household_type_idx
           ON activity_subcategories(household_id, event_type, deleted_at)
         ''');
-      }
-      if (from < 6) {
-        final cols = await customSelect('PRAGMA table_info(pets)').get();
-        final colNames = {for (final row in cols) row.read<String>('name')};
-        if (!colNames.contains('gender')) {
-          await m.addColumn(pets, pets.gender);
-        }
-        if (!colNames.contains('passed_away_at')) {
-          await m.addColumn(pets, pets.passedAwayAt);
-        }
-        if (!colNames.contains('memorial_note')) {
-          await m.addColumn(pets, pets.memorialNote);
-        }
       }
     },
   );
@@ -269,6 +279,7 @@ class AppDatabase extends _$AppDatabase {
     String userId, {
     String? previousUserId,
     bool claimLocalEmailRecords = false,
+    bool notify = true,
   }) async {
     await transaction(() async {
       final now = DateTime.now();
@@ -278,9 +289,7 @@ class AppDatabase extends _$AppDatabase {
         if (previousUserId != null && previousUserId.isNotEmpty) {
           expr = expr | col.equals(previousUserId);
         }
-        if (claimLocalEmailRecords &&
-            previousUserId != null &&
-            previousUserId.startsWith('email:')) {
+        if (claimLocalEmailRecords) {
           expr = expr | col.like('email:%');
         }
         return expr;
@@ -288,29 +297,46 @@ class AppDatabase extends _$AppDatabase {
 
       await (update(
         households,
-      )..where((h) => h.deletedAt.isNull() & matches(h.createdBy))).write(
+      )..where((h) => matches(h.createdBy))).write(
         HouseholdsCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
 
       await (update(
         pets,
-      )..where((p) => p.deletedAt.isNull() & matches(p.createdBy))).write(
+      )..where((p) => matches(p.createdBy))).write(
         PetsCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
 
       await (update(
         events,
-      )..where((e) => e.deletedAt.isNull() & matches(e.createdBy))).write(
+      )..where((e) => matches(e.createdBy))).write(
         EventsCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
 
       await (update(
         reminders,
-      )..where((r) => r.deletedAt.isNull() & matches(r.createdBy))).write(
+      )..where((r) => matches(r.createdBy))).write(
         RemindersCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
+
+      final subConds = <String>['created_by IS NULL'];
+      final subArgs = <Object?>[userId, now.toUtc().toIso8601String()];
+      if (previousUserId != null && previousUserId.isNotEmpty) {
+        subConds.add('created_by = ?');
+        subArgs.add(previousUserId);
+      }
+      if (claimLocalEmailRecords) {
+        subConds.add("created_by LIKE 'email:%'");
+      }
+      await customStatement(
+        'UPDATE activity_subcategories SET created_by = ?, updated_at = ? WHERE (${subConds.join(' OR ')})',
+        subArgs,
+      );
+      _notifySubcategoryChange();
     });
-    _notifyLocalChange();
+    if (notify) {
+      _notifyLocalChange();
+    }
   }
 
   Future<String> addPet({
@@ -1178,6 +1204,7 @@ class AppDatabase extends _$AppDatabase {
             'value': e.value,
             'amountMinor': e.amountMinor,
             'currency': e.currency,
+            'mediaRef': e.mediaRef,
             'reminderId': e.reminderId,
             'groupId': e.groupId,
             'createdAt': e.createdAt.toUtc().toIso8601String(),
@@ -1309,19 +1336,49 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
-  /// Returns every local household, pet, event, reminder and activity
-  /// subcategory (including soft-deleted rows) regardless of `createdBy`.
-  /// Used by the manual "Back up now" button.
-  Future<UserSyncSnapshot> getAllLocalRecords() async {
+  /// Returns local households, pets, events, reminders and activity
+  /// subcategories (including soft-deleted rows) for manual "Back up now".
+  /// When [forUserId] is provided, strictly excludes households owned by other
+  /// Firebase accounts on the same device while still allowing unclaimed (`null`)
+  /// or `email:*` local households.
+  Future<UserSyncSnapshot> getAllLocalRecords({
+    String? forUserId,
+    Set<String> excludeHouseholdIds = const <String>{},
+  }) async {
     final subcategoryRows =
         await customSelect('SELECT * FROM activity_subcategories').get();
+    final allHouseholds = await select(households).get();
+    final hasScopedUser = forUserId != null && forUserId.isNotEmpty;
+    final keptHouseholds = allHouseholds.where((h) {
+      if (excludeHouseholdIds.contains(h.id)) return false;
+      if (!hasScopedUser) return true;
+      final creator = h.createdBy;
+      return creator == null ||
+          creator == forUserId ||
+          creator.startsWith('email:');
+    }).toList();
+    final allowedHouseholdIds = hasScopedUser
+        ? {for (final h in keptHouseholds) h.id}
+        : null;
+    bool keep(String householdId) =>
+        !excludeHouseholdIds.contains(householdId) &&
+        (allowedHouseholdIds == null ||
+            allowedHouseholdIds.contains(householdId));
     return UserSyncSnapshot(
-      households: await select(households).get(),
-      pets: await select(pets).get(),
-      events: await select(events).get(),
-      reminders: await select(reminders).get(),
-      activitySubcategories:
-          subcategoryRows.map(_activitySubcategoryFromRow).toList(),
+      households: keptHouseholds,
+      pets: (await select(pets).get())
+          .where((p) => keep(p.householdId))
+          .toList(),
+      events: (await select(events).get())
+          .where((e) => keep(e.householdId))
+          .toList(),
+      reminders: (await select(reminders).get())
+          .where((r) => keep(r.householdId))
+          .toList(),
+      activitySubcategories: subcategoryRows
+          .map(_activitySubcategoryFromRow)
+          .where((c) => keep(c.householdId))
+          .toList(),
     );
   }
 
@@ -1372,6 +1429,33 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  static DateTime _truncateToSeconds(DateTime dt) =>
+      DateTime.fromMillisecondsSinceEpoch(
+        (dt.millisecondsSinceEpoch ~/ 1000) * 1000,
+        isUtc: dt.isUtc,
+      );
+
+  /// Updates [Pet.photoRef] silently (without bumping `updatedAt` or emitting
+  /// local sync notifications) after migrating a legacy local path to an
+  /// inline syncable `data:` URL.
+  Future<void> updatePetPhotoRefSilently(String petId, String photoRef) async {
+    await (update(pets)..where((p) => p.id.equals(petId))).write(
+      PetsCompanion(photoRef: Value(photoRef)),
+    );
+  }
+
+  /// Updates [Event.mediaRef] silently (without bumping `updatedAt` or emitting
+  /// local sync notifications) after migrating a legacy local path to an
+  /// inline syncable `data:` URL.
+  Future<void> updateEventMediaRefSilently(
+    String eventId,
+    String mediaRef,
+  ) async {
+    await (update(events)..where((e) => e.id.equals(eventId))).write(
+      EventsCompanion(mediaRef: Value(mediaRef)),
+    );
+  }
+
   /// Upserts [remote] household using last-write-wins by `updatedAt` without
   /// triggering local sync change notifications.
   Future<void> upsertHouseholdFromRemote(Household remote) async {
@@ -1380,7 +1464,9 @@ class AppDatabase extends _$AppDatabase {
               ..where((h) => h.id.equals(remote.id))
               ..limit(1))
             .getSingleOrNull();
-    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+    if (existing != null &&
+        !_truncateToSeconds(remote.updatedAt)
+            .isAfter(_truncateToSeconds(existing.updatedAt))) {
       return;
     }
     await into(households).insertOnConflictUpdate(remote);
@@ -1576,8 +1662,9 @@ class AppDatabase extends _$AppDatabase {
       variables: [Variable.withString(remote.id)],
     ).getSingleOrNull();
     if (existing != null &&
-        DateTime.parse(existing.read<String>('updated_at'))
-            .isAfter(remote.updatedAt)) {
+        !remote.updatedAt.isAfter(
+          DateTime.parse(existing.read<String>('updated_at')),
+        )) {
       return;
     }
     await customStatement(
@@ -1705,7 +1792,9 @@ class AppDatabase extends _$AppDatabase {
               ..where((p) => p.id.equals(remote.id))
               ..limit(1))
             .getSingleOrNull();
-    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+    if (existing != null &&
+        !_truncateToSeconds(remote.updatedAt)
+            .isAfter(_truncateToSeconds(existing.updatedAt))) {
       return;
     }
     await into(pets).insertOnConflictUpdate(remote);
@@ -1719,7 +1808,9 @@ class AppDatabase extends _$AppDatabase {
               ..where((e) => e.id.equals(remote.id))
               ..limit(1))
             .getSingleOrNull();
-    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+    if (existing != null &&
+        !_truncateToSeconds(remote.updatedAt)
+            .isAfter(_truncateToSeconds(existing.updatedAt))) {
       return;
     }
     await into(events).insertOnConflictUpdate(remote);
@@ -1733,7 +1824,9 @@ class AppDatabase extends _$AppDatabase {
               ..where((r) => r.id.equals(remote.id))
               ..limit(1))
             .getSingleOrNull();
-    if (existing != null && existing.updatedAt.isAfter(remote.updatedAt)) {
+    if (existing != null &&
+        !_truncateToSeconds(remote.updatedAt)
+            .isAfter(_truncateToSeconds(existing.updatedAt))) {
       return;
     }
     await into(reminders).insertOnConflictUpdate(remote);

@@ -15,6 +15,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/theme/event_type_style.dart';
 import '../../core/theme/theme_provider.dart';
 import '../../core/widgets/animated_interactions.dart';
+import '../../core/widgets/event_photo_encoder.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/photo_viewer.dart';
 import '../../core/widgets/inline_field_error.dart';
@@ -118,9 +119,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
   static const int _maxFreePhotos = 1;
   static const int _maxProPhotos = 3;
-  static const double _maxImageDimension = 1280;
-  static const int _imageQuality = 75;
-  static const int _maxImageBytes = 2 * 1024 * 1024;
+  static const double _maxImageDimension = 1024;
+  static const int _imageQuality = 70;
+  static const int _maxImageBytes = 10 * 1024 * 1024;
 
   static const int _leadOffSentinel = -1;
   static const List<int> _leadOptions = [0, 15, 30, 60, 360, 1440];
@@ -354,7 +355,15 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
           rejectedOversized = true;
           continue;
         }
-        accepted.add(file.path);
+        final bytes = await file.readAsBytes();
+        if (!mounted) return;
+        final dataUrl = await encodeEventPhotoDataUrl(bytes);
+        if (!mounted) return;
+        if (dataUrl == null) {
+          rejectedOversized = true;
+          continue;
+        }
+        accepted.add(dataUrl);
       }
 
       if (accepted.isEmpty) {
@@ -366,14 +375,25 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         return;
       }
 
+      final candidateRefs = List<String>.from(_mediaRefs);
+      if (replaceIndex != null &&
+          replaceIndex >= 0 &&
+          replaceIndex < candidateRefs.length) {
+        candidateRefs[replaceIndex] = accepted.first;
+      } else {
+        candidateRefs.addAll(accepted);
+      }
+      final nextRefs = candidateRefs.take(maxPhotos).toList();
+      final totalEncodedLen = encodeEventMediaRefs(nextRefs)?.length ?? 0;
+      if (totalEncodedLen > kMaxTotalInlineMediaChars) {
+        setState(() {
+          _mediaError = ref.read(stringsProvider).imageTooLargeWarning;
+        });
+        return;
+      }
+
       setState(() {
-        if (replaceIndex != null &&
-            replaceIndex >= 0 &&
-            replaceIndex < _mediaRefs.length) {
-          _mediaRefs[replaceIndex] = accepted.first;
-        } else {
-          _mediaRefs = <String>[..._mediaRefs, ...accepted].take(maxPhotos).toList();
-        }
+        _mediaRefs = nextRefs;
         _mediaChanged = true;
         _mediaError = rejectedOversized
             ? ref.read(stringsProvider).imageTooLargeWarning

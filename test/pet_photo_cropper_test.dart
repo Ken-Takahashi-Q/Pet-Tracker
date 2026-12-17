@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pet_tracker/core/widgets/breed_picker_field.dart';
+import 'package:pet_tracker/core/widgets/event_photo_encoder.dart';
 import 'package:pet_tracker/core/widgets/pet_avatar_art.dart';
 import 'package:pet_tracker/core/widgets/pet_photo_cropper.dart';
 import 'package:pet_tracker/core/widgets/pet_photo_image.dart';
@@ -184,5 +185,18 @@ void main() {
 
     expect(controller.text, 'Golden Retriever');
     expect(find.text('โกลเด้น รีทรีฟเวอร์'), findsOneWidget);
+  });
+
+  test('encodeEventPhotoDataUrl encodes PNG/JPEG bytes into a syncable data URL',
+      () async {
+    final pngBytes = base64Decode(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+    );
+    final url = await encodeEventPhotoDataUrl(pngBytes);
+    expect(url, isNotNull);
+    expect(url, startsWith('data:image/png;base64,'));
+    expect(await readPetPhotoBytes(url!), equals(pngBytes));
+
+    expect(await encodeEventPhotoDataUrl(pngBytes.sublist(0, 0)), isNull);
   });
 }

@@ -10,7 +10,7 @@ import '../../core/theme/app_theme.dart';
 /// deliberately away from the Sign out button so it is hard to hit by accident.
 Future<void> confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
   final s = ref.read(stringsProvider);
-  final messenger = ScaffoldMessenger.of(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) {
@@ -43,11 +43,11 @@ Future<void> confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
   final requested =
       await ref.read(authProvider.notifier).requestAccountDeletion();
   if (requested) {
-    messenger.showSnackBar(SnackBar(content: Text(s.deleteAccountScheduled)));
+    messenger?.showSnackBar(SnackBar(content: Text(s.deleteAccountScheduled)));
     return;
   }
   final error = ref.read(authProvider).errorMessage;
   if (error != null && error.isNotEmpty) {
-    messenger.showSnackBar(SnackBar(content: Text(error)));
+    messenger?.showSnackBar(SnackBar(content: Text(error)));
   }
 }

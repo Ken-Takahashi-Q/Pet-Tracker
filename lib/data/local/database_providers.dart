@@ -52,6 +52,16 @@ class SelectedHouseholdNotifier extends StateNotifier<String?> {
     }
   }
 
+  Future<void> reloadFromPrefs() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    if (!mounted) return;
+    final stored = prefs.getString(_prefsKey);
+    if (stored != null && stored.isNotEmpty && stored != state) {
+      state = stored;
+    }
+  }
+
   Future<void> selectHousehold(String? householdId) async {
     _userChanged = true;
     state = householdId;

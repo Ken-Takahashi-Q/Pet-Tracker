@@ -24,9 +24,9 @@ class AppStrings {
   String get navTimeline => isThai ? 'ไทม์ไลน์' : 'Timeline';
   String get navCosts => isThai ? 'ค่าใช้จ่าย' : 'Costs';
   String get navPets => isThai ? 'สัตว์เลี้ยง' : 'Pets';
-  String get homeChip => isThai ? 'บ้าน ▾' : 'Home ▾';
+  String get homeChip => isThai ? 'บ้าน ▾' : 'My Home ▾';
   String get households => isThai ? 'บ้าน' : 'Households';
-  String get myHousehold => isThai ? 'บ้านของฉัน' : 'My household';
+  String get myHousehold => isThai ? 'บ้าน' : 'My Home';
   String get localJournalSubtitle =>
       isThai ? 'บันทึกรายวันแบบออฟไลน์' : 'Local-first journal';
   String get allPets => isThai ? 'ทุกตัว' : 'All pets';
@@ -711,41 +711,38 @@ class AppStrings {
   String householdInviteErrorMessage(
     HouseholdInviteError error, {
     int maxHomes = 2,
-  }) =>
-      switch (error) {
-        HouseholdInviteError.invalidCode =>
-          isThai
-              ? 'กรุณากรอกรหัสตัวอักษรภาษาอังกฤษ 6 ตัว'
-              : 'Please enter a valid 6-letter code (A–Z)',
-        HouseholdInviteError.codeNotFound =>
-          isThai
-              ? 'ไม่พบบ้านที่ใช้รหัสนี้'
-              : 'No home found with that 6-letter code',
-        HouseholdInviteError.alreadyMember =>
-          isThai
-              ? 'คุณเป็นสมาชิกของบ้านนี้อยู่แล้ว'
-              : 'You are already a member of this home',
-        HouseholdInviteError.alreadyRequested =>
-          isThai
-              ? 'คุณได้ส่งคำขอเข้าร่วมบ้านนี้ไปแล้ว'
-              : 'You already have a pending request for this home',
-        HouseholdInviteError.homeFull =>
-          isThai
-              ? 'บ้านนี้มีสมาชิกครบ 4 คนแล้ว'
-              : 'This home already has the maximum of 4 members',
-        HouseholdInviteError.userHomeLimitReached =>
-          isThai
-              ? 'สามารถอยู่ได้สูงสุด 2 บ้าน'
-              : 'You can be in at most 2 homes',
-        HouseholdInviteError.ownedHomeLimitReached =>
-          isThai
-              ? 'เป็นเจ้าของบ้านได้สูงสุด 2 บ้าน'
-              : 'You can own at most 2 homes',
-        HouseholdInviteError.notOwner =>
-          isThai
-              ? 'เฉพาะเจ้าของบ้านเท่านั้นที่จัดการคำขอได้'
-              : 'Only the home owner can perform this action',
-      };
+  }) => switch (error) {
+    HouseholdInviteError.invalidCode =>
+      isThai
+          ? 'กรุณากรอกรหัสตัวอักษรภาษาอังกฤษ 6 ตัว'
+          : 'Please enter a valid 6-letter code (A–Z)',
+    HouseholdInviteError.codeNotFound =>
+      isThai
+          ? 'ไม่พบบ้านที่ใช้รหัสนี้'
+          : 'No home found with that 6-letter code',
+    HouseholdInviteError.alreadyMember =>
+      isThai
+          ? 'คุณเป็นสมาชิกของบ้านนี้อยู่แล้ว'
+          : 'You are already a member of this home',
+    HouseholdInviteError.alreadyRequested =>
+      isThai
+          ? 'คุณได้ส่งคำขอเข้าร่วมบ้านนี้ไปแล้ว'
+          : 'You already have a pending request for this home',
+    HouseholdInviteError.homeFull =>
+      isThai
+          ? 'บ้านนี้มีสมาชิกครบ 4 คนแล้ว'
+          : 'This home already has the maximum of 4 members',
+    HouseholdInviteError.userHomeLimitReached =>
+      isThai ? 'สามารถอยู่ได้สูงสุด 2 บ้าน' : 'You can be in at most 2 homes',
+    HouseholdInviteError.ownedHomeLimitReached =>
+      isThai
+          ? 'เป็นเจ้าของบ้านได้สูงสุด 2 บ้าน'
+          : 'You can own at most 2 homes',
+    HouseholdInviteError.notOwner =>
+      isThai
+          ? 'เฉพาะเจ้าของบ้านเท่านั้นที่จัดการคำขอได้'
+          : 'Only the home owner can perform this action',
+  };
 
   String get selectDate => isThai ? 'เลือกวันที่' : 'Select date';
 

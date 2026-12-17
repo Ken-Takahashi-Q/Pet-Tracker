@@ -179,6 +179,39 @@ service cloud.firestore {
               request.resource.data.createdBy == resource.data.createdBy);
     }
 
+    // Check if [uid] is listed in memberIds of ownerUserId's household.
+    function isMemberUidOfHousehold(ownerUserId, householdId, uid) {
+      return exists(/databases/$(database)/documents/users/$(ownerUserId)/households/$(householdId)) &&
+             'memberIds' in get(/databases/$(database)/documents/users/$(ownerUserId)/households/$(householdId)).data &&
+             uid in get(/databases/$(database)/documents/users/$(ownerUserId)/households/$(householdId)).data.memberIds;
+    }
+
+    // Check if an existing document's createdBy is preserved unchanged on update
+    // (allows owners to sync/update records originally created by a former
+    // household member who later left or was removed from memberIds).
+    function isUnchangedExistingCreatedBy() {
+      return resource != null &&
+             ('createdBy' in resource.data) &&
+             resource.data.createdBy != null &&
+             ('createdBy' in request.resource.data) &&
+             request.resource.data.createdBy == resource.data.createdBy;
+    }
+
+    // createdBy for records inside a household (pets, events, reminders,
+    // subcategories): the path owner, the acting user, an unchanged creator
+    // on an existing document, or another member of that household.
+    function isValidRecordCreatedBy(userId) {
+      return isValidCreatedBy(userId) ||
+             isUnchangedExistingCreatedBy() ||
+             (request.resource.data.createdBy is string &&
+              request.resource.data.householdId is string &&
+              isMemberUidOfHousehold(
+                userId,
+                request.resource.data.householdId,
+                request.resource.data.createdBy
+              ));
+    }
+
     // Verify immutable fields have not changed on update.
     function areImmutableFieldsUnchanged(fields) {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
@@ -319,7 +352,7 @@ service cloud.firestore {
              isOptionalNullableString('notes', 2000) &&
              isOptionalNullableTimestamp('passedAwayAt') &&
              isOptionalNullableString('memorialNote', 2000) &&
-             isValidCreatedBy(userId) &&
+             isValidRecordCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
              isOptionalNullableTimestamp('deletedAt');
@@ -352,7 +385,7 @@ service cloud.firestore {
              isValidEventType(data.eventType) &&
              isNonEmptyString(data.nameEn, 80) &&
              isNonEmptyString(data.nameTh, 80) &&
-             isValidCreatedBy(userId) &&
+             isValidRecordCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
              isOptionalNullableTimestamp('deletedAt');
@@ -410,7 +443,7 @@ service cloud.firestore {
              isOptionalNullableString('mediaRef', 750000) &&
              isOptionalNullableString('reminderId', 128) &&
              isOptionalNullableString('groupId', 128) &&
-             isValidCreatedBy(userId) &&
+             isValidRecordCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
              isOptionalNullableTimestamp('deletedAt');
@@ -476,7 +509,7 @@ service cloud.firestore {
              isOptionalNullableString('note', 2000) &&
              data.status is string &&
              data.status in ['active', 'paused', 'done'] &&
-             isValidCreatedBy(userId) &&
+             isValidRecordCreatedBy(userId) &&
              data.createdAt is timestamp &&
              data.updatedAt is timestamp &&
              isOptionalNullableTimestamp('deletedAt');

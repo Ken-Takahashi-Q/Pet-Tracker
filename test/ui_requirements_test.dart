@@ -173,10 +173,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Continue with Google'), findsNothing);
-    expect(find.text('Home ▾'), findsOneWidget);
+    expect(find.text('My Home ▾'), findsOneWidget);
 
     final container = ProviderScope.containerOf(
-      tester.element(find.text('Home ▾')),
+      tester.element(find.text('My Home ▾')),
     );
     await tester.runAsync(
       () => container.read(authProvider.notifier).signOut(),
@@ -532,14 +532,14 @@ void main() {
     expect(find.text('Verify your email'), findsOneWidget);
     expect(find.text('Waiting for verification...'), findsOneWidget);
     expect(find.text('I’ve verified my email'), findsNothing);
-    expect(find.text('Home ▾'), findsNothing);
+    expect(find.text('My Home ▾'), findsNothing);
 
     // Simulate user clicking the verification link in email; polling activates & signs in.
     emailAdapter.verified = true;
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
 
-    expect(find.text('Home ▾'), findsOneWidget);
+    expect(find.text('My Home ▾'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
@@ -1431,6 +1431,58 @@ void main() {
         .toList();
     expect(costAvatars, isNotEmpty);
     expect(costAvatars.every((a) => a.photoRef == customPhoto), isTrue);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets(
+      'AuthScreen shows Backup, Unlink Google, Sign out, and Delete account at bottom',
+      (tester) async {
+    const googleUser = AuthUser(
+      id: 'google-sub-account-ui',
+      email: 'ken@gmail.com',
+      displayName: 'Ken',
+      provider: 'google',
+    );
+    final adapter = _FakeGoogleAuthAdapter(signInResult: googleUser);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(db),
+          googleAuthAdapterProvider.overrideWithValue(adapter),
+          emailAuthAdapterProvider
+              .overrideWithValue(_FakeEmailAuthAdapter(verified: true)),
+          notificationServiceProvider
+              .overrideWithValue(_NoopNotificationService()),
+        ],
+        child: const MaterialApp(
+          home: AuthScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final container = ProviderScope.containerOf(
+      tester.element(find.byType(AuthScreen)),
+    );
+    await tester.runAsync(
+      () => container.read(authProvider.notifier).signInWithGoogle(),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Back up now'), findsOneWidget);
+    expect(find.text('Unlink Google account'), findsOneWidget);
+    expect(find.text('Sign out'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete account'), findsOneWidget);
+
+    final signOutY = tester.getTopLeft(find.text('Sign out')).dy;
+    final deleteY = tester.getTopLeft(find.text('Delete account')).dy;
+    expect(deleteY, greaterThan(signOutY));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
