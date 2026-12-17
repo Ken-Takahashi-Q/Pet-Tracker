@@ -22,6 +22,8 @@ class PetTrackerWidgetProvider : HomeWidgetProvider() {
         val petId = widgetData.getString("pet_id", "") ?: ""
         val petName = widgetData.getString("pet_name", "Pet") ?: "Pet"
         val petCount = widgetData.getInt("pet_count", 0)
+        val householdCount = widgetData.getInt("household_count", 0)
+        val householdName = widgetData.getString("household_name", "Home") ?: "Home"
         val dateLabel = widgetData.getString("date_label", "Today") ?: "Today"
         val breakfastDone = widgetData.getBoolean("breakfast_done", false)
         val lunchDone = widgetData.getBoolean("lunch_done", false)
@@ -44,6 +46,11 @@ class PetTrackerWidgetProvider : HomeWidgetProvider() {
 
             views.setTextViewText(R.id.tv_date_label, dateLabel)
             views.setTextViewText(R.id.tv_pet_name, petName)
+            views.setTextViewText(R.id.tv_household_name, householdName)
+            views.setViewVisibility(
+                R.id.btn_next_household,
+                if (householdCount > 1) View.VISIBLE else View.GONE
+            )
             views.setTextViewText(R.id.tv_breakfast_label, labelBreakfast)
             views.setTextViewText(R.id.tv_lunch_label, labelLunch)
             views.setTextViewText(R.id.tv_dinner_label, labelDinner)
@@ -107,6 +114,7 @@ class PetTrackerWidgetProvider : HomeWidgetProvider() {
             bindAction(R.id.btn_water, "water")
             bindAction(R.id.btn_water_dec, "water_dec")
             bindAction(R.id.btn_next_pet, "next_pet")
+            bindAction(R.id.btn_next_household, "next_household")
             if (petCount > 1) {
                 bindAction(R.id.tv_pet_name, "next_pet")
             }
