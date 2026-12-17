@@ -1309,6 +1309,22 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// Returns every local household, pet, event, reminder and activity
+  /// subcategory (including soft-deleted rows) regardless of `createdBy`.
+  /// Used by the manual "Back up now" button.
+  Future<UserSyncSnapshot> getAllLocalRecords() async {
+    final subcategoryRows =
+        await customSelect('SELECT * FROM activity_subcategories').get();
+    return UserSyncSnapshot(
+      households: await select(households).get(),
+      pets: await select(pets).get(),
+      events: await select(events).get(),
+      reminders: await select(reminders).get(),
+      activitySubcategories:
+          subcategoryRows.map(_activitySubcategoryFromRow).toList(),
+    );
+  }
+
   /// Returns all local records (including soft-deleted rows) belonging to
   /// a single [householdId], used to sync invited/shared households.
   Future<UserSyncSnapshot> getRecordsForHousehold(String householdId) async {

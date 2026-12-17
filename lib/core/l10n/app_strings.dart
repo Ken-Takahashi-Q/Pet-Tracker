@@ -371,6 +371,11 @@ class AppStrings {
       : 'Link your Google account anytime. All data saved on this device will stay safely linked to your account.';
   String get connectGoogleButton =>
       isThai ? 'เชื่อมต่อบัญชี Google' : 'Connect Google account';
+  String get backupNowButton =>
+      isThai ? 'สำรองข้อมูลตอนนี้' : 'Back up now';
+  String get backupButtonRunning =>
+      isThai ? 'กำลังสำรองข้อมูล...' : 'Backing up...';
+  String get accountUidLabel => isThai ? 'รหัสบัญชี' : 'Account ID';
   String get unlinkGoogleAccount =>
       isThai ? 'ยกเลิกการเชื่อมต่อ Google' : 'Unlink Google account';
   String get unlinkGoogleConfirmTitle =>

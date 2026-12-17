@@ -17,8 +17,6 @@ import '../auth/delete_account_flow.dart';
 import '../../data/remote/firestore_sync_service.dart';
 import '../../data/remote/sync_status.dart';
 
-
-
 /// Screen 17 & 19: Settings, Language (EN/TH), Appearance (System / Light / Dark),
 /// Units, notifications, households, and data export.
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -345,8 +343,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       subtitle: effectiveNotificationsEnabled
                           ? s.allowNotifications
                           : (_osNotificationsEnabled == false
-                              ? '${s.disallowNotifications} · ${s.osNotificationsDisabledHint}'
-                              : s.disallowNotifications),
+                                ? '${s.disallowNotifications} · ${s.osNotificationsDisabledHint}'
+                                : s.disallowNotifications),
                       onSurface: onSurface,
                       subtextColor: subtextColor,
                       onTap: () => _showNotificationsSheet(context),
@@ -359,12 +357,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                       subtextColor: subtextColor,
                       onTap: () => context.push(AppRoutes.household),
                     ),
-                    if (auth.isSignedIn)
-                      _BackupStatusTile(
-                        s: s,
-                        onSurface: onSurface,
-                        subtextColor: subtextColor,
-                      ),
                     _SettingsTile(
                       icon: Icons.workspace_premium_outlined,
                       title: s.subscription,
@@ -469,8 +461,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         notificationServiceProvider,
                       );
                       await service.requestPermissions();
-                      final grantedNow =
-                          await service.areOsNotificationsEnabled();
+                      final grantedNow = await service
+                          .areOsNotificationsEnabled();
                       if (mounted) {
                         setState(() => _osNotificationsEnabled = grantedNow);
                       }

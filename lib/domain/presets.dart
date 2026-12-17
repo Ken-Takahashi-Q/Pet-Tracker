@@ -318,22 +318,6 @@ const presets = <Preset>[
   ),
   Preset(
     EventType.expense,
-    'vet_bill',
-    'Vet & medical',
-    'ค่ารักษา / สัตวแพทย์',
-    ['vet', 'clinic', 'hospital', 'treatment'],
-    ['ค่ารักษา', 'สัตวแพทย์', 'คลินิก', 'โรงพยาบาล'],
-  ),
-  Preset(
-    EventType.expense,
-    'med_vaccine_bill',
-    'Vaccine & medicine',
-    'ค่ายาและวัคซีน',
-    ['vaccine', 'medicine', 'preventive', 'supplement'],
-    ['ค่ายา', 'วัคซีน', 'วิตามิน'],
-  ),
-  Preset(
-    EventType.expense,
     'grooming_bill',
     'Grooming & spa',
     'อาบน้ำตัดขน',

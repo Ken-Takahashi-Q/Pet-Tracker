@@ -1110,14 +1110,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                     ],
                   ),
                   const SizedBox(height: 14),
-                  SizedBox(
-                    height: 44,
-                    child: OutlinedButton.icon(
-                      onPressed: auth.isLoading
-                          ? null
-                          : () => _confirmUnlinkGoogle(context, ref, s),
-                      icon: const Icon(Icons.link_off_rounded, size: 18),
-                      label: Text(s.unlinkGoogleAccount),
+                  _BackupButton(enabled: !auth.isLoading),
+                  const SizedBox(height: 8),
+                  BackupStatusLine(s: s),
+                  const SizedBox(height: 10),
+                  SelectableText(
+                    '${s.accountUidLabel}: ${user.id}',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: subtextColor,
                     ),
                   ),
                 ],
@@ -1148,49 +1148,6 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         ),
       ],
     );
-  }
-
-  Future<void> _confirmUnlinkGoogle(
-    BuildContext context,
-    WidgetRef ref,
-    AppStrings s,
-  ) async {
-    // Push pending changes while still signed in; unlinking ends this session.
-    unawaited(ref.read(firestoreSyncProvider).flushNow(force: true));
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Text(s.unlinkGoogleConfirmTitle),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(s.unlinkGoogleConfirmBody),
-              const SizedBox(height: 14),
-              BackupStatusLine(s: s),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: Text(s.cancel),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.overdue,
-                foregroundColor: Colors.white,
-              ),
-              child: Text(s.unlinkAction),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed == true) {
-      await ref.read(authProvider.notifier).unlinkGoogleAccount();
-    }
   }
 
   Future<void> _showEditDisplayNameDialog(
@@ -1284,6 +1241,45 @@ class _EditDisplayNameDialogState extends State<_EditDisplayNameDialog> {
           child: Text(s.save),
         ),
       ],
+    );
+  }
+}
+
+class _BackupButton extends ConsumerStatefulWidget {
+  const _BackupButton({required this.enabled});
+
+  final bool enabled;
+
+  @override
+  ConsumerState<_BackupButton> createState() => _BackupButtonState();
+}
+
+class _BackupButtonState extends ConsumerState<_BackupButton> {
+  bool _busy = false;
+
+  Future<void> _run() async {
+    setState(() => _busy = true);
+    await ref.read(firestoreSyncProvider).backupNow();
+    if (!mounted) return;
+    setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = ref.watch(stringsProvider);
+    return SizedBox(
+      height: 44,
+      child: OutlinedButton.icon(
+        onPressed: (_busy || !widget.enabled) ? null : _run,
+        icon: _busy
+            ? const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              )
+            : const Icon(Icons.cloud_upload_outlined, size: 18),
+        label: Text(_busy ? s.backupButtonRunning : s.backupNowButton),
+      ),
     );
   }
 }

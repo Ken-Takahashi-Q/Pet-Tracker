@@ -276,6 +276,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     UserSyncSnapshot snapshot, {
     bool throwOnError = false,
     bool rethrowErrors = false,
+    bool includeAllOwners = false,
   }) async {
     final fs = _resolveFirestore(userId);
     if (fs == null) {
@@ -297,7 +298,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           >[];
 
       final ownedHouseholds = snapshot.households
-          .where((h) => h.createdBy == userId)
+          .where((h) => includeAllOwners || h.createdBy == userId)
           .toList();
       final ownedHouseholdIds = {for (final h in ownedHouseholds) h.id};
       final ownedPets = snapshot.pets
@@ -869,9 +870,13 @@ class FirestoreSyncCoordinator {
     String userId, {
     bool throwOnError = false,
     bool surfaceErrors = false,
+    bool includeAllOwners = false,
   }) async {
     await _ensureRemoteAuth(userId);
-    final snapshot = await _db.getAllRecordsForUser(userId);
+    final allOwners = includeAllOwners || _pushAllOwnersFor == userId;
+    final snapshot = allOwners
+        ? await _db.getAllLocalRecords()
+        : await _db.getAllRecordsForUser(userId);
     final adapter = _adapter;
     if (!snapshot.isEmpty || throwOnError) {
       if (adapter is CloudFirestoreSyncAdapter) {
@@ -880,6 +885,7 @@ class FirestoreSyncCoordinator {
           snapshot,
           throwOnError: throwOnError,
           rethrowErrors: surfaceErrors,
+          includeAllOwners: allOwners,
         );
       } else if (!snapshot.isEmpty) {
         await adapter.pushUserSnapshot(userId, snapshot);
@@ -904,6 +910,45 @@ class FirestoreSyncCoordinator {
           rethrowErrors: surfaceErrors,
         );
       }
+    }
+  }
+
+  /// After a manual backup, pushes for this user include every local record
+  /// (any `createdBy`) until the user changes.
+  String? _pushAllOwnersFor;
+
+  /// Manual "back up now": pushes EVERY local record to this user's cloud
+  /// space regardless of `createdBy`, waits for the server, and updates
+  /// [status]. Returns `false` if it could not complete.
+  Future<bool> backupNow() async {
+    final userId = _activeUserId;
+    if (_disposed || userId == null || userId.isEmpty) return false;
+    if (!_initialPullDone || _initialPullUserId != userId) return false;
+    final epoch = _userEpoch;
+    _debounceTimer?.cancel();
+    _retryTimer?.cancel();
+    final inFlight = _inFlightPush;
+    if (inFlight != null) {
+      try {
+        await inFlight;
+      } catch (_) {}
+    }
+    _setStatus(epoch, phase: SyncPhase.syncing);
+    try {
+      _pushAllOwnersFor = userId;
+      await _pushOnce(
+        userId,
+        throwOnError: true,
+        surfaceErrors: true,
+        includeAllOwners: true,
+      ).timeout(const Duration(seconds: 25));
+      await _onPushSuccess(userId, epoch);
+      return true;
+    } catch (e) {
+      _pushAllOwnersFor = null;
+      debugPrint('Manual backup failed for $userId: $e');
+      _onPushFailure(userId, epoch, e);
+      return false;
     }
   }
 
@@ -937,7 +982,9 @@ class FirestoreSyncCoordinator {
     _retryTimer?.cancel();
     var unsyncable = 0;
     try {
-      final stray = await _db.getUnsyncablePets(
+      final stray = _pushAllOwnersFor == userId
+          ? const <Pet>[]
+          : await _db.getUnsyncablePets(
         userId,
         sharedHouseholdIds: _sharedHouseholds.keys.toSet(),
       );
