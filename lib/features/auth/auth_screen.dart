@@ -1111,7 +1111,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                   ),
                   const SizedBox(height: 14),
                   _BackupButton(enabled: !auth.isLoading),
-                  const SizedBox(height: 8),
+                  Divider(
+                    height: 28,
+                    thickness: 1,
+                    color: subtextColor.withValues(alpha: 0.25),
+                  ),
                   BackupStatusLine(s: s),
                   const SizedBox(height: 10),
                   SelectableText(

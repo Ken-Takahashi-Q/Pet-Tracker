@@ -77,9 +77,9 @@ class _SubscriptionModalSheetState
     final pkg = _resolvePackage(sub, choice);
     if (pkg != null) return pkg.storeProduct.priceString;
     return switch (choice) {
-      _PlanChoice.monthly => s.isThai ? '฿59' : '\$1.99',
-      _PlanChoice.yearly => s.isThai ? '฿399' : '\$14.99',
-      _PlanChoice.lifetime => s.isThai ? '฿999' : '\$34.99',
+      _PlanChoice.monthly => s.isThai ? '฿29' : '\$0.99',
+      _PlanChoice.yearly => s.isThai ? '฿299' : '\$9.99',
+      _PlanChoice.lifetime => s.isThai ? '฿599' : '\$19.99',
     };
   }
 
@@ -99,9 +99,7 @@ class _SubscriptionModalSheetState
       if (!mounted) return;
       final s = ref.read(stringsProvider);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(sub.errorMessage ?? s.proPlanUnavailable),
-        ),
+        SnackBar(content: Text(sub.errorMessage ?? s.proPlanUnavailable)),
       );
       return;
     }
@@ -110,9 +108,8 @@ class _SubscriptionModalSheetState
     if (!mounted) return;
     if (unlocked) {
       final s = ref.read(stringsProvider);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.proPurchaseSuccess)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(s.proPurchaseSuccess)));
       Navigator.of(context).pop();
     }
   }
@@ -203,7 +200,7 @@ class _SubscriptionModalSheetState
                     ),
                 ],
               ),
-              
+
               const SizedBox(height: 10),
               _CompactProPerksCard(
                 perks: [
@@ -223,8 +220,8 @@ class _SubscriptionModalSheetState
                     onPressed: sub.isLoading
                         ? null
                         : () => ref
-                            .read(subscriptionControllerProvider.notifier)
-                            .presentCustomerCenter(),
+                              .read(subscriptionControllerProvider.notifier)
+                              .presentCustomerCenter(),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.peach,
                       foregroundColor: AppColors.ink,
@@ -259,7 +256,6 @@ class _SubscriptionModalSheetState
                         title: s.proPlanYearlyTitle,
                         price: _priceFor(sub, _PlanChoice.yearly, s),
                         period: s.proPeriodYearly,
-                        badge: s.proShortBestBadge,
                         onTap: () =>
                             setState(() => _selected = _PlanChoice.yearly),
                       ),
@@ -385,11 +381,7 @@ class _CompactProPerksCard extends StatelessWidget {
             if (i > 0) const SizedBox(height: 5),
             Row(
               children: [
-                Icon(
-                  perks[i].$1,
-                  size: 15,
-                  color: AppColors.ctaEnd,
-                ),
+                Icon(perks[i].$1, size: 15, color: AppColors.ctaEnd),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -499,10 +491,7 @@ class _CompactPlanTile extends StatelessWidget {
               child: Text(
                 price,
                 maxLines: 1,
-                style: AppTheme.headingStyle(
-                  fontSize: 17,
-                  color: onSurface,
-                ),
+                style: AppTheme.headingStyle(fontSize: 17, color: onSurface),
               ),
             ),
             const SizedBox(height: 2),

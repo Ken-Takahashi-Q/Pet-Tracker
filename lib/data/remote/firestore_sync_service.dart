@@ -358,6 +358,16 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         }
         return;
       }
+      if (includeAllOwners) {
+        // Records created under another account must carry this account as
+        // creator, or the security rules reject them (createdBy must be this
+        // user's uid).
+        for (final w in writes) {
+          if (w.data.containsKey('createdBy')) w.data['createdBy'] = userId;
+        }
+        await _writeEachReportingFailures(writes);
+        return;
+      }
 
       for (var i = 0; i < writes.length; i += _batchLimit) {
         final batch = fs.batch();
@@ -384,6 +394,44 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     } catch (e) {
       debugPrint('Firestore push failed for $userId: $e');
       if (throwOnError || rethrowErrors) rethrow;
+    }
+  }
+
+  /// Manual backup path: writes each document on its own so one rejected
+  /// document (for example by security rules) cannot sink a whole batch, and
+  /// reports exactly which documents failed.
+  static Future<void> _writeEachReportingFailures(
+    List<
+      ({
+        DocumentReference<Map<String, dynamic>> ref,
+        Map<String, dynamic> data,
+        bool merge,
+      })
+    >
+    writes,
+  ) async {
+    final failures = <String>[];
+    for (var i = 0; i < writes.length; i += 10) {
+      await Future.wait(
+        writes.skip(i).take(10).map((w) async {
+          try {
+            final future = w.merge
+                ? w.ref.set(w.data, SetOptions(merge: true))
+                : w.ref.set(w.data);
+            await future.timeout(const Duration(seconds: 15));
+          } on FirebaseException catch (e) {
+            failures.add('${w.ref.path} [${e.code}]');
+          } on TimeoutException {
+            failures.add('${w.ref.path} [timeout]');
+          }
+        }),
+      );
+    }
+    if (failures.isNotEmpty) {
+      throw StateError(
+        '${failures.length} of ${writes.length} documents could not be '
+        'saved. First: ${failures.first}',
+      );
     }
   }
 
@@ -941,7 +989,7 @@ class FirestoreSyncCoordinator {
         throwOnError: true,
         surfaceErrors: true,
         includeAllOwners: true,
-      ).timeout(const Duration(seconds: 25));
+      ).timeout(const Duration(seconds: 120));
       await _onPushSuccess(userId, epoch);
       return true;
     } catch (e) {
