@@ -475,6 +475,9 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
     },
     onSignedOut: () async {
       db.currentUserId = null;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove('household_sharing_v1');
+      await prefs.remove('household_notifications_v1');
       await clearHomeWidgetData();
     },
     onPurgeUserData: (userId) async {
