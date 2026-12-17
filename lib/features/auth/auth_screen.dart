@@ -16,7 +16,6 @@ import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
 import '../../data/remote/firestore_sync_service.dart';
-import 'delete_account_flow.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
 class AuthScreen extends ConsumerStatefulWidget {

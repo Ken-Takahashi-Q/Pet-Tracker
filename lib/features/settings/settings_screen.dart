@@ -13,7 +13,6 @@ import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/subscription_modal.dart';
 import '../../data/local/database_providers.dart';
-import '../auth/delete_account_flow.dart';
 
 /// Screen 17 & 19: Settings, Language (EN/TH), Appearance (System / Light / Dark),
 /// Units, notifications, households, and data export.
@@ -366,7 +365,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ],
                 ),
               ),
-],
+            ],
           ),
         ),
       ),
