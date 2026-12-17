@@ -220,6 +220,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
       setState(() {
         _joinError = s.householdInviteErrorMessage(
           result.error ?? HouseholdInviteError.codeNotFound,
+          maxHomes: ref.read(isProProvider)
+              ? maxHomesPerProUser
+              : maxHomesPerUser,
         );
       });
       return false;
@@ -366,7 +369,12 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     if (!mounted) return;
     if (!result.ok && result.error != null) {
       setState(() {
-        _requestActionError = s.householdInviteErrorMessage(result.error!);
+        _requestActionError = s.householdInviteErrorMessage(
+          result.error!,
+          maxHomes: ref.read(isProProvider)
+              ? maxHomesPerProUser
+              : maxHomesPerUser,
+        );
       });
     } else {
       HapticFeedback.mediumImpact();
@@ -419,8 +427,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
         authUser != null &&
         ownedCount < maxOwnedHomesPerUser &&
         userHomes.length < homeLimit;
-    final showCreateHomeAction =
-        authUser != null && ownedCount < maxOwnedHomesPerUser;
+    final showCreateHomeAction = authUser != null &&
+        ownedCount < maxOwnedHomesPerUser &&
+        (!isSubscribed || userHomes.length < homeLimit);
 
     return Scaffold(
       body: AmbientBackground(
@@ -491,8 +500,8 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                               ),
                               Text(
                                 s.isThai
-                                    ? 'ปลดล็อกการจัดการบ้านและสมาชิกได้มากขึ้น'
-                                    : 'Unlock more homes and shared household features.',
+                                    ? 'ฟรีอยู่ได้สูงสุด 2 บ้าน · Premium สูงสุด 4 บ้าน'
+                                    : 'Free: up to 2 homes · Premium: up to 4 homes.',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: subtextColor,
                                 ),
