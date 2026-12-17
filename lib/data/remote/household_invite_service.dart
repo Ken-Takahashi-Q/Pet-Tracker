@@ -265,6 +265,7 @@ class HouseholdInviteRepository {
     required String requesterName,
     String? requesterEmail,
     bool ignoreUserHomeLimit = false,
+    int? maxHomesAllowed,
   }) async {
     final code = normalizeInviteCode(rawCode);
     if (!isValidInviteCode(code)) {
@@ -304,9 +305,9 @@ class HouseholdInviteRepository {
       );
     }
 
-    if (!ignoreUserHomeLimit) {
+    if (!ignoreUserHomeLimit || maxHomesAllowed != null) {
       final requesterHomes = await homesForUser(requesterUserId);
-      if (requesterHomes.length >= maxHomesPerUser) {
+      if (requesterHomes.length >= (maxHomesAllowed ?? maxHomesPerUser)) {
         return const HouseholdActionResult.failure(
           HouseholdInviteError.userHomeLimitReached,
         );
@@ -365,6 +366,7 @@ class HouseholdInviteRepository {
     required String requestId,
     required String actingUserId,
     required bool accept,
+    int maxHomesAllowed = maxHomesPerUser,
   }) async {
     final records = await loadAll();
     final target = records[householdId];
@@ -398,7 +400,7 @@ class HouseholdInviteRepository {
           );
         }
         final requesterHomes = await homesForUser(req.requesterUserId);
-        if (requesterHomes.length >= maxHomesPerUser) {
+        if (requesterHomes.length >= maxHomesAllowed) {
           return const HouseholdActionResult.failure(
             HouseholdInviteError.userHomeLimitReached,
           );
@@ -1576,7 +1578,9 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       requesterUserId: user.id,
       requesterName: requesterName,
       requesterEmail: user.email,
-      ignoreUserHomeLimit: _ref.read(isProProvider),
+      maxHomesAllowed: _ref.read(isProProvider)
+          ? maxHomesPerProUser
+          : maxHomesPerUser,
     );
     await refresh();
     return result;
@@ -1598,6 +1602,9 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       requestId: requestId,
       actingUserId: user.id,
       accept: accept,
+      maxHomesAllowed: _ref.read(isProProvider)
+          ? maxHomesPerProUser
+          : maxHomesPerUser,
     );
     await refresh();
     return result;
@@ -1686,13 +1693,15 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       );
     }
     final homes = await _repo.homesForUser(user.id);
+    final isPro = _ref.read(isProProvider);
+    final homeLimit = isPro ? maxHomesPerProUser : maxHomesPerUser;
     final owned = homes.where((h) => h.ownerUserId == user.id).length;
     if (owned >= maxOwnedHomesPerUser) {
       return const HouseholdActionResult.failure(
         HouseholdInviteError.ownedHomeLimitReached,
       );
     }
-    if (!_ref.read(isProProvider) && homes.length >= maxHomesPerUser) {
+    if (homes.length >= homeLimit) {
       return const HouseholdActionResult.failure(
         HouseholdInviteError.userHomeLimitReached,
       );
