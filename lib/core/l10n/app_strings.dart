@@ -711,7 +711,10 @@ class AppStrings {
   String get manageHomeAndMembers =>
       isThai ? 'จัดการชื่อบ้านและสมาชิก' : 'Manage home name & members';
 
-  String householdInviteErrorMessage(HouseholdInviteError error) =>
+  String householdInviteErrorMessage(
+    HouseholdInviteError error, {
+    int maxHomes = 2,
+  }) =>
       switch (error) {
         HouseholdInviteError.invalidCode =>
           isThai
