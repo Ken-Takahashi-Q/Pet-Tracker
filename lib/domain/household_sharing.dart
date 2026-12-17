@@ -3,12 +3,14 @@ import 'dart:math';
 /// Maximum number of members allowed in a single home (1 owner + up to 3 invited).
 const int maxHouseholdMembers = 4;
 
-/// Maximum number of homes a single user account can belong to at once.
+/// Maximum number of homes a free user account can belong to at once.
 const int maxHomesPerUser = 2;
 
-/// Maximum number of homes a single user can own. Owned homes still count
-/// toward [maxHomesPerUser] for free accounts.
-const int maxOwnedHomesPerUser = 2;
+/// Maximum number of homes a Premium user account can belong to at once.
+const int maxHomesPerProUser = 4;
+
+/// Maximum number of homes a user can own. The total home limit still applies.
+const int maxOwnedHomesPerUser = maxHomesPerProUser;
 
 /// Unambiguous uppercase letters used for 6-letter invite codes (excludes I, O).
 const String _inviteAlphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
