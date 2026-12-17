@@ -366,21 +366,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                   ],
                 ),
               ),
-              if (auth.isSignedIn) ...[
-                const SizedBox(height: 48),
-                Center(
-                  child: TextButton(
-                    onPressed: auth.isLoading
-                        ? null
-                        : () => confirmDeleteAccount(context, ref),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.overdue,
-                    ),
-                    child: Text(s.deleteAccount),
-                  ),
-                ),
-              ],
-            ],
+],
           ),
         ),
       ),
