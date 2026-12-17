@@ -15,7 +15,6 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
-import '../../data/remote/sync_status.dart';
 import '../../data/remote/firestore_sync_service.dart';
 
 /// Screen 16: Required Sign in, Email verification & Account screen.
@@ -1175,9 +1174,6 @@ class _BackupCard extends ConsumerStatefulWidget {
 
 class _BackupCardState extends ConsumerState<_BackupCard> {
   bool _busy = false;
-
-  static String _time(DateTime value) =>
-      '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
 
   Future<void> _run() async {
     if (_busy || !widget.enabled) return;
