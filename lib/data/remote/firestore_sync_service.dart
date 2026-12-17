@@ -1006,6 +1006,7 @@ class FirestoreSyncCoordinator {
     DateTime? lastSyncedAt,
     String? lastError,
     bool clearError = false,
+    bool clearLastSyncedAt = false,
     int? unsyncablePets,
   }) {
     if (_disposed || epoch != _userEpoch) return;
@@ -1014,6 +1015,7 @@ class FirestoreSyncCoordinator {
       lastSyncedAt: lastSyncedAt,
       lastError: lastError,
       clearError: clearError,
+      clearLastSyncedAt: clearLastSyncedAt,
       unsyncablePets: unsyncablePets,
     );
   }
