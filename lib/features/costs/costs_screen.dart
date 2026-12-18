@@ -382,8 +382,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                         }),
                                       ),
                                   ],
-                                )
-                              ),
+                                ),
                             ],
                           ),
                         ),
