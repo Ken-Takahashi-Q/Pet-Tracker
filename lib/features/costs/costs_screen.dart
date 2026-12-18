@@ -102,14 +102,11 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
 
   Future<void> _openCostFilter(
     AppStrings s,
-    List<ActivitySubcategory> customSubcategories,
+    Map<EventType, List<ActivitySubcategory>> customSubcategories,
   ) async {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
-    final expensePresets = presets
-        .where((preset) => preset.type == EventType.expense)
-        .toList();
     final draft = Set<String>.from(_selectedSubcategories);
     final draftTypes = Set<EventType>.from(_selectedTypes);
     const filterableTypes = <EventType>[
@@ -126,6 +123,13 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       isScrollControlled: true,
       builder: (sheetCtx) => StatefulBuilder(
         builder: (sheetCtx, setSheetState) {
+          final selectedType = draftTypes.isEmpty ? null : draftTypes.first;
+          final selectedPresets = selectedType == null
+              ? const <Preset>[]
+              : presets.where((preset) => preset.type == selectedType).toList();
+          final selectedCustomSubcategories = selectedType == null
+              ? const <ActivitySubcategory>[]
+              : (customSubcategories[selectedType] ?? const <ActivitySubcategory>[]);
           final sheetColor = isDark
               ? const Color(0xFF221F1C).withValues(alpha: 0.92)
               : Colors.white.withValues(alpha: 0.92);
@@ -212,7 +216,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                               ),
                               const SizedBox(height: 8),
                               GridView.count(
-                                crossAxisCount: 3,
+                                crossAxisCount: 2,
                                 shrinkWrap: true,
                                 physics: const NeverScrollableScrollPhysics(),
                                 mainAxisSpacing: 8,
@@ -222,9 +226,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                   for (final type in filterableTypes)
                                     PressableScale(
                                       onTap: () => setSheetState(() {
-                                        if (!draftTypes.remove(type)) {
-                                          draftTypes.add(type);
-                                        }
+                                        final wasSelected = draftTypes.contains(type);
+                                        draftTypes.clear();
+                                        draft.clear();
+                                        if (!wasSelected) draftTypes.add(type);
                                       }),
                                       child: AnimatedContainer(
                                         duration: const Duration(
@@ -327,69 +332,57 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 ],
                               ),
                               const SizedBox(height: 4),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 4,
-                                children: [
-                                  ChoiceChip(
-                                    label: Text(s.isThai ? 'ทั้งหมด' : 'All'),
-                                    selected:
-                                        draft.isEmpty && draftTypes.isEmpty,
-                                    showCheckmark: false,
-                                    visualDensity: VisualDensity.compact,
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    selectedColor: eventTypeStyle(
-                                      EventType.expense,
-                                    ).tile,
-                                    onSelected: (_) => setSheetState(() {
-                                      draft.clear();
-                                      draftTypes.clear();
-                                    }),
+                              if (selectedType == null)
+                                Text(
+                                  s.isThai
+                                      ? 'เลือกหมวดหมู่หลักก่อน เพื่อแสดงหมวดหมู่ย่อย'
+                                      : 'Choose a category to see its subcategories.',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
                                   ),
-                                  for (final preset in expensePresets)
+                                )
+                              else
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  children: [
                                     ChoiceChip(
-                                      label: Text(
-                                        preset.displayLabel(isThai: s.isThai),
-                                      ),
-                                      selected: draft.contains(
-                                        preset.subcategoryId,
-                                      ),
+                                      label: Text(s.isThai ? 'ทั้งหมด' : 'All'),
+                                      selected: draft.isEmpty,
                                       showCheckmark: false,
                                       visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      selectedColor: eventTypeStyle(
-                                        EventType.expense,
-                                      ).tile,
-                                      onSelected: (_) => setSheetState(() {
-                                        if (!draft.remove(
-                                          preset.subcategoryId,
-                                        )) {
-                                          draft.add(preset.subcategoryId);
-                                        }
-                                      }),
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      selectedColor: eventTypeStyle(selectedType).tile,
+                                      onSelected: (_) => setSheetState(draft.clear),
                                     ),
-                                  for (final item in customSubcategories)
-                                    ChoiceChip(
-                                      label: Text(
-                                        item.displayName(isThai: s.isThai),
+                                    for (final preset in selectedPresets)
+                                      ChoiceChip(
+                                        label: Text(preset.displayLabel(isThai: s.isThai)),
+                                        selected: draft.contains(preset.subcategoryId),
+                                        showCheckmark: false,
+                                        visualDensity: VisualDensity.compact,
+                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        selectedColor: eventTypeStyle(selectedType).tile,
+                                        onSelected: (_) => setSheetState(() {
+                                          if (!draft.remove(preset.subcategoryId)) {
+                                            draft.add(preset.subcategoryId);
+                                          }
+                                        }),
                                       ),
-                                      selected: draft.contains(item.id),
-                                      showCheckmark: false,
-                                      visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      selectedColor: eventTypeStyle(
-                                        EventType.expense,
-                                      ).tile,
-                                      onSelected: (_) => setSheetState(() {
-                                        if (!draft.remove(item.id)) {
-                                          draft.add(item.id);
-                                        }
-                                      }),
-                                    ),
-                                ],
+                                    for (final item in selectedCustomSubcategories)
+                                      ChoiceChip(
+                                        label: Text(item.displayName(isThai: s.isThai)),
+                                        selected: draft.contains(item.id),
+                                        showCheckmark: false,
+                                        visualDensity: VisualDensity.compact,
+                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                        selectedColor: eventTypeStyle(selectedType).tile,
+                                        onSelected: (_) => setSheetState(() {
+                                          if (!draft.remove(item.id)) draft.add(item.id);
+                                        }),
+                                      ),
+                                  ],
+                                )
                               ),
                             ],
                           ),
@@ -481,6 +474,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     final monthly = _period == _CostPeriod.monthly;
     final List<double> current;
     final List<double> previous;
+    final List<int> currentMarkerIndices;
+    final List<int> previousMarkerIndices;
     final int xCount;
     final int labelStep;
     final String Function(int) xLabel;
@@ -518,12 +513,24 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
 
       final isCurrentMonth =
           _focusedMonth.year == now.year && _focusedMonth.month == now.month;
-      current = cumulative(
-        _focusedMonth,
-        daysCurrent,
-        isCurrentMonth ? now.day : daysCurrent,
-      );
+      final currentDays = isCurrentMonth ? now.day : daysCurrent;
+      current = cumulative(_focusedMonth, daysCurrent, currentDays);
       previous = cumulative(prevMonth, daysPrevious, daysPrevious);
+      currentMarkerIndices = allExpenses
+          .where((e) => e.occurredAt.year == _focusedMonth.year &&
+              e.occurredAt.month == _focusedMonth.month &&
+              e.occurredAt.day <= currentDays)
+          .map((e) => e.occurredAt.day - 1)
+          .toSet()
+          .toList()
+        ..sort();
+      previousMarkerIndices = allExpenses
+          .where((e) => e.occurredAt.year == prevMonth.year &&
+              e.occurredAt.month == prevMonth.month)
+          .map((e) => e.occurredAt.day - 1)
+          .toSet()
+          .toList()
+        ..sort();
       xCount = daysCurrent > daysPrevious ? daysCurrent : daysPrevious;
       labelStep = 5;
       xLabel = (i) => '${i + 1}';
@@ -541,11 +548,22 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
         return totals.sublist(0, upTo);
       }
 
-      current = perMonth(
-        _focusedYear,
-        _focusedYear == now.year ? now.month : 12,
-      );
+      final currentMonths = _focusedYear == now.year ? now.month : 12;
+      current = perMonth(_focusedYear, currentMonths);
       previous = perMonth(_focusedYear - 1, 12);
+      currentMarkerIndices = allExpenses
+          .where((e) => e.occurredAt.year == _focusedYear &&
+              e.occurredAt.month <= currentMonths)
+          .map((e) => e.occurredAt.month - 1)
+          .toSet()
+          .toList()
+        ..sort();
+      previousMarkerIndices = allExpenses
+          .where((e) => e.occurredAt.year == _focusedYear - 1)
+          .map((e) => e.occurredAt.month - 1)
+          .toSet()
+          .toList()
+        ..sort();
       xCount = 12;
       labelStep = 1;
       xLabel = (i) => s.shortMonthName(i + 1);
@@ -702,14 +720,23 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                       final previousValue = index < previous.length
                           ? previous[index].round()
                           : 0;
+                      final isDark = theme.brightness == Brightness.dark;
                       ScaffoldMessenger.of(context)
                         ..hideCurrentSnackBar()
                         ..showSnackBar(
                           SnackBar(
                             duration: const Duration(seconds: 3),
+                            backgroundColor: isDark
+                                ? const Color(0xFF302B27)
+                                : theme.colorScheme.inverseSurface,
                             content: Text(
                               '${xLabel(index)} • ${s.isThai ? 'ปัจจุบัน' : 'Current'}: ${formatThb(currentValue)}'
                               '  |  ${s.isThai ? 'ก่อนหน้า' : 'Previous'}: ${formatThb(previousValue)}',
+                              style: TextStyle(
+                                color: isDark
+                                    ? Colors.white
+                                    : theme.colorScheme.onInverseSurface,
+                              ),
                             ),
                           ),
                         );
@@ -719,6 +746,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                       painter: _CostLineChartPainter(
                         current: current,
                         previous: previous,
+                        currentMarkerIndices: currentMarkerIndices,
+                        previousMarkerIndices: previousMarkerIndices,
                         xCount: xCount,
                         labelStep: labelStep,
                         xLabel: xLabel,
@@ -818,11 +847,16 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final petsAsync = ref.watch(petsStreamProvider);
     final eventsAsync = ref.watch(timelineStreamProvider(widget.selectedPetId));
-    final customExpenseSubcategories =
-        ref
-            .watch(activitySubcategoriesStreamProvider(EventType.expense))
-            .valueOrNull ??
-        const <ActivitySubcategory>[];
+    final customSubcategoriesByType = <EventType, List<ActivitySubcategory>>{
+      for (final type in const [
+        EventType.expense,
+        EventType.medication,
+        EventType.vetVisit,
+        EventType.vaccine,
+      ])
+        type: ref.watch(activitySubcategoriesStreamProvider(type)).valueOrNull ??
+            const <ActivitySubcategory>[],
+    };
     if ((petsAsync.isLoading && !petsAsync.hasValue) ||
         (eventsAsync.isLoading && !eventsAsync.hasValue)) {
       return const ListLoadingSkeleton();
@@ -1007,7 +1041,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
         Row(
           children: [
             OutlinedButton.icon(
-              onPressed: () => _openCostFilter(s, customExpenseSubcategories),
+              onPressed: () => _openCostFilter(s, customSubcategoriesByType),
               icon: const Icon(Icons.tune_rounded, size: 18),
               label: Text(s.isThai ? 'ตัวกรอง' : 'Filter'),
               style: OutlinedButton.styleFrom(
@@ -1663,6 +1697,8 @@ class _CostLineChartPainter extends CustomPainter {
   _CostLineChartPainter({
     required this.current,
     required this.previous,
+    required this.currentMarkerIndices,
+    required this.previousMarkerIndices,
     required this.xCount,
     required this.labelStep,
     required this.xLabel,
@@ -1674,6 +1710,8 @@ class _CostLineChartPainter extends CustomPainter {
 
   final List<double> current;
   final List<double> previous;
+  final List<int> currentMarkerIndices;
+  final List<int> previousMarkerIndices;
   final int xCount;
   final int labelStep;
   final String Function(int) xLabel;
@@ -1771,6 +1809,7 @@ class _CostLineChartPainter extends CustomPainter {
       Color color,
       double stroke, {
       bool fill = false,
+      required List<int> markerIndices,
     }) {
       if (data.isEmpty) return;
       final points = [
@@ -1810,7 +1849,9 @@ class _CostLineChartPainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round,
       );
-      for (final point in points) {
+      for (final index in markerIndices) {
+        if (index < 0 || index >= points.length) continue;
+        final point = points[index];
         canvas.drawCircle(point, 3.2, Paint()..color = color);
         canvas.drawCircle(
           point,
@@ -1823,8 +1864,8 @@ class _CostLineChartPainter extends CustomPainter {
       }
     }
 
-    drawSeries(previous, previousColor, 2);
-    drawSeries(current, currentColor, 3, fill: true);
+    drawSeries(previous, previousColor, 2, markerIndices: previousMarkerIndices);
+    drawSeries(current, currentColor, 3, fill: true, markerIndices: currentMarkerIndices);
 
     for (var i = 0; i < xCount; i += labelStep) {
       _text(canvas, xLabel(i), Offset(xAt(i), top + h + 6), centered: true);
