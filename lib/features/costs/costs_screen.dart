@@ -36,8 +36,11 @@ class CostsScreen extends ConsumerStatefulWidget {
 
 enum _CostPeriod { monthly, yearly }
 
+enum _CostTab { record, graph }
+
 class _CostsScreenState extends ConsumerState<CostsScreen> {
   _CostPeriod _period = _CostPeriod.monthly;
+  _CostTab _tab = _CostTab.record;
   final Set<String> _selectedSubcategories = <String>{};
   late DateTime _focusedMonth;
   late int _focusedYear;
@@ -71,10 +74,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     if (_period == _CostPeriod.monthly) {
       final picked = await showDialog<DateTime>(
         context: context,
-        builder: (_) => _CostMonthPickerDialog(
-          s: s,
-          selectedMonth: _focusedMonth,
-        ),
+        builder: (_) =>
+            _CostMonthPickerDialog(s: s, selectedMonth: _focusedMonth),
       );
       if (picked != null && mounted) {
         setState(() {
@@ -96,161 +97,278 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     }
   }
 
-  Future<void> _openCostFilter() async {
-    final s = ref.read(stringsProvider);
+  Widget _buildCostFilterChips(AppStrings s) {
     final expensePresets = presets
         .where((preset) => preset.type == EventType.expense)
         .toList();
-    final selected = await showModalBottomSheet<Set<String>>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (sheetContext) {
-        final draft = Set<String>.from(_selectedSubcategories);
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            final theme = Theme.of(context);
-            return SafeArea(
-              child: Container(
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-                ),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.surface,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(28),
-                  ),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              s.isThai ? 'กรองค่าใช้จ่าย' : 'Filter costs',
-                              style: theme.textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => setSheetState(draft.clear),
-                            child: Text(s.isThai ? 'ล้างทั้งหมด' : 'Clear all'),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          s.isThai ? 'หมวดหมู่หลัก' : 'Category',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.surfaceContainerHighest
-                              .withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.receipt_long_outlined, size: 18),
-                            const SizedBox(width: 10),
-                            Text(
-                              s.isThai ? 'ค่าใช้จ่าย' : 'Expenses',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            const Spacer(),
-                            Icon(Icons.lock_outline,
-                                size: 16,
-                                color: theme.colorScheme.onSurfaceVariant),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
-                          s.isThai ? 'หมวดหมู่ย่อย' : 'Subcategories',
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Flexible(
-                      child: ListView(
-                        shrinkWrap: true,
-                        children: [
-                          for (final preset in expensePresets)
-                            CheckboxListTile(
-                              value: draft.contains(preset.subcategoryId),
-                              dense: true,
-                              controlAffinity: ListTileControlAffinity.leading,
-                              title: Text(
-                                preset.displayLabel(isThai: s.isThai),
-                                style: theme.textTheme.bodyMedium,
-                              ),
-                              onChanged: (checked) {
-                                setSheetState(() {
-                                  if (checked == true) {
-                                    draft.add(preset.subcategoryId);
-                                  } else {
-                                    draft.remove(preset.subcategoryId);
-                                  }
-                                });
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: FilledButton(
-                          onPressed: () =>
-                              Navigator.of(sheetContext).pop(draft),
-                          child: Text(s.isThai
-                              ? 'แสดงผล (${draft.length})'
-                              : 'Show results (${draft.length})'),
-                        ),
-                      ),
-                    ),
-                  ],
+    final selectedColor = AppColors.peach.withValues(alpha: 0.35);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 4,
+      children: [
+        ChoiceChip(
+          label: Text(s.isThai ? 'ทั้งหมด' : 'All'),
+          selected: _selectedSubcategories.isEmpty,
+          showCheckmark: false,
+          visualDensity: VisualDensity.compact,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          selectedColor: selectedColor,
+          onSelected: (_) => setState(_selectedSubcategories.clear),
+        ),
+        for (final preset in expensePresets)
+          ChoiceChip(
+            label: Text(preset.displayLabel(isThai: s.isThai)),
+            selected: _selectedSubcategories.contains(preset.subcategoryId),
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            selectedColor: selectedColor,
+            onSelected: (_) => setState(() {
+              if (!_selectedSubcategories.remove(preset.subcategoryId)) {
+                _selectedSubcategories.add(preset.subcategoryId);
+              }
+            }),
+          ),
+      ],
+    );
+  }
+
+  /// Line chart (selected period vs the previous one) plus category and
+  /// subcategory shares of the selected period, as percentages.
+  List<Widget> _buildGraphChildren({
+    required ThemeData theme,
+    required AppStrings s,
+    required List<Event> allExpenses,
+    required List<Event> periodExpenses,
+  }) {
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    if (allExpenses.isEmpty) {
+      return [
+        EmptyState(
+          icon: Icons.show_chart,
+          message: s.noExpensesYet,
+          actionLabel: s.logExpense,
+          onAction: widget.onAddExpense,
+        ),
+      ];
+    }
+
+    final now = DateTime.now();
+    final monthly = _period == _CostPeriod.monthly;
+    final List<double> current;
+    final List<double> previous;
+    final int xCount;
+    final int labelStep;
+    final String Function(int) xLabel;
+    final String currentLabel;
+    final String previousLabel;
+
+    if (monthly) {
+      final prevMonth = DateTime(
+        _focusedMonth.year,
+        _focusedMonth.month - 1,
+        1,
+      );
+      final daysCurrent = DateTime(
+        _focusedMonth.year,
+        _focusedMonth.month + 1,
+        0,
+      ).day;
+      final daysPrevious = DateTime(prevMonth.year, prevMonth.month + 1, 0).day;
+      List<double> cumulative(DateTime month, int days, int upTo) {
+        final perDay = List<double>.filled(days, 0);
+        for (final e in allExpenses) {
+          if (e.occurredAt.year == month.year &&
+              e.occurredAt.month == month.month) {
+            perDay[e.occurredAt.day - 1] += e.amountMinor!.toDouble();
+          }
+        }
+        final out = <double>[];
+        var running = 0.0;
+        for (var d = 0; d < upTo; d++) {
+          running += perDay[d];
+          out.add(running);
+        }
+        return out;
+      }
+
+      final isCurrentMonth =
+          _focusedMonth.year == now.year && _focusedMonth.month == now.month;
+      current = cumulative(
+        _focusedMonth,
+        daysCurrent,
+        isCurrentMonth ? now.day : daysCurrent,
+      );
+      previous = cumulative(prevMonth, daysPrevious, daysPrevious);
+      xCount = daysCurrent > daysPrevious ? daysCurrent : daysPrevious;
+      labelStep = 5;
+      xLabel = (i) => '${i + 1}';
+      currentLabel =
+          '${s.shortMonthName(_focusedMonth.month)} ${_focusedMonth.year}';
+      previousLabel = '${s.shortMonthName(prevMonth.month)} ${prevMonth.year}';
+    } else {
+      List<double> perMonth(int year, int upTo) {
+        final totals = List<double>.filled(12, 0);
+        for (final e in allExpenses) {
+          if (e.occurredAt.year == year) {
+            totals[e.occurredAt.month - 1] += e.amountMinor!.toDouble();
+          }
+        }
+        return totals.sublist(0, upTo);
+      }
+
+      current = perMonth(
+        _focusedYear,
+        _focusedYear == now.year ? now.month : 12,
+      );
+      previous = perMonth(_focusedYear - 1, 12);
+      xCount = 12;
+      labelStep = 1;
+      xLabel = (i) => s.shortMonthName(i + 1);
+      currentLabel = '$_focusedYear';
+      previousLabel = '${_focusedYear - 1}';
+    }
+
+    final currentColor = AppColors.ctaEnd;
+    final previousColor = onSurface.withValues(alpha: 0.35);
+
+    final totalMinor = periodExpenses.fold<int>(
+      0,
+      (a, e) => a + e.amountMinor!,
+    );
+
+    final byType = <EventType, double>{};
+    for (final e in periodExpenses) {
+      byType[e.type] = (byType[e.type] ?? 0) + e.amountMinor!;
+    }
+    final typeRows = <_CostShareRow>[
+      for (final entry in byType.entries)
+        _CostShareRow(
+          label: s.eventTypeLabel(entry.key),
+          amountMinor: entry.value.round(),
+          fraction: totalMinor == 0 ? 0 : entry.value / totalMinor,
+        ),
+    ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor));
+
+    const noSubcategoryKey = '__none__';
+    final bySub = <String, double>{};
+    final subLabels = <String, String>{};
+    for (final e in periodExpenses) {
+      final ids = splitSubcategoryIds(e.subcategoryId);
+      if (ids.isEmpty) {
+        bySub[noSubcategoryKey] =
+            (bySub[noSubcategoryKey] ?? 0) + e.amountMinor!;
+        subLabels[noSubcategoryKey] = s.isThai
+            ? 'ไม่ระบุหมวดหมู่ย่อย'
+            : 'No subcategory';
+        continue;
+      }
+      // An event with several subcategories splits its amount equally.
+      final share = e.amountMinor! / ids.length;
+      for (final id in ids) {
+        bySub[id] = (bySub[id] ?? 0) + share;
+        subLabels.putIfAbsent(id, () {
+          final preset = presetForSubcategoryId(id);
+          if (preset != null) return preset.displayLabel(isThai: s.isThai);
+          return ids.length == 1 ? e.title : id.replaceAll('_', ' ');
+        });
+      }
+    }
+    var subRows = <_CostShareRow>[
+      for (final entry in bySub.entries)
+        _CostShareRow(
+          label: subLabels[entry.key] ?? entry.key,
+          amountMinor: entry.value.round(),
+          fraction: totalMinor == 0 ? 0 : entry.value / totalMinor,
+        ),
+    ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor));
+    if (subRows.length > 8) {
+      final tail = subRows.sublist(7);
+      subRows = [
+        ...subRows.sublist(0, 7),
+        _CostShareRow(
+          label: s.isThai ? 'อื่นๆ' : 'Other',
+          amountMinor: tail.fold<int>(0, (a, r) => a + r.amountMinor),
+          fraction: tail.fold<double>(0, (a, r) => a + r.fraction),
+        ),
+      ];
+    }
+
+    return [
+      FadeSlideIn(
+        child: GlassSurface(
+          borderRadius: 24,
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                monthly
+                    ? (s.isThai
+                          ? 'สะสมรายวัน เทียบเดือนก่อน'
+                          : 'Daily running total vs last month')
+                    : (s.isThai
+                          ? 'รายเดือน เทียบปีก่อน'
+                          : 'Monthly totals vs last year'),
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: subtextColor,
+                  fontWeight: FontWeight.w800,
                 ),
               ),
-            );
-          },
-        );
-      },
-    );
-    if (selected != null && mounted) {
-      setState(() {
-        _selectedSubcategories
-          ..clear()
-          ..addAll(selected);
-      });
-    }
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 190,
+                child: CustomPaint(
+                  size: Size.infinite,
+                  painter: _CostLineChartPainter(
+                    current: current,
+                    previous: previous,
+                    xCount: xCount,
+                    labelStep: labelStep,
+                    xLabel: xLabel,
+                    currentColor: currentColor,
+                    previousColor: previousColor,
+                    textColor: subtextColor,
+                    gridColor: onSurface.withValues(alpha: 0.08),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  _CostLegendDot(color: currentColor, label: currentLabel),
+                  const SizedBox(width: 16),
+                  _CostLegendDot(color: previousColor, label: previousLabel),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(height: 14),
+      if (periodExpenses.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Center(
+            child: Text(
+              s.noExpensesYet,
+              style: theme.textTheme.bodyMedium?.copyWith(color: subtextColor),
+            ),
+          ),
+        )
+      else ...[
+        _CostBreakdownCard(
+          title: s.isThai ? 'สัดส่วนตามหมวดหมู่' : 'Share by category',
+          rows: typeRows,
+        ),
+        const SizedBox(height: 14),
+        _CostBreakdownCard(
+          title: s.isThai ? 'สัดส่วนตามหมวดหมู่ย่อย' : 'Share by subcategory',
+          rows: subRows,
+        ),
+      ],
+    ];
   }
 
   Future<void> _openExpenseDetail(Event event, Pet? pet) async {
@@ -260,11 +378,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.ink.withValues(alpha: 0.35),
       isScrollControlled: true,
-      builder: (sheetCtx) => _ExpenseDetailSheet(
-        event: event,
-        pet: pet,
-        s: s,
-      ),
+      builder: (sheetCtx) => _ExpenseDetailSheet(event: event, pet: pet, s: s),
     );
     if (action == null || !mounted) return;
     if (action == _ExpenseAction.edit) {
@@ -315,13 +429,14 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
 
     final petById = {for (final pet in pets) pet.id: pet};
     final allExpenses = events
-        .where((e) =>
-            e.amountMinor != null &&
-            e.amountMinor! > 0 &&
-            (_selectedSubcategories.isEmpty ||
-                splitSubcategoryIds(
-                  e.subcategoryId,
-                ).any(_selectedSubcategories.contains)))
+        .where(
+          (e) =>
+              e.amountMinor != null &&
+              e.amountMinor! > 0 &&
+              (_selectedSubcategories.isEmpty ||
+                  splitSubcategoryIds(e.subcategoryId)
+                      .any(_selectedSubcategories.contains)),
+        )
         .toList();
 
     final periodExpenses = allExpenses.where((e) {
@@ -333,8 +448,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     }).toList();
 
     final now = DateTime.now();
-    final periodMinor =
-        periodExpenses.fold<int>(0, (sum, e) => sum + e.amountMinor!);
+    final periodMinor = periodExpenses.fold<int>(
+      0,
+      (sum, e) => sum + e.amountMinor!,
+    );
     final yearMinor = allExpenses
         .where((e) => e.occurredAt.year == _focusedYear)
         .fold<int>(0, (sum, e) => sum + e.amountMinor!);
@@ -342,8 +459,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     final monthlyAvgMinor = yearMinor == 0
         ? 0
         : (yearMinor / monthsInFocusedYear).round();
-    final lifetimeMinor =
-        allExpenses.fold<int>(0, (sum, e) => sum + e.amountMinor!);
+    final lifetimeMinor = allExpenses.fold<int>(
+      0,
+      (sum, e) => sum + e.amountMinor!,
+    );
     final activeYears = {for (final e in allExpenses) e.occurredAt.year};
     final yearlyAvgMinor = activeYears.isEmpty
         ? 0
@@ -444,10 +563,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                 const SizedBox(height: 10),
                 Text(
                   formatThb(periodMinor),
-                  style: AppTheme.headingStyle(
-                    fontSize: 32,
-                    color: onSurface,
-                  ),
+                  style: AppTheme.headingStyle(fontSize: 32, color: onSurface),
                 ),
                 const SizedBox(height: 12),
                 Divider(
@@ -483,17 +599,31 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        if (periodExpenses.isEmpty) ...[
-          if (_selectedSubcategories.isNotEmpty)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                onPressed: _openCostFilter,
-                icon: const Icon(Icons.tune, size: 17),
-                label: Text(s.isThai ? 'แก้ไขตัวกรอง' : 'Edit filters'),
-              ),
-            ),
+        const SizedBox(height: 14),
+        _buildCostFilterChips(s),
+        const SizedBox(height: 12),
+        GlassSegmentedControl<_CostTab>(
+          height: 38,
+          borderRadius: 19,
+          padding: const EdgeInsets.all(4),
+          fontSize: 13,
+          enableBlur: false,
+          options: const [_CostTab.record, _CostTab.graph],
+          selected: _tab,
+          labelBuilder: (t) => t == _CostTab.record
+              ? (s.isThai ? 'บันทึก' : 'Record')
+              : (s.isThai ? 'กราฟ' : 'Graph'),
+          onChanged: (t) => setState(() => _tab = t),
+        ),
+        const SizedBox(height: 14),
+        if (_tab == _CostTab.graph)
+          ..._buildGraphChildren(
+            theme: theme,
+            s: s,
+            allExpenses: allExpenses,
+            periodExpenses: periodExpenses,
+          )
+        else if (periodExpenses.isEmpty) ...[
           EmptyState(
             icon: Icons.receipt_long_outlined,
             message: s.noExpensesYet,
@@ -501,58 +631,6 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
             onAction: widget.onAddExpense,
           ),
         ] else ...[
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  s.recentExpenses,
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: subtextColor,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.8,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: _openCostFilter,
-                icon: Icon(
-                  Icons.tune,
-                  size: 17,
-                  color: _selectedSubcategories.isEmpty
-                      ? subtextColor
-                      : AppColors.peach,
-                ),
-                label: Text(
-                  s.isThai ? 'ตัวกรอง' : 'Filter',
-                  style: TextStyle(
-                    color: _selectedSubcategories.isEmpty
-                        ? subtextColor
-                        : AppColors.peach,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (_selectedSubcategories.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 2, bottom: 8),
-              child: Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final id in _selectedSubcategories)
-                    InputChip(
-                      label: Text(
-                        subcategoryNameForId(id, isThai: s.isThai),
-                      ),
-                      onDeleted: () => setState(
-                        () => _selectedSubcategories.remove(id),
-                      ),
-                    ),
-                ],
-              ),
-            ),
           const SizedBox(height: 10),
           for (var i = 0; i < periodExpenses.length; i++)
             FadeSlideIn(
@@ -622,10 +700,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
 }
 
 class _CostMonthPickerDialog extends StatefulWidget {
-  const _CostMonthPickerDialog({
-    required this.s,
-    required this.selectedMonth,
-  });
+  const _CostMonthPickerDialog({required this.s, required this.selectedMonth});
 
   final AppStrings s;
   final DateTime selectedMonth;
@@ -823,8 +898,8 @@ class _CostYearPickerDialogState extends State<_CostYearPickerDialog> {
           controller: _pageController,
           onPageChanged: (page) {
             setState(
-              () =>
-                  _startYear = _baseStartYear + (page - _initialPage) * _pageSpan,
+              () => _startYear =
+                  _baseStartYear + (page - _initialPage) * _pageSpan,
             );
           },
           itemBuilder: (context, page) {
@@ -892,8 +967,9 @@ class _SummaryStat extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Column(
-      crossAxisAlignment:
-          alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+      crossAxisAlignment: alignEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       children: [
         Text(
           label,
@@ -918,6 +994,298 @@ class _SummaryStat extends StatelessWidget {
       ],
     );
   }
+}
+
+const List<Color> _costPalette = <Color>[
+  AppColors.ctaEnd,
+  AppColors.secondary,
+  Color(0xFF6C8EBF),
+  Color(0xFFD9A441),
+  Color(0xFF9B7BC9),
+  Color(0xFF4FA3A5),
+  Color(0xFFCB6B6B),
+  Color(0xFF8A8F98),
+];
+
+class _CostShareRow {
+  const _CostShareRow({
+    required this.label,
+    required this.amountMinor,
+    required this.fraction,
+  });
+
+  final String label;
+  final int amountMinor;
+  final double fraction;
+}
+
+class _CostLegendDot extends StatelessWidget {
+  const _CostLegendDot({required this.color, required this.label});
+
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 16,
+          height: 4,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CostBreakdownCard extends StatelessWidget {
+  const _CostBreakdownCard({required this.title, required this.rows});
+
+  final String title;
+  final List<_CostShareRow> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final onSurface = theme.colorScheme.onSurface;
+    final subtextColor = theme.colorScheme.onSurfaceVariant;
+    return GlassSurface(
+      borderRadius: 24,
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: subtextColor,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < rows.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          color: _costPalette[i % _costPalette.length],
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          rows[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: onSurface,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        formatThb(rows[i].amountMinor),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: subtextColor,
+                        ),
+                      ),
+                      SizedBox(
+                        width: 56,
+                        child: Text(
+                          '${(rows[i].fraction * 100).toStringAsFixed(1)}%',
+                          textAlign: TextAlign.end,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: onSurface,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: rows[i].fraction.clamp(0.0, 1.0).toDouble(),
+                      minHeight: 6,
+                      backgroundColor: onSurface.withValues(alpha: 0.08),
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        _costPalette[i % _costPalette.length],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dependency-free line chart: [current] and [previous] are plotted on the
+/// same scale over [xCount] positions (values are in satang).
+class _CostLineChartPainter extends CustomPainter {
+  _CostLineChartPainter({
+    required this.current,
+    required this.previous,
+    required this.xCount,
+    required this.labelStep,
+    required this.xLabel,
+    required this.currentColor,
+    required this.previousColor,
+    required this.textColor,
+    required this.gridColor,
+  });
+
+  final List<double> current;
+  final List<double> previous;
+  final int xCount;
+  final int labelStep;
+  final String Function(int) xLabel;
+  final Color currentColor;
+  final Color previousColor;
+  final Color textColor;
+  final Color gridColor;
+
+  static double _niceMax(double v) {
+    if (v <= 0) return 1;
+    var mag = 1.0;
+    while (mag * 10 <= v) {
+      mag *= 10;
+    }
+    while (mag > v) {
+      mag /= 10;
+    }
+    for (final m in const [1.0, 2.0, 2.5, 5.0, 10.0]) {
+      if (v <= m * mag) return m * mag;
+    }
+    return 10 * mag;
+  }
+
+  static String _compactBaht(double minor) {
+    final baht = minor / 100;
+    if (baht >= 1000) {
+      final k = baht / 1000;
+      return '${k.toStringAsFixed(k == k.roundToDouble() ? 0 : 1)}k';
+    }
+    return baht.round().toString();
+  }
+
+  void _text(
+    Canvas canvas,
+    String text,
+    Offset anchor, {
+    required bool centered,
+    bool rightAligned = false,
+  }) {
+    final painter = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(color: textColor, fontSize: 10),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final dx = centered
+        ? anchor.dx - painter.width / 2
+        : rightAligned
+        ? anchor.dx - painter.width
+        : anchor.dx;
+    painter.paint(canvas, Offset(dx, anchor.dy));
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const left = 40.0;
+    const right = 10.0;
+    const top = 10.0;
+    const bottom = 24.0;
+    final w = size.width - left - right;
+    final h = size.height - top - bottom;
+    if (w <= 0 || h <= 0 || xCount <= 0) return;
+
+    var maxValue = 0.0;
+    for (final v in current) {
+      if (v > maxValue) maxValue = v;
+    }
+    for (final v in previous) {
+      if (v > maxValue) maxValue = v;
+    }
+    final niceMax = _niceMax(maxValue);
+
+    final gridPaint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1;
+    for (var i = 0; i <= 4; i++) {
+      final y = top + h - h * i / 4;
+      canvas.drawLine(Offset(left, y), Offset(left + w, y), gridPaint);
+      _text(
+        canvas,
+        _compactBaht(niceMax * i / 4),
+        Offset(left - 6, y - 6),
+        centered: false,
+        rightAligned: true,
+      );
+    }
+
+    double xAt(int i) =>
+        xCount <= 1 ? left + w / 2 : left + w * i / (xCount - 1);
+    double yAt(double v) => top + h - h * (v / niceMax);
+
+    void drawSeries(List<double> data, Color color, double stroke) {
+      if (data.isEmpty) return;
+      final path = Path()..moveTo(xAt(0), yAt(data[0]));
+      for (var i = 1; i < data.length; i++) {
+        path.lineTo(xAt(i), yAt(data[i]));
+      }
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stroke
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round,
+      );
+      canvas.drawCircle(
+        Offset(xAt(data.length - 1), yAt(data.last)),
+        stroke + 1,
+        Paint()..color = color,
+      );
+    }
+
+    drawSeries(previous, previousColor, 2);
+    drawSeries(current, currentColor, 3);
+
+    for (var i = 0; i < xCount; i += labelStep) {
+      _text(canvas, xLabel(i), Offset(xAt(i), top + h + 6), centered: true);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CostLineChartPainter old) => true;
 }
 
 enum _ExpenseAction { edit, delete }
@@ -1104,11 +1472,7 @@ class _ExpenseDetailSheet extends StatelessWidget {
                         onPressed: () => Navigator.of(context).pop(),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text(
-                            s.close,
-                            maxLines: 1,
-                            softWrap: false,
-                          ),
+                          child: Text(s.close, maxLines: 1, softWrap: false),
                         ),
                       ),
                     ),
@@ -1149,9 +1513,8 @@ class _ExpenseDetailRow extends StatelessWidget {
           Expanded(
             child: Text(
               value,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
         ],
