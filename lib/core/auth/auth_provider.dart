@@ -41,10 +41,7 @@ class AuthUser {
     return 'P';
   }
 
-  AuthUser copyWith({
-    String? displayName,
-    String? idToken,
-  }) {
+  AuthUser copyWith({String? displayName, String? idToken}) {
     return AuthUser(
       id: id,
       email: email,
@@ -56,12 +53,12 @@ class AuthUser {
   }
 
   Map<String, dynamic> toMetadataJson() => {
-        'id': id,
-        'email': email,
-        'displayName': displayName,
-        'photoUrl': photoUrl,
-        'provider': provider,
-      };
+    'id': id,
+    'email': email,
+    'displayName': displayName,
+    'photoUrl': photoUrl,
+    'provider': provider,
+  };
 
   factory AuthUser.fromMetadataJson(Map<String, dynamic> json) {
     return AuthUser(
@@ -121,22 +118,44 @@ class AuthState {
 /// Outcome of an email registration or email sign-in request.
 class EmailAuthResult {
   const EmailAuthResult.verified(this.user)
-      : email = null,
-        needsVerification = false;
+    : email = null,
+      needsVerification = false;
 
   const EmailAuthResult.verificationRequired(this.email)
-      : user = null,
-        needsVerification = true;
+    : user = null,
+      needsVerification = true;
 
   final AuthUser? user;
   final String? email;
   final bool needsVerification;
 }
 
+/// Whether native Sign in with Apple should be displayed on this platform.
+/// Shown exclusively on Apple devices (iOS and macOS), never on Android or Web.
+bool get isAppleSignInPlatform =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.iOS ||
+        defaultTargetPlatform == TargetPlatform.macOS);
+
 /// Abstraction around Google Sign-In so auth flows are cleanly testable.
 abstract class GoogleAuthAdapter {
   Future<AuthUser?> signIn();
   Future<AuthUser?> signInSilently();
+  Future<void> signOut();
+}
+
+/// Abstraction around Sign in with Apple so auth flows are cleanly testable.
+abstract class AppleAuthAdapter {
+  Future<AuthUser?> signIn();
+
+  /// Re-authenticates the signed-in Apple user to obtain a fresh, single-use
+  /// authorization code for token revocation. Returns `null` if the user
+  /// cancels the Apple confirmation sheet, or `''` when not on an Apple device.
+  Future<String?> reauthenticateForRevocation();
+
+  /// Revokes the user's Sign in with Apple token via Firebase Auth.
+  Future<void> revokeAuthorizationCode(String authorizationCode);
+
   Future<void> signOut();
 }
 
@@ -166,11 +185,11 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
   // with Firebase Auth. Keep the dart-define override for CI/local variants.
   static const String _webClientId = String.fromEnvironment(
     'GOOGLE_WEB_CLIENT_ID',
-    defaultValue:
-        '837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com',
+    defaultValue: '837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com',
   );
-  static const String _iosClientId =
-      String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
+  static const String _iosClientId = String.fromEnvironment(
+    'GOOGLE_IOS_CLIENT_ID',
+  );
 
   GoogleSignIn? _client;
 
@@ -180,9 +199,9 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
       clientId: kIsWeb
           ? (_webClientId.isEmpty ? null : _webClientId)
           : (defaultTargetPlatform == TargetPlatform.iOS &&
-                  _iosClientId.isNotEmpty
-              ? _iosClientId
-              : null),
+                    _iosClientId.isNotEmpty
+                ? _iosClientId
+                : null),
       serverClientId: kIsWeb
           ? null
           : (_webClientId.isEmpty ? null : _webClientId),
@@ -211,8 +230,9 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
         accessToken: auth.accessToken,
         idToken: auth.idToken,
       );
-      final userCred =
-          await FirebaseAuth.instance.signInWithCredential(credential);
+      final userCred = await FirebaseAuth.instance.signInWithCredential(
+        credential,
+      );
       final fbUser = userCred.user;
       if (fbUser != null) {
         return _fromFirebaseUser(fbUser, idToken: auth.idToken);
@@ -233,8 +253,9 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
   @override
   Future<AuthUser?> signIn() async {
     if (kIsWeb && Firebase.apps.isNotEmpty) {
-      final userCred =
-          await FirebaseAuth.instance.signInWithPopup(GoogleAuthProvider());
+      final userCred = await FirebaseAuth.instance.signInWithPopup(
+        GoogleAuthProvider(),
+      );
       final fbUser = userCred.user;
       if (fbUser == null) return null;
       return _fromFirebaseUser(fbUser);
@@ -268,9 +289,9 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
     }
     if (Firebase.apps.isNotEmpty) {
       try {
-        await FirebaseAuth.instance
-            .signOut()
-            .timeout(const Duration(seconds: 3));
+        await FirebaseAuth.instance.signOut().timeout(
+          const Duration(seconds: 3),
+        );
       } catch (_) {}
     }
   }
@@ -299,19 +320,18 @@ class FirebaseEmailAuthAdapter implements EmailAuthAdapter {
   }
 
   String _friendlyError(FirebaseAuthException e) => switch (e.code) {
-        'email-already-in-use' =>
-          'An account already exists with that email. Try signing in instead.',
-        'invalid-credential' ||
-        'wrong-password' ||
-        'user-not-found' =>
-          'Incorrect email or password.',
-        'weak-password' =>
-          'Password is too weak. Please use at least 6 characters.',
-        'invalid-email' => 'Please enter a valid email address.',
-        'too-many-requests' =>
-          'Too many attempts. Please wait a moment and try again.',
-        _ => e.message ?? 'Authentication failed (${e.code}).',
-      };
+    'email-already-in-use' =>
+      'An account already exists with that email. Try signing in instead.',
+    'invalid-credential' ||
+    'wrong-password' ||
+    'user-not-found' => 'Incorrect email or password.',
+    'weak-password' =>
+      'Password is too weak. Please use at least 6 characters.',
+    'invalid-email' => 'Please enter a valid email address.',
+    'too-many-requests' =>
+      'Too many attempts. Please wait a moment and try again.',
+    _ => e.message ?? 'Authentication failed (${e.code}).',
+  };
 
   @override
   Future<EmailAuthResult> registerWithEmail({
@@ -382,7 +402,9 @@ class FirebaseEmailAuthAdapter implements EmailAuthAdapter {
   Future<void> resendVerificationEmail() async {
     final current = FirebaseAuth.instance.currentUser;
     if (current == null) {
-      throw StateError('No pending verification session. Please sign in again.');
+      throw StateError(
+        'No pending verification session. Please sign in again.',
+      );
     }
     try {
       await current.sendEmailVerification();
@@ -395,9 +417,9 @@ class FirebaseEmailAuthAdapter implements EmailAuthAdapter {
   Future<void> signOut() async {
     if (Firebase.apps.isNotEmpty) {
       try {
-        await FirebaseAuth.instance
-            .signOut()
-            .timeout(const Duration(seconds: 3));
+        await FirebaseAuth.instance.signOut().timeout(
+          const Duration(seconds: 3),
+        );
       } catch (_) {}
     }
   }
@@ -444,6 +466,180 @@ class _FallbackLocalEmailAuthAdapter implements EmailAuthAdapter {
   Future<void> signOut() async {}
 }
 
+/// Production Sign in with Apple adapter backed by `firebase_auth`'s native
+/// [AppleAuthProvider] on iOS and macOS.
+class FirebaseAppleAuthAdapter implements AppleAuthAdapter {
+  FirebaseAppleAuthAdapter();
+
+  static const String _fallbackDisplayName = 'Apple User';
+
+  static String? _extractProfileName(Map<String, dynamic>? profile) {
+    if (profile == null) return null;
+    final direct = (profile['name'] is String)
+        ? (profile['name'] as String).trim()
+        : null;
+    if (direct != null && direct.isNotEmpty) return direct;
+
+    final nameMap = profile['name'] is Map
+        ? Map<String, dynamic>.from(profile['name'] as Map)
+        : profile;
+    final first = (nameMap['firstName'] ?? nameMap['given_name'] ?? '')
+        .toString()
+        .trim();
+    final last = (nameMap['lastName'] ?? nameMap['family_name'] ?? '')
+        .toString()
+        .trim();
+    final combined = [first, last].where((s) => s.isNotEmpty).join(' ').trim();
+    return combined.isEmpty ? null : combined;
+  }
+
+  static bool _isPrivateRelayEmail(String email) {
+    final lower = email.trim().toLowerCase();
+    return lower.endsWith('@privaterelay.appleid.com') ||
+        lower.endsWith('@private.icloud.com');
+  }
+
+  static bool _isCancellation(FirebaseAuthException e) {
+    final code = e.code.toLowerCase();
+    if (code == 'canceled' ||
+        code == 'cancelled' ||
+        code == 'web-context-cancelled' ||
+        code == 'user-canceled') {
+      return true;
+    }
+    final msg = (e.message ?? '').toLowerCase();
+    return msg.contains('canceled') || msg.contains('cancelled');
+  }
+
+  String _friendlyError(FirebaseAuthException e) => switch (e.code) {
+    'operation-not-allowed' =>
+      'Sign in with Apple is not enabled for this app yet.',
+    'account-exists-with-different-credential' => 'An account already exists with the same email using a different sign-in method.',
+    'network-request-failed' =>
+      'Network error. Please check your internet connection and try again.',
+    _ => e.message ?? 'Apple sign-in failed (${e.code}).',
+  };
+
+  Future<AuthUser> _fromFirebaseUser(
+    User user, {
+    Map<String, dynamic>? profile,
+  }) async {
+    final email = (user.email ?? '').trim().toLowerCase();
+    var display = (user.displayName ?? '').trim();
+    if (display.isEmpty) {
+      final fromProfile = _extractProfileName(profile);
+      if (fromProfile != null && fromProfile.isNotEmpty) {
+        display = fromProfile;
+        // Persist first-sign-in name to Firebase profile because Apple only
+        // provides fullName on the initial authorization.
+        try {
+          await user
+              .updateDisplayName(display)
+              .timeout(const Duration(seconds: 5));
+        } catch (_) {}
+      }
+    }
+    if (display.isEmpty) {
+      if (email.isNotEmpty && !_isPrivateRelayEmail(email)) {
+        final localPart = email.split('@').first.trim();
+        display = localPart.isNotEmpty
+            ? '${localPart[0].toUpperCase()}${localPart.substring(1)}'
+            : _fallbackDisplayName;
+      } else {
+        display = _fallbackDisplayName;
+      }
+    }
+    return AuthUser(
+      id: user.uid,
+      email: email,
+      displayName: display,
+      photoUrl: user.photoURL,
+      provider: 'apple',
+    );
+  }
+
+  @override
+  Future<AuthUser?> signIn() async {
+    if (!isAppleSignInPlatform) {
+      throw StateError(
+        'Sign in with Apple is only available on Apple devices.',
+      );
+    }
+    if (Firebase.apps.isEmpty) {
+      throw StateError('Firebase is not initialized.');
+    }
+    final provider = AppleAuthProvider()
+      ..addScope('email')
+      ..addScope('name');
+    try {
+      final userCred = await FirebaseAuth.instance.signInWithProvider(provider);
+      final fbUser = userCred.user;
+      if (fbUser == null) return null;
+      return await _fromFirebaseUser(
+        fbUser,
+        profile: userCred.additionalUserInfo?.profile,
+      );
+    } on FirebaseAuthException catch (e) {
+      if (_isCancellation(e)) return null;
+      throw StateError(_friendlyError(e));
+    }
+  }
+
+  @override
+  Future<String?> reauthenticateForRevocation() async {
+    if (!isAppleSignInPlatform || Firebase.apps.isEmpty) return '';
+    final fbUser = FirebaseAuth.instance.currentUser;
+    if (fbUser == null) return '';
+    final provider = AppleAuthProvider();
+    try {
+      final cred = await fbUser.reauthenticateWithProvider(provider);
+      return cred.additionalUserInfo?.authorizationCode ?? '';
+    } on FirebaseAuthException catch (e) {
+      if (_isCancellation(e)) return null;
+      throw StateError(_friendlyError(e));
+    }
+  }
+
+  @override
+  Future<void> revokeAuthorizationCode(String authorizationCode) async {
+    if (!isAppleSignInPlatform ||
+        Firebase.apps.isEmpty ||
+        authorizationCode.isEmpty) {
+      return;
+    }
+    await FirebaseAuth.instance
+        .revokeTokenWithAuthorizationCode(authorizationCode)
+        .timeout(const Duration(seconds: 10));
+  }
+
+  @override
+  Future<void> signOut() async {
+    if (Firebase.apps.isNotEmpty) {
+      try {
+        await FirebaseAuth.instance.signOut().timeout(
+          const Duration(seconds: 3),
+        );
+      } catch (_) {}
+    }
+  }
+}
+
+/// Fallback local adapter used when unit tests construct [AuthNotifier]
+/// directly without overriding [AppleAuthAdapter].
+class _FallbackLocalAppleAuthAdapter implements AppleAuthAdapter {
+  @override
+  Future<AuthUser?> signIn() async => null;
+
+  @override
+  Future<String?> reauthenticateForRevocation() async => '';
+
+  @override
+  Future<void> revokeAuthorizationCode(String authorizationCode) async {}
+
+  @override
+  Future<void> signOut() async {}
+}
+
 final googleAuthAdapterProvider = Provider<GoogleAuthAdapter>((ref) {
   return GoogleSignInAdapter();
 });
@@ -452,11 +648,16 @@ final emailAuthAdapterProvider = Provider<EmailAuthAdapter>((ref) {
   return FirebaseEmailAuthAdapter();
 });
 
+final appleAuthAdapterProvider = Provider<AppleAuthAdapter>((ref) {
+  return FirebaseAppleAuthAdapter();
+});
+
 final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
   final db = ref.watch(appDatabaseProvider);
   return AuthNotifier(
     ref.watch(googleAuthAdapterProvider),
     emailAdapter: ref.watch(emailAuthAdapterProvider),
+    appleAdapter: ref.watch(appleAuthAdapterProvider),
     onUserAuthenticated: (user, {previousUserId}) async {
       if (previousUserId != null && previousUserId != user.id) {
         await clearHomeWidgetData();
@@ -466,7 +667,8 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
         await db.claimLocalDataForUser(
           user.id,
           previousUserId: previousUserId,
-          claimLocalEmailRecords: user.provider == 'google',
+          claimLocalEmailRecords:
+              user.provider == 'google' || user.provider == 'apple',
         );
       }
     },
@@ -492,12 +694,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
   AuthNotifier(
     this._adapter, {
     EmailAuthAdapter? emailAdapter,
+    AppleAuthAdapter? appleAdapter,
     this.onUserAuthenticated,
     this.onBeforeSignOut,
     this.onSignedOut,
     this.onPurgeUserData,
-  })  : _emailAdapter = emailAdapter ?? _FallbackLocalEmailAuthAdapter(),
-        super(const AuthState()) {
+  }) : _emailAdapter = emailAdapter ?? _FallbackLocalEmailAuthAdapter(),
+       _appleAdapter = appleAdapter ?? _FallbackLocalAppleAuthAdapter(),
+       super(const AuthState()) {
     _ready = _restore();
   }
 
@@ -511,8 +715,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   final GoogleAuthAdapter _adapter;
   final EmailAuthAdapter _emailAdapter;
+  final AppleAuthAdapter _appleAdapter;
   final Future<void> Function(AuthUser user, {String? previousUserId})?
-      onUserAuthenticated;
+  onUserAuthenticated;
   final Future<bool> Function(String userId)? onBeforeSignOut;
   final FutureOr<void> Function()? onSignedOut;
   final Future<void> Function(String userId)? onPurgeUserData;
@@ -527,8 +732,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (Firebase.apps.isNotEmpty) {
         final fbUser = FirebaseAuth.instance.currentUser;
         if (fbUser != null && !fbUser.emailVerified) {
-          final isEmailOnly = fbUser.providerData
-              .any((info) => info.providerId == 'password');
+          final isEmailOnly = fbUser.providerData.any(
+            (info) => info.providerId == 'password',
+          );
           if (isEmailOnly && mounted && !_userActed) {
             state = AuthState(
               pendingVerificationEmail: fbUser.email,
@@ -539,7 +745,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         }
       }
 
-      var restoredEmailUser = false;
+      var restoredNonGoogleUser = false;
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
       if (raw != null && raw.isNotEmpty && !_userActed) {
@@ -549,7 +755,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
           AuthUser.fromMetadataJson(decoded),
         );
         if (cached.id.isNotEmpty && mounted && !_userActed) {
-          restoredEmailUser = cached.provider == 'email';
+          restoredNonGoogleUser = cached.provider != 'google';
           await onUserAuthenticated?.call(cached);
           if (!mounted || _userActed) return;
           state = state.copyWith(
@@ -559,12 +765,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
           );
         }
       }
-      if (!restoredEmailUser) {
+      if (!restoredNonGoogleUser) {
         // Offline, silent sign-in can stall; the cached user is already active.
         final silent = await _adapter.signInSilently().timeout(
-              const Duration(seconds: 8),
-              onTimeout: () => null,
-            );
+          const Duration(seconds: 8),
+          onTimeout: () => null,
+        );
         if (silent != null && mounted && !_userActed) {
           final effectiveSilent = _applyCustomDisplayName(prefs, silent);
           await prefs.setString(
@@ -614,6 +820,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
       await _cancelPendingDeletion(user.id);
     }
     final prefs = await SharedPreferences.getInstance();
+    if (user.provider == 'apple' && user.id.isNotEmpty) {
+      final existingCustom = prefs
+          .getString(_customDisplayNameKey(user.id))
+          ?.trim();
+      final incomingName = user.displayName.trim();
+      final isMeaningfulName =
+          incomingName.isNotEmpty &&
+          incomingName != FirebaseAppleAuthAdapter._fallbackDisplayName &&
+          incomingName.toLowerCase() != user.email.trim().toLowerCase();
+      if ((existingCustom == null || existingCustom.isEmpty) &&
+          isMeaningfulName) {
+        await prefs.setString(_customDisplayNameKey(user.id), incomingName);
+      }
+    }
     final effectiveUser = _applyCustomDisplayName(prefs, user);
     await prefs.setString(
       _storageKey,
@@ -637,8 +857,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (Firebase.apps.isEmpty) return;
     final fbUser = FirebaseAuth.instance.currentUser;
     if (fbUser == null || fbUser.uid != userId) return;
-    final ref =
-        FirebaseFirestore.instance.collection('accountDeletions').doc(userId);
+    final ref = FirebaseFirestore.instance
+        .collection('accountDeletions')
+        .doc(userId);
     try {
       final snap = await ref.get().timeout(const Duration(seconds: 6));
       if (snap.exists) await ref.delete();
@@ -669,13 +890,27 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final fbUser =
-          Firebase.apps.isEmpty ? null : FirebaseAuth.instance.currentUser;
+      final fbUser = Firebase.apps.isEmpty
+          ? null
+          : FirebaseAuth.instance.currentUser;
       if (fbUser == null || fbUser.uid != user.id) {
         throw StateError(
           'Deleting an account needs an internet connection and an active '
           'sign-in. Please sign in again and retry.',
         );
+      }
+      final isAppleAccount =
+          user.provider == 'apple' ||
+          fbUser.providerData.any((info) => info.providerId == 'apple.com');
+      String? appleAuthCode;
+      if (isAppleAccount) {
+        appleAuthCode = await _appleAdapter.reauthenticateForRevocation();
+        if (!mounted) return false;
+        if (appleAuthCode == null) {
+          // User canceled the Apple confirmation sheet; abort deletion quietly.
+          state = state.copyWith(isLoading: false, clearError: true);
+          return false;
+        }
       }
       // A transaction (unlike a plain set) is never queued while offline, so the
       // request is either recorded now or fails. It cannot be flushed later,
@@ -683,16 +918,20 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final deletionRef = FirebaseFirestore.instance
           .collection('accountDeletions')
           .doc(user.id);
-      await FirebaseFirestore.instance.runTransaction(
-        (tx) async {
-          tx.set(deletionRef, {
-            'userId': user.id,
-            'email': user.email,
-            'requestedAt': FieldValue.serverTimestamp(),
-          });
-        },
-        timeout: const Duration(seconds: 15),
-      );
+      await FirebaseFirestore.instance.runTransaction((tx) async {
+        tx.set(deletionRef, {
+          'userId': user.id,
+          'email': user.email,
+          'requestedAt': FieldValue.serverTimestamp(),
+        });
+      }, timeout: const Duration(seconds: 15));
+      if (isAppleAccount && appleAuthCode != null && appleAuthCode.isNotEmpty) {
+        try {
+          await _appleAdapter.revokeAuthorizationCode(appleAuthCode);
+        } catch (e) {
+          debugPrint('Apple token revocation failed: $e');
+        }
+      }
     } on FirebaseException catch (e) {
       if (!mounted) return false;
       final offline = e.code == 'unavailable' || e.code == 'deadline-exceeded';
@@ -743,10 +982,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       if (!mounted) return false;
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _cleanError(e),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
   }
@@ -810,15 +1046,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
         }
         state = state.copyWith(
           isLoading: false,
-          errorMessage:
-              'You are offline. Connect to the internet to sign in to this account for the first time.',
+          errorMessage: 'You are offline. Connect to the internet to sign in to this account for the first time.',
         );
         return false;
       }
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _cleanError(e),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
   }
@@ -848,18 +1080,14 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (showNotVerifiedError) {
         state = state.copyWith(
           isLoading: false,
-          errorMessage: notVerifiedMessage ??
-              'Email not verified yet. Please click the link in your inbox first.',
+          errorMessage: notVerifiedMessage ?? 'Email not verified yet. Please click the link in your inbox first.',
         );
       }
       return false;
     } catch (e) {
       if (!mounted) return false;
       if (showNotVerifiedError) {
-        state = state.copyWith(
-          isLoading: false,
-          errorMessage: _cleanError(e),
-        );
+        state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       }
       return false;
     }
@@ -877,10 +1105,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       if (!mounted) return false;
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _cleanError(e),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
   }
@@ -929,15 +1154,56 @@ class AuthNotifier extends StateNotifier<AuthState> {
         }
         state = state.copyWith(
           isLoading: false,
-          errorMessage:
-              'You are offline. Connect to the internet to sign in with Google for the first time.',
+          errorMessage: 'You are offline. Connect to the internet to sign in with Google for the first time.',
         );
         return false;
       }
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _cleanError(e),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
+      return false;
+    }
+  }
+
+  /// Launches native Sign in with Apple (Apple devices only). Cancelling the
+  /// Apple sheet leaves state unchanged without error. When offline, falls back
+  /// to an Apple account previously authenticated on this device.
+  Future<bool> signInWithApple() async {
+    _userActed = true;
+    await _ready;
+    if (!mounted) return false;
+
+    final previousUserId = state.user?.id;
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      final signedInUser = await _appleAdapter.signIn();
+      if (!mounted) return false;
+
+      if (signedInUser == null) {
+        state = state.copyWith(isLoading: false);
+        return false;
+      }
+
+      await _completeSignIn(signedInUser, previousUserId: previousUserId);
+      return true;
+    } catch (e) {
+      if (!mounted) return false;
+      if (_isOfflineAuthError(e)) {
+        final offlineAppleUser = await _findOfflineProviderUser('apple');
+        if (!mounted) return false;
+        if (offlineAppleUser != null) {
+          await _completeSignIn(
+            offlineAppleUser,
+            previousUserId: previousUserId,
+            isOfflineLogin: true,
+          );
+          return true;
+        }
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'You are offline. Connect to the internet to sign in with Apple for the first time.',
+        );
+        return false;
+      }
+      state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
   }
@@ -973,10 +1239,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return true;
     } catch (e) {
       if (!mounted) return false;
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _cleanError(e),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: _cleanError(e));
       return false;
     }
   }
@@ -1062,6 +1325,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
     final currentUser = state.user;
     final isGoogleProvider = currentUser?.provider == 'google';
+    final isAppleProvider = currentUser?.provider == 'apple';
     state = state.copyWith(isLoading: true, clearError: true);
 
     try {
@@ -1069,10 +1333,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
         // Best-effort flush when online; when offline, local SQLite records for
         // currentUser remain intact and will sync on next sign-in.
         try {
-          await onBeforeSignOut!(currentUser.id).timeout(
-            const Duration(seconds: 3),
-            onTimeout: () => false,
-          );
+          await onBeforeSignOut!(currentUser.id)
+              .timeout(const Duration(seconds: 3), onTimeout: () => false);
         } catch (_) {}
         if (!mounted) return;
       }
@@ -1083,6 +1345,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
         } catch (_) {
           // Clear local session even if provider signOut throws or stalls offline.
         }
+      } else if (isAppleProvider) {
+        try {
+          await _appleAdapter.signOut().timeout(const Duration(seconds: 4));
+        } catch (_) {}
       } else {
         try {
           await _emailAdapter.signOut().timeout(const Duration(seconds: 4));
@@ -1094,7 +1360,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
         prefs,
         purgeUserId: purgeLocalUserData ? currentUser?.id : null,
       );
-      if (purgeLocalUserData && currentUser != null && onPurgeUserData != null) {
+      if (purgeLocalUserData &&
+          currentUser != null &&
+          onPurgeUserData != null) {
         try {
           await onPurgeUserData!(currentUser.id);
         } catch (_) {}
@@ -1207,7 +1475,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
     return (user: null, wrongPassword: false);
   }
 
-  static Future<AuthUser?> _findOfflineGoogleUser() async {
+  static Future<AuthUser?> _findOfflineGoogleUser() =>
+      _findOfflineProviderUser('google');
+
+  static Future<AuthUser?> _findOfflineProviderUser(String provider) async {
     final prefs = await SharedPreferences.getInstance();
     final map = _readKnownUsersMap(prefs);
     AuthUser? bestUser;
@@ -1217,7 +1488,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final userRaw = entry['user'];
       if (userRaw is! Map<String, dynamic>) continue;
       final candidate = AuthUser.fromMetadataJson(userRaw);
-      if (candidate.provider != 'google' || candidate.id.isEmpty) continue;
+      if (candidate.provider != provider || candidate.id.isEmpty) continue;
       final ts = (entry['updatedAt'] as num?)?.toInt() ?? 0;
       if (ts >= bestTimestamp) {
         bestTimestamp = ts;
@@ -1235,16 +1506,73 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   static String _sha256Hex(String input) {
     const k = <int>[
-      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+      0x428a2f98,
+      0x71374491,
+      0xb5c0fbcf,
+      0xe9b5dba5,
+      0x3956c25b,
+      0x59f111f1,
+      0x923f82a4,
+      0xab1c5ed5,
+      0xd807aa98,
+      0x12835b01,
+      0x243185be,
+      0x550c7dc3,
+      0x72be5d74,
+      0x80deb1fe,
+      0x9bdc06a7,
+      0xc19bf174,
+      0xe49b69c1,
+      0xefbe4786,
+      0x0fc19dc6,
+      0x240ca1cc,
+      0x2de92c6f,
+      0x4a7484aa,
+      0x5cb0a9dc,
+      0x76f988da,
+      0x983e5152,
+      0xa831c66d,
+      0xb00327c8,
+      0xbf597fc7,
+      0xc6e00bf3,
+      0xd5a79147,
+      0x06ca6351,
+      0x14292967,
+      0x27b70a85,
+      0x2e1b2138,
+      0x4d2c6dfc,
+      0x53380d13,
+      0x650a7354,
+      0x766a0abb,
+      0x81c2c92e,
+      0x92722c85,
+      0xa2bfe8a1,
+      0xa81a664b,
+      0xc24b8b70,
+      0xc76c51a3,
+      0xd192e819,
+      0xd6990624,
+      0xf40e3585,
+      0x106aa070,
+      0x19a4c116,
+      0x1e376c08,
+      0x2748774c,
+      0x34b0bcb5,
+      0x391c0cb3,
+      0x4ed8aa4a,
+      0x5b9cca4f,
+      0x682e6ff3,
+      0x748f82ee,
+      0x78a5636f,
+      0x84c87814,
+      0x8cc70208,
+      0x90befffa,
+      0xa4506ceb,
+      0xbef9a3f7,
+      0xc67178f2,
     ];
-    int rotr(int x, int n) => ((x & 0xffffffff) >>> n) | ((x << (32 - n)) & 0xffffffff);
+    int rotr(int x, int n) =>
+        ((x & 0xffffffff) >>> n) | ((x << (32 - n)) & 0xffffffff);
 
     final msg = utf8.encode(input);
     final bitLen = msg.length * 8;
@@ -1301,9 +1629,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
       h7 = (h7 + h) & 0xffffffff;
     }
 
-    return [h0, h1, h2, h3, h4, h5, h6, h7]
-        .map((v) => v.toRadixString(16).padLeft(8, '0'))
-        .join();
+    return [
+      h0,
+      h1,
+      h2,
+      h3,
+      h4,
+      h5,
+      h6,
+      h7,
+    ].map((v) => v.toRadixString(16).padLeft(8, '0')).join();
   }
 
   static String _customDisplayNameKey(String userId) =>
