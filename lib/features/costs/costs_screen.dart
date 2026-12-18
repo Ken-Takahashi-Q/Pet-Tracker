@@ -1041,10 +1041,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
           children: [
             Expanded(
               child: GlassSegmentedControl<_CostTab>(
-                height: 38,
-                borderRadius: 19,
-                padding: const EdgeInsets.all(4),
-                fontSize: 13,
+                height: 34,
+                borderRadius: 17,
+                padding: const EdgeInsets.all(3),
+                fontSize: 12,
                 enableBlur: false,
                 options: const [_CostTab.record, _CostTab.graph],
                 selected: _tab,
@@ -1055,25 +1055,34 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            Container(
-              decoration: BoxDecoration(
-                color: _selectedTypes.isNotEmpty ||
-                        _selectedSubcategories.isNotEmpty
-                    ? AppColors.ctaEnd.withValues(alpha: 0.16)
-                    : onSurface.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: IconButton(
-                tooltip: s.isThai ? 'ตัวกรอง' : 'Filter',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => _openCostFilter(s, customSubcategoriesByType),
-                icon: Icon(
-                  Icons.tune_rounded,
-                  size: 21,
+            SizedBox(
+              width: 34,
+              height: 34,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: _selectedTypes.isNotEmpty ||
+                          _selectedSubcategories.isNotEmpty
+                      ? AppColors.ctaEnd.withValues(alpha: 0.16)
+                      : onSurface.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: IconButton(
+                  tooltip: s.isThai ? 'ตัวกรอง' : 'Filter',
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 34,
+                    height: 34,
+                  ),
+                  onPressed: () => _openCostFilter(s, customSubcategoriesByType),
+                  icon: Icon(
+                    Icons.tune_rounded,
+                    size: 18,
                   color: _selectedTypes.isNotEmpty ||
                           _selectedSubcategories.isNotEmpty
                       ? AppColors.ctaEnd
                       : onSurface,
+                  ),
                 ),
               ),
             ),
