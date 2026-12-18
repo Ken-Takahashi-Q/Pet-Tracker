@@ -1175,7 +1175,7 @@ void main() {
   });
 
   test(
-      'syncUserHouseholdsFromRemote pulls invited households and enforces free 2-home limit',
+      'syncUserHouseholdsFromRemote pulls invited households and enforces the 2-home account limit',
       () async {
     final repo = HouseholdInviteRepository(
       random: Random(88),
