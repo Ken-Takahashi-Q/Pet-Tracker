@@ -130,9 +130,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               ? const Color(0xFF221F1C).withValues(alpha: 0.92)
               : Colors.white.withValues(alpha: 0.92);
           return ClipRRect(
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(32),
-            ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(32)),
             child: BackdropFilter(
               filter: ImageFilter.blur(
                 sigmaX: 18,
@@ -179,19 +177,12 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    s.isThai ? 'กรองค่าใช้จ่าย' : 'Filter expenses',
+                                    s.isThai
+                                        ? 'กรองค่าใช้จ่าย'
+                                        : 'Filter expenses',
                                     style: AppTheme.headingStyle(
                                       fontSize: 22,
                                       color: onSurface,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    s.isThai
-                                        ? 'เลือกหมวดหมู่และหมวดหมู่ย่อย'
-                                        : 'Choose categories and subcategories',
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: theme.colorScheme.onSurfaceVariant,
                                     ),
                                   ),
                                 ],
@@ -236,25 +227,42 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                         }
                                       }),
                                       child: AnimatedContainer(
-                                        duration: const Duration(milliseconds: 180),
-                                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                        ),
                                         decoration: BoxDecoration(
                                           color: draftTypes.contains(type)
                                               ? eventTypeStyle(type).tile
                                               : (isDark
-                                                  ? Colors.white.withValues(alpha: 0.10)
-                                                  : Colors.white.withValues(alpha: 0.6)),
-                                          borderRadius: BorderRadius.circular(14),
+                                                    ? Colors.white.withValues(
+                                                        alpha: 0.10,
+                                                      )
+                                                    : Colors.white.withValues(
+                                                        alpha: 0.6,
+                                                      )),
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
                                           border: Border.all(
                                             color: draftTypes.contains(type)
-                                                ? AppColors.ink.withValues(alpha: 0.35)
-                                                : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
-                                            width: draftTypes.contains(type) ? 1.5 : 1,
+                                                ? AppColors.ink.withValues(
+                                                    alpha: 0.35,
+                                                  )
+                                                : Colors.white.withValues(
+                                                    alpha: isDark ? 0.20 : 0.85,
+                                                  ),
+                                            width: draftTypes.contains(type)
+                                                ? 1.5
+                                                : 1,
                                           ),
                                         ),
                                         alignment: Alignment.center,
                                         child: Row(
-                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
                                           children: [
                                             EventTypeIcon(
                                               type: type,
@@ -270,12 +278,19 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 textAlign: TextAlign.center,
-                                                style: theme.textTheme.labelMedium?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                  color: draftTypes.contains(type)
-                                                      ? AppColors.ink
-                                                      : onSurface,
-                                                ),
+                                                style: theme
+                                                    .textTheme
+                                                    .labelMedium
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color:
+                                                          draftTypes.contains(
+                                                            type,
+                                                          )
+                                                          ? AppColors.ink
+                                                          : onSurface,
+                                                    ),
                                               ),
                                             ),
                                           ],
@@ -290,11 +305,14 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                   Expanded(
                                     child: Text(
                                       s.eventSubcategoryLabel,
-                                      style: theme.textTheme.labelSmall?.copyWith(
-                                        color: theme.colorScheme.onSurfaceVariant,
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 0.8,
-                                      ),
+                                      style: theme.textTheme.labelSmall
+                                          ?.copyWith(
+                                            color: theme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                            fontWeight: FontWeight.w800,
+                                            letterSpacing: 0.8,
+                                          ),
                                     ),
                                   ),
                                   TextButton(
@@ -302,7 +320,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                       draft.clear();
                                       draftTypes.clear();
                                     }),
-                                    child: Text(s.isThai ? 'ล้างทั้งหมด' : 'Clear all'),
+                                    child: Text(
+                                      s.isThai ? 'ล้างทั้งหมด' : 'Clear all',
+                                    ),
                                   ),
                                 ],
                               ),
@@ -313,11 +333,15 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 children: [
                                   ChoiceChip(
                                     label: Text(s.isThai ? 'ทั้งหมด' : 'All'),
-                                    selected: draft.isEmpty && draftTypes.isEmpty,
+                                    selected:
+                                        draft.isEmpty && draftTypes.isEmpty,
                                     showCheckmark: false,
                                     visualDensity: VisualDensity.compact,
-                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                    selectedColor: eventTypeStyle(EventType.expense).tile,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    selectedColor: eventTypeStyle(
+                                      EventType.expense,
+                                    ).tile,
                                     onSelected: (_) => setSheetState(() {
                                       draft.clear();
                                       draftTypes.clear();
@@ -328,25 +352,37 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                       label: Text(
                                         preset.displayLabel(isThai: s.isThai),
                                       ),
-                                      selected: draft.contains(preset.subcategoryId),
+                                      selected: draft.contains(
+                                        preset.subcategoryId,
+                                      ),
                                       showCheckmark: false,
                                       visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                      selectedColor: eventTypeStyle(EventType.expense).tile,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      selectedColor: eventTypeStyle(
+                                        EventType.expense,
+                                      ).tile,
                                       onSelected: (_) => setSheetState(() {
-                                        if (!draft.remove(preset.subcategoryId)) {
+                                        if (!draft.remove(
+                                          preset.subcategoryId,
+                                        )) {
                                           draft.add(preset.subcategoryId);
                                         }
                                       }),
                                     ),
                                   for (final item in customSubcategories)
                                     ChoiceChip(
-                                      label: Text(item.displayName(isThai: s.isThai)),
+                                      label: Text(
+                                        item.displayName(isThai: s.isThai),
+                                      ),
                                       selected: draft.contains(item.id),
                                       showCheckmark: false,
                                       visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                      selectedColor: eventTypeStyle(EventType.expense).tile,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      selectedColor: eventTypeStyle(
+                                        EventType.expense,
+                                      ).tile,
                                       onSelected: (_) => setSheetState(() {
                                         if (!draft.remove(item.id)) {
                                           draft.add(item.id);
@@ -354,15 +390,6 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                       }),
                                     ),
                                 ],
-                              ),
-                              const SizedBox(height: 14),
-                              Text(
-                                s.isThai
-                                    ? 'เลือกหมวดหมู่หลักได้หลายรายการ และเลือกหมวดหมู่ย่อยเพิ่มเติมได้'
-                                    : 'Select multiple categories and optionally narrow by subcategory.',
-                                style: theme.textTheme.bodySmall?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
                               ),
                             ],
                           ),
@@ -374,8 +401,15 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                           children: [
                             Expanded(
                               child: OutlinedButton(
-                                onPressed: () => Navigator.of(sheetCtx).pop(const _CostFilterSelection(types: <EventType>{}, subcategories: <String>{})),
-                                child: Text(s.isThai ? 'แสดงทั้งหมด' : 'Show all'),
+                                onPressed: () => Navigator.of(sheetCtx).pop(
+                                  const _CostFilterSelection(
+                                    types: <EventType>{},
+                                    subcategories: <String>{},
+                                  ),
+                                ),
+                                child: Text(
+                                  s.isThai ? 'แสดงทั้งหมด' : 'Show all',
+                                ),
                               ),
                             ),
                             const SizedBox(width: 10),
@@ -386,8 +420,15 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                   foregroundColor: AppColors.ink,
                                   minimumSize: const Size.fromHeight(48),
                                 ),
-                                onPressed: () => Navigator.of(sheetCtx).pop(_CostFilterSelection(types: draftTypes, subcategories: draft)),
-                                child: Text(s.isThai ? 'ใช้ตัวกรอง' : 'Apply filter'),
+                                onPressed: () => Navigator.of(sheetCtx).pop(
+                                  _CostFilterSelection(
+                                    types: draftTypes,
+                                    subcategories: draft,
+                                  ),
+                                ),
+                                child: Text(
+                                  s.isThai ? 'ใช้ตัวกรอง' : 'Apply filter',
+                                ),
                               ),
                             ),
                           ],
@@ -414,7 +455,6 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       });
     }
   }
-
 
   /// Line chart (selected period vs the previous one) plus category and
   /// subcategory shares of the selected period, as percentages.
@@ -550,7 +590,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
 
     List<_CostShareRow> withWholePercentages(List<_CostShareRow> rows) {
       if (rows.isEmpty) return rows;
-      final totalWeight = rows.fold<double>(0, (sum, row) => sum + row.fraction);
+      final totalWeight = rows.fold<double>(
+        0,
+        (sum, row) => sum + row.fraction,
+      );
       if (totalWeight <= 0) {
         return [for (final row in rows) row.copyWith(percentage: 0)];
       }
@@ -558,8 +601,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       final whole = [for (final value in exact) value.floor()];
       final remainder = 100 - whole.fold<int>(0, (sum, value) => sum + value);
       final order = List<int>.generate(rows.length, (i) => i)
-        ..sort((a, b) =>
-            (exact[b] - whole[b]).compareTo(exact[a] - whole[a]));
+        ..sort((a, b) => (exact[b] - whole[b]).compareTo(exact[a] - whole[a]));
       for (var i = 0; i < remainder && i < order.length; i++) {
         whole[order[i]]++;
       }
@@ -642,34 +684,36 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                 height: 190,
                 child: LayoutBuilder(
                   builder: (_, constraints) => GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTapDown: (details) {
-                    const leftInset = 40.0;
-                    const rightInset = 10.0;
-                    final plotWidth = constraints.maxWidth;
-                    final usableWidth = plotWidth - leftInset - rightInset;
-                    if (usableWidth <= 0 || current.isEmpty) return;
-                    final ratio = ((details.localPosition.dx - leftInset) /
-                            usableWidth)
-                        .clamp(0.0, 1.0);
-                    final index = (ratio * (xCount - 1)).round()
-                        .clamp(0, current.length - 1);
-                    final currentValue = current[index].round();
-                    final previousValue = index < previous.length
-                        ? previous[index].round()
-                        : 0;
-                    ScaffoldMessenger.of(context)
-                      ..hideCurrentSnackBar()
-                      ..showSnackBar(
-                        SnackBar(
-                          duration: const Duration(seconds: 3),
-                          content: Text(
-                            '${xLabel(index)} • ${s.isThai ? 'ปัจจุบัน' : 'Current'}: ${formatThb(currentValue)}'
-                            '  |  ${s.isThai ? 'ก่อนหน้า' : 'Previous'}: ${formatThb(previousValue)}',
-                          ),
-                        ),
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (details) {
+                      const leftInset = 40.0;
+                      const rightInset = 10.0;
+                      final plotWidth = constraints.maxWidth;
+                      final usableWidth = plotWidth - leftInset - rightInset;
+                      if (usableWidth <= 0 || current.isEmpty) return;
+                      final ratio =
+                          ((details.localPosition.dx - leftInset) / usableWidth)
+                              .clamp(0.0, 1.0);
+                      final index = (ratio * (xCount - 1)).round().clamp(
+                        0,
+                        current.length - 1,
                       );
-                  },
+                      final currentValue = current[index].round();
+                      final previousValue = index < previous.length
+                          ? previous[index].round()
+                          : 0;
+                      ScaffoldMessenger.of(context)
+                        ..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            duration: const Duration(seconds: 3),
+                            content: Text(
+                              '${xLabel(index)} • ${s.isThai ? 'ปัจจุบัน' : 'Current'}: ${formatThb(currentValue)}'
+                              '  |  ${s.isThai ? 'ก่อนหน้า' : 'Previous'}: ${formatThb(previousValue)}',
+                            ),
+                          ),
+                        );
+                    },
                     child: CustomPaint(
                       size: Size.infinite,
                       painter: _CostLineChartPainter(
@@ -775,7 +819,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     final petsAsync = ref.watch(petsStreamProvider);
     final eventsAsync = ref.watch(timelineStreamProvider(widget.selectedPetId));
     final customExpenseSubcategories =
-        ref.watch(activitySubcategoriesStreamProvider(EventType.expense)).valueOrNull ??
+        ref
+            .watch(activitySubcategoriesStreamProvider(EventType.expense))
+            .valueOrNull ??
         const <ActivitySubcategory>[];
     if ((petsAsync.isLoading && !petsAsync.hasValue) ||
         (eventsAsync.isLoading && !eventsAsync.hasValue)) {
@@ -966,9 +1012,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               label: Text(s.isThai ? 'ตัวกรอง' : 'Filter'),
               style: OutlinedButton.styleFrom(
                 foregroundColor: onSurface,
-                side: BorderSide(
-                  color: onSurface.withValues(alpha: 0.16),
-                ),
+                side: BorderSide(color: onSurface.withValues(alpha: 0.16)),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(15),
                 ),
@@ -1519,87 +1563,91 @@ class _CostBreakdownCard extends StatelessWidget {
                 ),
                 decoration: showCategoryCapsules
                     ? BoxDecoration(
-                        color: _costPalette[i % _costPalette.length].withValues(alpha: 0.10),
+                        color: _costPalette[i % _costPalette.length].withValues(
+                          alpha: 0.10,
+                        ),
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(
-                          color: _costPalette[i % _costPalette.length].withValues(alpha: 0.28),
+                          color: _costPalette[i % _costPalette.length]
+                              .withValues(alpha: 0.28),
                         ),
                       )
                     : null,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                  Row(
-                    children: [
-                      if (showCategoryCapsules) ...[
-                        Container(
-                          width: 30,
-                          height: 30,
-                          decoration: BoxDecoration(
-                            color: _costPalette[i % _costPalette.length].withValues(alpha: 0.20),
-                            shape: BoxShape.circle,
+                    Row(
+                      children: [
+                        if (showCategoryCapsules) ...[
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: _costPalette[i % _costPalette.length]
+                                  .withValues(alpha: 0.20),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              rows[i].icon ?? Icons.category_rounded,
+                              size: 16,
+                              color: _costPalette[i % _costPalette.length],
+                            ),
                           ),
-                          child: Icon(
-                            rows[i].icon ?? Icons.category_rounded,
-                            size: 16,
-                            color: _costPalette[i % _costPalette.length],
+                          const SizedBox(width: 9),
+                        ] else ...[
+                          Container(
+                            width: 10,
+                            height: 10,
+                            decoration: BoxDecoration(
+                              color: _costPalette[i % _costPalette.length],
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Text(
+                            rows[i].label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: onSurface,
+                            ),
                           ),
                         ),
-                        const SizedBox(width: 9),
-                      ] else ...[
-                        Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            color: _costPalette[i % _costPalette.length],
-                            shape: BoxShape.circle,
+                        Text(
+                          formatThb(rows[i].amountMinor),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: subtextColor,
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 56,
+                          child: Text(
+                            '${rows[i].percentage}%',
+                            textAlign: TextAlign.end,
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: onSurface,
+                            ),
+                          ),
+                        ),
                       ],
-                      Expanded(
-                        child: Text(
-                          rows[i].label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: onSurface,
-                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: rows[i].fraction.clamp(0.0, 1.0).toDouble(),
+                        minHeight: 6,
+                        backgroundColor: onSurface.withValues(alpha: 0.08),
+                        valueColor: AlwaysStoppedAnimation<Color>(
+                          _costPalette[i % _costPalette.length],
                         ),
-                      ),
-                      Text(
-                        formatThb(rows[i].amountMinor),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: subtextColor,
-                        ),
-                      ),
-                      SizedBox(
-                        width: 56,
-                        child: Text(
-                          '${rows[i].percentage}%',
-                          textAlign: TextAlign.end,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: rows[i].fraction.clamp(0.0, 1.0).toDouble(),
-                      minHeight: 6,
-                      backgroundColor: onSurface.withValues(alpha: 0.08),
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        _costPalette[i % _costPalette.length],
                       ),
                     ),
-                  ),
-                ],
+                  ],
                 ),
               ),
             ),
