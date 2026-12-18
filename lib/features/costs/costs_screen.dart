@@ -43,6 +43,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
   _CostPeriod _period = _CostPeriod.monthly;
   _CostTab _tab = _CostTab.record;
   final Set<String> _selectedSubcategories = <String>{};
+  final Set<EventType> _selectedTypes = <EventType>{};
   late DateTime _focusedMonth;
   late int _focusedYear;
 
@@ -109,8 +110,15 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
         .where((preset) => preset.type == EventType.expense)
         .toList();
     final draft = Set<String>.from(_selectedSubcategories);
+    final draftTypes = Set<EventType>.from(_selectedTypes);
+    const filterableTypes = <EventType>[
+      EventType.expense,
+      EventType.medication,
+      EventType.vetVisit,
+      EventType.vaccine,
+    ];
 
-    final applied = await showModalBottomSheet<Set<String>>(
+    final applied = await showModalBottomSheet<_CostFilterSelection>(
       context: context,
       backgroundColor: Colors.transparent,
       barrierColor: AppColors.ink.withValues(alpha: 0.35),
@@ -211,60 +219,33 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: AppColors.peach.withValues(alpha: 0.22),
-                                  borderRadius: BorderRadius.circular(20),
-                                  border: Border.all(
-                                    color: AppColors.peach.withValues(alpha: 0.65),
-                                    width: 1.2,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 42,
-                                      height: 42,
-                                      decoration: BoxDecoration(
-                                        color: AppColors.peach.withValues(alpha: 0.65),
-                                        borderRadius: BorderRadius.circular(14),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  for (final type in filterableTypes)
+                                    ChoiceChip(
+                                      avatar: Icon(
+                                        switch (type) {
+                                          EventType.expense => Icons.payments_rounded,
+                                          EventType.medication => Icons.medication_rounded,
+                                          EventType.vetVisit => Icons.medical_services_rounded,
+                                          EventType.vaccine => Icons.vaccines_rounded,
+                                          _ => Icons.category_rounded,
+                                        },
+                                        size: 17,
                                       ),
-                                      child: const Icon(
-                                        Icons.payments_rounded,
-                                        color: AppColors.ink,
-                                      ),
+                                      label: Text(s.eventTypeLabel(type)),
+                                      selected: draftTypes.contains(type),
+                                      showCheckmark: false,
+                                      selectedColor: AppColors.peach.withValues(alpha: 0.7),
+                                      onSelected: (_) => setSheetState(() {
+                                        if (!draftTypes.remove(type)) {
+                                          draftTypes.add(type);
+                                        }
+                                      }),
                                     ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            s.eventTypeLabel(EventType.expense),
-                                            style: theme.textTheme.titleSmall?.copyWith(
-                                              color: onSurface,
-                                              fontWeight: FontWeight.w800,
-                                            ),
-                                          ),
-                                          Text(
-                                            s.isThai
-                                                ? 'หมวดหมู่หลักของรายการค่าใช้จ่าย'
-                                                : 'Main category for expense records',
-                                            style: theme.textTheme.bodySmall?.copyWith(
-                                              color: theme.colorScheme.onSurfaceVariant,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const Icon(
-                                      Icons.check_circle_rounded,
-                                      color: AppColors.ctaEnd,
-                                    ),
-                                  ],
-                                ),
+                                ],
                               ),
                               const SizedBox(height: 20),
                               Row(
@@ -280,7 +261,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                     ),
                                   ),
                                   TextButton(
-                                    onPressed: () => setSheetState(draft.clear),
+                                    onPressed: () => setSheetState(() {
+                                      draft.clear();
+                                      draftTypes.clear();
+                                    }),
                                     child: Text(s.isThai ? 'ล้างทั้งหมด' : 'Clear all'),
                                   ),
                                 ],
@@ -292,13 +276,16 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 children: [
                                   ChoiceChip(
                                     label: Text(s.isThai ? 'ทั้งหมด' : 'All'),
-                                    selected: draft.isEmpty,
+                                    selected: draft.isEmpty && draftTypes.isEmpty,
                                     showCheckmark: false,
                                     selectedColor: AppColors.butter,
                                     backgroundColor: theme.colorScheme.surface.withValues(
                                       alpha: 0.65,
                                     ),
-                                    onSelected: (_) => setSheetState(draft.clear),
+                                    onSelected: (_) => setSheetState(() {
+                                      draft.clear();
+                                      draftTypes.clear();
+                                    }),
                                   ),
                                   for (final preset in expensePresets)
                                     ChoiceChip(
@@ -337,8 +324,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                               const SizedBox(height: 14),
                               Text(
                                 s.isThai
-                                    ? 'เลือกได้มากกว่าหนึ่งรายการ ระบบจะแสดงค่าใช้จ่ายที่ตรงกับหมวดหมู่ย่อยที่เลือก'
-                                    : 'Select multiple items. Expenses matching any selected subcategory will be shown.',
+                                    ? 'เลือกหมวดหมู่หลักได้หลายรายการ และเลือกหมวดหมู่ย่อยเพิ่มเติมได้'
+                                    : 'Select multiple categories and optionally narrow by subcategory.',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
                                 ),
@@ -353,7 +340,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                           children: [
                             Expanded(
                               child: OutlinedButton(
-                                onPressed: () => Navigator.of(sheetCtx).pop(<String>{}),
+                                onPressed: () => Navigator.of(sheetCtx).pop(const _CostFilterSelection(types: <EventType>{}, subcategories: <String>{})),
                                 child: Text(s.isThai ? 'แสดงทั้งหมด' : 'Show all'),
                               ),
                             ),
@@ -365,7 +352,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                   foregroundColor: AppColors.ink,
                                   minimumSize: const Size.fromHeight(48),
                                 ),
-                                onPressed: () => Navigator.of(sheetCtx).pop(draft),
+                                onPressed: () => Navigator.of(sheetCtx).pop(_CostFilterSelection(types: draftTypes, subcategories: draft)),
                                 child: Text(s.isThai ? 'ใช้ตัวกรอง' : 'Apply filter'),
                               ),
                             ),
@@ -386,7 +373,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       setState(() {
         _selectedSubcategories
           ..clear()
-          ..addAll(applied);
+          ..addAll(applied.subcategories);
+        _selectedTypes
+          ..clear()
+          ..addAll(applied.types);
       });
     }
   }
@@ -616,9 +606,38 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               const SizedBox(height: 12),
               SizedBox(
                 height: 190,
-                child: CustomPaint(
-                  size: Size.infinite,
-                  painter: _CostLineChartPainter(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTapDown: (details) {
+                    const leftInset = 40.0;
+                    const rightInset = 10.0;
+                    final plotWidth = context.size?.width ?? 0;
+                    final usableWidth = plotWidth - leftInset - rightInset;
+                    if (usableWidth <= 0 || current.isEmpty) return;
+                    final ratio = ((details.localPosition.dx - leftInset) /
+                            usableWidth)
+                        .clamp(0.0, 1.0);
+                    final index = (ratio * (xCount - 1)).round()
+                        .clamp(0, current.length - 1);
+                    final currentValue = current[index].round();
+                    final previousValue = index < previous.length
+                        ? previous[index].round()
+                        : 0;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          duration: const Duration(seconds: 3),
+                          content: Text(
+                            '${xLabel(index)} • ${s.isThai ? 'ปัจจุบัน' : 'Current'}: ${formatThb(currentValue)}'
+                            '  |  ${s.isThai ? 'ก่อนหน้า' : 'Previous'}: ${formatThb(previousValue)}',
+                          ),
+                        ),
+                      );
+                  },
+                  child: CustomPaint(
+                    size: Size.infinite,
+                    painter: _CostLineChartPainter(
                     current: current,
                     previous: previous,
                     xCount: xCount,
@@ -628,6 +647,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                     previousColor: previousColor,
                     textColor: subtextColor,
                     gridColor: onSurface.withValues(alpha: 0.08),
+                  ),
                   ),
                 ),
               ),
@@ -734,6 +754,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
           (e) =>
               e.amountMinor != null &&
               e.amountMinor! > 0 &&
+              (_selectedTypes.isEmpty || _selectedTypes.contains(e.type)) &&
               (_selectedSubcategories.isEmpty ||
                   splitSubcategoryIds(e.subcategoryId)
                       .any(_selectedSubcategories.contains)),
@@ -924,11 +945,11 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
             const SizedBox(width: 10),
             Expanded(
               child: Text(
-                _selectedSubcategories.isEmpty
-                    ? (s.isThai ? 'ทุกหมวดหมู่ย่อย' : 'All subcategories')
+                _selectedTypes.isEmpty && _selectedSubcategories.isEmpty
+                    ? (s.isThai ? 'ทุกหมวดหมู่' : 'All categories')
                     : (s.isThai
-                          ? 'เลือกแล้ว ${_selectedSubcategories.length} รายการ'
-                          : '${_selectedSubcategories.length} selected'),
+                          ? 'เลือก ${_selectedTypes.length + _selectedSubcategories.length} รายการ'
+                          : '${_selectedTypes.length + _selectedSubcategories.length} selected'),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
@@ -937,11 +958,14 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                 ),
               ),
             ),
-            if (_selectedSubcategories.isNotEmpty)
+            if (_selectedSubcategories.isNotEmpty || _selectedTypes.isNotEmpty)
               IconButton(
                 tooltip: s.isThai ? 'ล้างตัวกรอง' : 'Clear filter',
                 visualDensity: VisualDensity.compact,
-                onPressed: () => setState(_selectedSubcategories.clear),
+                onPressed: () => setState(() {
+                  _selectedSubcategories.clear();
+                  _selectedTypes.clear();
+                }),
                 icon: const Icon(Icons.close_rounded, size: 18),
               ),
           ],
@@ -1352,6 +1376,16 @@ const List<Color> _costPalette = <Color>[
   Color(0xFF8A8F98),
 ];
 
+class _CostFilterSelection {
+  const _CostFilterSelection({
+    required this.types,
+    required this.subcategories,
+  });
+
+  final Set<EventType> types;
+  final Set<String> subcategories;
+}
+
 class _CostShareRow {
   const _CostShareRow({
     required this.label,
@@ -1692,11 +1726,17 @@ class _CostLineChartPainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round,
       );
-      canvas.drawCircle(
-        points.last,
-        stroke + 1,
-        Paint()..color = color,
-      );
+      for (final point in points) {
+        canvas.drawCircle(point, 3.2, Paint()..color = color);
+        canvas.drawCircle(
+          point,
+          3.2,
+          Paint()
+            ..color = Colors.white.withValues(alpha: 0.92)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
+      }
     }
 
     drawSeries(previous, previousColor, 2);
