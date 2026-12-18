@@ -9,16 +9,14 @@ import 'package:purchases_ui_flutter/purchases_ui_flutter.dart';
 import '../auth/auth_provider.dart';
 
 /// Whether live subscription checkout & plan pricing are enabled in the UI.
-/// Defaults to `false` ("Coming soon" mode) until Google Play Billing &
-/// RevenueCat products are configured; enable later by setting default to
-/// `true` or passing `--dart-define=ENABLE_BILLING=true`.
+/// Defaults to `true`; pass `--dart-define=ENABLE_BILLING=false` to disable checkout.
 const bool kBillingPurchaseEnabled = bool.fromEnvironment(
   'ENABLE_BILLING',
-  defaultValue: false,
+  defaultValue: true,
 );
 
 /// RevenueCat entitlement identifier configured in the dashboard.
-const String kPetTrackerProEntitlement = 'pet_tracker_pro';
+const String kPetTrackerPremiumEntitlement = 'pet_tracker_premium';
 
 /// RevenueCat product / package identifiers.
 const String kProductMonthly = 'monthly';
@@ -91,13 +89,13 @@ class SubscriptionState {
   final bool isLoading;
   final String? errorMessage;
 
-  /// Returns `true` when the `pet_tracker_pro` entitlement is active.
+  /// Returns `true` when the `pet_tracker_premium` entitlement is active.
   bool get isPro =>
       customerInfo?.entitlements.active
           .containsKey(kPetTrackerProEntitlement) ??
       false;
 
-  /// Active or historical entitlement metadata for `pet_tracker_pro`.
+  /// Active or historical entitlement metadata for `pet_tracker_premium`.
   EntitlementInfo? get proEntitlement =>
       customerInfo?.entitlements.all[kPetTrackerProEntitlement];
 
@@ -153,7 +151,7 @@ final subscriptionControllerProvider =
   return controller;
 });
 
-/// Convenience selector checking whether `pet_tracker_pro` is active.
+/// Convenience selector checking whether `pet_tracker_premium` is active.
 final isProProvider = Provider<bool>((ref) {
   return ref.watch(subscriptionControllerProvider.select((s) => s.isPro));
 });
@@ -281,7 +279,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
     }
   }
 
-  /// Restores previous store purchases and updates `pet_tracker_pro` status.
+  /// Restores previous store purchases and updates `pet_tracker_premium` status.
   Future<bool> restorePurchases() async {
     if (kIsWeb || !RevenueCatConfig.isInitialized) return false;
     state = state.copyWith(isLoading: true, clearError: true);
@@ -310,7 +308,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
     }
   }
 
-  /// Presents the RevenueCat Paywall only if `pet_tracker_pro` is not active.
+  /// Presents the RevenueCat Paywall only if `pet_tracker_premium` is not active.
   Future<bool> presentPaywallIfNeeded() async {
     if (kIsWeb || !RevenueCatConfig.isInitialized) return false;
     try {
@@ -350,7 +348,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
     }
   }
 
-  /// Opens RevenueCat Customer Center so Pro subscribers can manage plans,
+  /// Opens RevenueCat Customer Center so Premium subscribers can manage plans,
   /// restore purchases, or request support/refunds.
   Future<void> presentCustomerCenter() async {
     if (kIsWeb || !RevenueCatConfig.isInitialized) return;
@@ -371,7 +369,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
       PurchasesErrorCode.purchaseNotAllowedError =>
         'Purchases are disabled on this device.',
       PurchasesErrorCode.paymentPendingError =>
-        'Payment is pending approval. Pro access will unlock once confirmed.',
+        'Payment is pending approval. Premium access will unlock once confirmed.',
       PurchasesErrorCode.productAlreadyPurchasedError =>
         'You already own this plan. Try tapping Restore Purchases.',
       PurchasesErrorCode.storeProblemError =>
