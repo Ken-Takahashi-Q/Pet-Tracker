@@ -607,7 +607,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               SizedBox(
                 height: 190,
                 child: LayoutBuilder(
-                  builder: (chartContext, constraints) => GestureDetector(
+                  builder: (_, constraints) => GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapDown: (details) {
                     const leftInset = 40.0;
@@ -636,20 +636,20 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                         ),
                       );
                   },
-                  child: CustomPaint(
-                    size: Size.infinite,
-                    painter: _CostLineChartPainter(
-                    current: current,
-                    previous: previous,
-                    xCount: xCount,
-                    labelStep: labelStep,
-                    xLabel: xLabel,
-                    currentColor: currentColor,
-                    previousColor: previousColor,
-                    textColor: subtextColor,
-                    gridColor: onSurface.withValues(alpha: 0.08),
-                  ),
-                  ),
+                    child: CustomPaint(
+                      size: Size.infinite,
+                      painter: _CostLineChartPainter(
+                        current: current,
+                        previous: previous,
+                        xCount: xCount,
+                        labelStep: labelStep,
+                        xLabel: xLabel,
+                        currentColor: currentColor,
+                        previousColor: previousColor,
+                        textColor: subtextColor,
+                        gridColor: onSurface.withValues(alpha: 0.08),
+                      ),
+                    ),
                   ),
                 ),
               ),
