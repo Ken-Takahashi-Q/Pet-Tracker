@@ -501,14 +501,51 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     for (final e in periodExpenses) {
       byType[e.type] = (byType[e.type] ?? 0) + e.amountMinor!;
     }
+    final categoryOrder = <EventType>[
+      EventType.expense,
+      EventType.medication,
+      EventType.vetVisit,
+      EventType.vaccine,
+    ];
     final typeRows = <_CostShareRow>[
-      for (final entry in byType.entries)
-        _CostShareRow(
-          label: s.eventTypeLabel(entry.key),
-          amountMinor: entry.value.round(),
-          fraction: totalMinor == 0 ? 0 : entry.value / totalMinor,
-        ),
+      for (final type in categoryOrder)
+        if ((byType[type] ?? 0) > 0)
+          _CostShareRow(
+            label: s.eventTypeLabel(type),
+            amountMinor: byType[type]!.round(),
+            fraction: totalMinor == 0 ? 0 : byType[type]! / totalMinor,
+            icon: switch (type) {
+              EventType.expense => Icons.payments_rounded,
+              EventType.medication => Icons.medication_rounded,
+              EventType.vetVisit => Icons.medical_services_rounded,
+              EventType.vaccine => Icons.vaccines_rounded,
+              _ => Icons.category_rounded,
+            },
+          ),
     ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor));
+
+    List<_CostShareRow> withWholePercentages(List<_CostShareRow> rows) {
+      if (rows.isEmpty) return rows;
+      final totalWeight = rows.fold<double>(0, (sum, row) => sum + row.fraction);
+      if (totalWeight <= 0) {
+        return [for (final row in rows) row.copyWith(percentage: 0)];
+      }
+      final exact = [for (final row in rows) row.fraction / totalWeight * 100];
+      final whole = [for (final value in exact) value.floor()];
+      final remainder = 100 - whole.fold<int>(0, (sum, value) => sum + value);
+      final order = List<int>.generate(rows.length, (i) => i)
+        ..sort((a, b) =>
+            (exact[b] - whole[b]).compareTo(exact[a] - whole[a]));
+      for (var i = 0; i < remainder && i < order.length; i++) {
+        whole[order[i]]++;
+      }
+      return [
+        for (var i = 0; i < rows.length; i++)
+          rows[i].copyWith(percentage: whole[i]),
+      ];
+    }
+
+    final balancedTypeRows = withWholePercentages(typeRows);
 
     const noSubcategoryKey = '__none__';
     final bySub = <String, double>{};
@@ -553,6 +590,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
         ),
       ];
     }
+    subRows = withWholePercentages(subRows);
 
     return [
       FadeSlideIn(
@@ -619,7 +657,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       else ...[
         _CostBreakdownCard(
           title: s.isThai ? 'สัดส่วนตามหมวดหมู่' : 'Share by category',
-          rows: typeRows,
+          rows: balancedTypeRows,
+          showCategoryCapsules: true,
         ),
         const SizedBox(height: 14),
         _CostBreakdownCard(
@@ -1318,11 +1357,23 @@ class _CostShareRow {
     required this.label,
     required this.amountMinor,
     required this.fraction,
+    this.icon,
+    this.percentage = 0,
   });
 
   final String label;
   final int amountMinor;
   final double fraction;
+  final IconData? icon;
+  final int percentage;
+
+  _CostShareRow copyWith({int? percentage}) => _CostShareRow(
+    label: label,
+    amountMinor: amountMinor,
+    fraction: fraction,
+    icon: icon,
+    percentage: percentage ?? this.percentage,
+  );
 }
 
 class _CostLegendDot extends StatelessWidget {
@@ -1359,10 +1410,15 @@ class _CostLegendDot extends StatelessWidget {
 }
 
 class _CostBreakdownCard extends StatelessWidget {
-  const _CostBreakdownCard({required this.title, required this.rows});
+  const _CostBreakdownCard({
+    required this.title,
+    required this.rows,
+    this.showCategoryCapsules = false,
+  });
 
   final String title;
   final List<_CostShareRow> rows;
+  final bool showCategoryCapsules;
 
   @override
   Widget build(BuildContext context) {
@@ -1385,21 +1441,52 @@ class _CostBreakdownCard extends StatelessWidget {
           const SizedBox(height: 12),
           for (var i = 0; i < rows.length; i++)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Container(
+                padding: EdgeInsets.symmetric(
+                  horizontal: showCategoryCapsules ? 12 : 0,
+                  vertical: showCategoryCapsules ? 10 : 0,
+                ),
+                decoration: showCategoryCapsules
+                    ? BoxDecoration(
+                        color: _costPalette[i % _costPalette.length].withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(22),
+                        border: Border.all(
+                          color: _costPalette[i % _costPalette.length].withValues(alpha: 0.28),
+                        ),
+                      )
+                    : null,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
                   Row(
                     children: [
-                      Container(
-                        width: 10,
-                        height: 10,
-                        decoration: BoxDecoration(
-                          color: _costPalette[i % _costPalette.length],
-                          shape: BoxShape.circle,
+                      if (showCategoryCapsules) ...[
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: _costPalette[i % _costPalette.length].withValues(alpha: 0.20),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            rows[i].icon ?? Icons.category_rounded,
+                            size: 16,
+                            color: _costPalette[i % _costPalette.length],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
+                        const SizedBox(width: 9),
+                      ] else ...[
+                        Container(
+                          width: 10,
+                          height: 10,
+                          decoration: BoxDecoration(
+                            color: _costPalette[i % _costPalette.length],
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Expanded(
                         child: Text(
                           rows[i].label,
@@ -1420,7 +1507,7 @@ class _CostBreakdownCard extends StatelessWidget {
                       SizedBox(
                         width: 56,
                         child: Text(
-                          '${(rows[i].fraction * 100).toStringAsFixed(1)}%',
+                          '${rows[i].percentage}%',
                           textAlign: TextAlign.end,
                           style: theme.textTheme.bodyMedium?.copyWith(
                             fontWeight: FontWeight.w800,
@@ -1443,6 +1530,7 @@ class _CostBreakdownCard extends StatelessWidget {
                     ),
                   ),
                 ],
+                ),
               ),
             ),
         ],
