@@ -37,6 +37,7 @@ enum _CostPeriod { monthly, yearly }
 
 class _CostsScreenState extends ConsumerState<CostsScreen> {
   _CostPeriod _period = _CostPeriod.monthly;
+  final Set<String> _selectedSubcategories = <String>{};
   late DateTime _focusedMonth;
   late int _focusedYear;
 
@@ -91,6 +92,163 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
           _focusedMonth = DateTime(pickedYear, _focusedMonth.month, 1);
         });
       }
+    }
+  }
+
+  Future<void> _openCostFilter() async {
+    final s = ref.read(stringsProvider);
+    final expensePresets = presets
+        .where((preset) => preset.type == EventType.expense)
+        .toList();
+    final selected = await showModalBottomSheet<Set<String>>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final draft = Set<String>.from(_selectedSubcategories);
+        return StatefulBuilder(
+          builder: (context, setSheetState) {
+            final theme = Theme.of(context);
+            return SafeArea(
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * 0.78,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(28),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 10),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              s.isThai ? 'กรองค่าใช้จ่าย' : 'Filter costs',
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => setSheetState(draft.clear),
+                            child: Text(s.isThai ? 'ล้างทั้งหมด' : 'Clear all'),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          s.isThai ? 'หมวดหมู่หลัก' : 'Category',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.surfaceContainerHighest
+                              .withValues(alpha: 0.55),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.receipt_long_outlined, size: 18),
+                            const SizedBox(width: 10),
+                            Text(
+                              s.isThai ? 'ค่าใช้จ่าย' : 'Expenses',
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const Spacer(),
+                            Icon(Icons.lock_outline,
+                                size: 16,
+                                color: theme.colorScheme.onSurfaceVariant),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          s.isThai ? 'หมวดหมู่ย่อย' : 'Subcategories',
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Flexible(
+                      child: ListView(
+                        shrinkWrap: true,
+                        children: [
+                          for (final preset in expensePresets)
+                            CheckboxListTile(
+                              value: draft.contains(preset.subcategoryId),
+                              dense: true,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: Text(
+                                preset.displayLabel(isThai: s.isThai),
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                              onChanged: (checked) {
+                                setSheetState(() {
+                                  if (checked == true) {
+                                    draft.add(preset.subcategoryId);
+                                  } else {
+                                    draft.remove(preset.subcategoryId);
+                                  }
+                                });
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: FilledButton(
+                          onPressed: () =>
+                              Navigator.of(sheetContext).pop(draft),
+                          child: Text(s.isThai
+                              ? 'แสดงผล (${draft.length})'
+                              : 'Show results (${draft.length})'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    if (selected != null && mounted) {
+      setState(() {
+        _selectedSubcategories
+          ..clear()
+          ..addAll(selected);
+      });
     }
   }
 
@@ -156,7 +314,11 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
 
     final petById = {for (final pet in pets) pet.id: pet};
     final allExpenses = events
-        .where((e) => e.amountMinor != null && e.amountMinor! > 0)
+        .where((e) =>
+            e.amountMinor != null &&
+            e.amountMinor! > 0 &&
+            (_selectedSubcategories.isEmpty ||
+                _selectedSubcategories.contains(e.subcategoryId)))
         .toList();
 
     final periodExpenses = allExpenses.where((e) {
@@ -327,14 +489,58 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
             onAction: widget.onAddExpense,
           )
         else ...[
-          Text(
-            s.recentExpenses,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: subtextColor,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-            ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  s.recentExpenses,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: subtextColor,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+              ),
+              TextButton.icon(
+                onPressed: _openCostFilter,
+                icon: Icon(
+                  Icons.tune,
+                  size: 17,
+                  color: _selectedSubcategories.isEmpty
+                      ? subtextColor
+                      : AppColors.peach,
+                ),
+                label: Text(
+                  s.isThai ? 'ตัวกรอง' : 'Filter',
+                  style: TextStyle(
+                    color: _selectedSubcategories.isEmpty
+                        ? subtextColor
+                        : AppColors.peach,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
+          if (_selectedSubcategories.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 8),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final id in _selectedSubcategories)
+                    InputChip(
+                      label: Text(
+                        subcategoryNameForId(id, isThai: s.isThai),
+                      ),
+                      onDeleted: () => setState(
+                        () => _selectedSubcategories.remove(id),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           const SizedBox(height: 10),
           for (var i = 0; i < periodExpenses.length; i++)
             FadeSlideIn(
@@ -376,7 +582,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 ),
                               ),
                               Text(
-                                '${s.shortDate(periodExpenses[i].occurredAt)}${petById[periodExpenses[i].petId] != null ? ' • ${petById[periodExpenses[i].petId]!.name}' : ''}',
+                                '${s.shortDate(periodExpenses[i].occurredAt)} • ${petById[periodExpenses[i].petId]?.name ?? ''}${periodExpenses[i].subcategoryId != null ? ' • ${subcategoryNameForId(periodExpenses[i].subcategoryId!, isThai: s.isThai)}' : ''}',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: subtextColor,
                                 ),
