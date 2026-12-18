@@ -227,7 +227,6 @@ class _SubscriptionModalSheetState
               _CompactProPerksCard(
                 perks: [
                   (Icons.collections_outlined, s.proFeatureMultiPhotoTitle),
-                  (Icons.home_work_outlined, s.proFeatureMultiHomeTitle),
                   (Icons.widgets_outlined, s.proFeatureWidgetTitle),
                 ],
                 onSurface: onSurface,
