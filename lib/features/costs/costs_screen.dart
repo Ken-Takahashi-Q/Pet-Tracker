@@ -13,6 +13,7 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
+import '../../data/local/tables.dart';
 import '../../domain/currency.dart';
 import '../../domain/event_display.dart';
 import '../../domain/presets.dart';
