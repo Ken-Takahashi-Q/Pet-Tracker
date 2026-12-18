@@ -1618,9 +1618,7 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       requesterUserId: user.id,
       requesterName: requesterName,
       requesterEmail: user.email,
-      maxHomesAllowed: _ref.read(isProProvider)
-          ? maxHomesPerProUser
-          : maxHomesPerUser,
+      maxHomesAllowed: maxHomesPerUser,
     );
     await refresh();
     return result;
@@ -1642,9 +1640,7 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       requestId: requestId,
       actingUserId: user.id,
       accept: accept,
-      maxHomesAllowed: _ref.read(isProProvider)
-          ? maxHomesPerProUser
-          : maxHomesPerUser,
+      maxHomesAllowed: maxHomesPerUser,
     );
     await refresh();
     return result;
@@ -1723,8 +1719,8 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
   }
 
   /// Creates an additional home owned by the signed-in user and makes it
-  /// active. A user can own up to [maxOwnedHomesPerUser] homes; free accounts
-  /// can also be in at most [maxHomesPerUser] homes in total (owned + joined).
+  /// active. A user can own up to [maxOwnedHomesPerUser] homes; accounts
+  /// can be in at most [maxHomesPerUser] homes in total (owned + joined).
   Future<HouseholdActionResult> createHome(String name) async {
     final user = _ref.read(authProvider).user;
     if (user == null) {
@@ -1733,8 +1729,7 @@ class HouseholdShareController extends StateNotifier<HouseholdSharingState> {
       );
     }
     final homes = await _repo.homesForUser(user.id);
-    final isPro = _ref.read(isProProvider);
-    final homeLimit = isPro ? maxHomesPerProUser : maxHomesPerUser;
+    const homeLimit = maxHomesPerUser;
     final owned = homes.where((h) => h.ownerUserId == user.id).length;
     if (owned >= maxOwnedHomesPerUser) {
       return const HouseholdActionResult.failure(
