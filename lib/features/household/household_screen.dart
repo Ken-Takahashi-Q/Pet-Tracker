@@ -220,9 +220,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
       setState(() {
         _joinError = s.householdInviteErrorMessage(
           result.error ?? HouseholdInviteError.codeNotFound,
-          maxHomes: ref.read(isProProvider)
-              ? maxHomesPerProUser
-              : maxHomesPerUser,
+          maxHomes: maxHomesPerUser,
         );
       });
       return false;
@@ -371,9 +369,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
       setState(() {
         _requestActionError = s.householdInviteErrorMessage(
           result.error!,
-          maxHomes: ref.read(isProProvider)
-              ? maxHomesPerProUser
-              : maxHomesPerUser,
+          maxHomes: maxHomesPerUser,
         );
       });
     } else {
@@ -393,10 +389,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final household = activeHouseholdAsync.valueOrNull;
     final shareState = ref.watch(householdShareControllerProvider);
     final authUser = ref.watch(authProvider).user;
-    final isSubscribed = ref.watch(isProProvider);
-    final homeLimit = isSubscribed ? maxHomesPerProUser : maxHomesPerUser;
-    final showProBanner =
-        !isSubscribed && shareState.userHomes.length >= homeLimit;
+    const homeLimit = maxHomesPerUser;
 
     final record = shareState.activeRecord;
     final switchingId = shareState.switchingHouseholdId;
@@ -429,7 +422,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
         userHomes.length < homeLimit;
     final showCreateHomeAction = authUser != null &&
         ownedCount < maxOwnedHomesPerUser &&
-        (!isSubscribed || userHomes.length < homeLimit);
+        userHomes.length < homeLimit;
 
     return Scaffold(
       body: AmbientBackground(
