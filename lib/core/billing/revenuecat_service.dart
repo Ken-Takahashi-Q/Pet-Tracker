@@ -92,12 +92,12 @@ class SubscriptionState {
   /// Returns `true` when the `pet_tracker_premium` entitlement is active.
   bool get isPro =>
       customerInfo?.entitlements.active
-          .containsKey(kPetTrackerProEntitlement) ??
+          .containsKey(kPetTrackerPremiumEntitlement) ??
       false;
 
   /// Active or historical entitlement metadata for `pet_tracker_premium`.
   EntitlementInfo? get proEntitlement =>
-      customerInfo?.entitlements.all[kPetTrackerProEntitlement];
+      customerInfo?.entitlements.all[kPetTrackerPremiumEntitlement];
 
   List<Package> get availablePackages =>
       currentOffering?.availablePackages ?? const <Package>[];
@@ -257,7 +257,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
         isLoading: false,
         clearError: true,
       );
-      return info.entitlements.active.containsKey(kPetTrackerProEntitlement);
+      return info.entitlements.active.containsKey(kPetTrackerPremiumEntitlement);
     } on PlatformException catch (e) {
       final code = PurchasesErrorHelper.getErrorCode(e);
       if (code == PurchasesErrorCode.purchaseCancelledError) {
@@ -291,7 +291,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
         isLoading: false,
         clearError: true,
       );
-      return info.entitlements.active.containsKey(kPetTrackerProEntitlement);
+      return info.entitlements.active.containsKey(kPetTrackerPremiumEntitlement);
     } on PlatformException catch (e) {
       if (mounted) {
         state = state.copyWith(
@@ -313,7 +313,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
     if (kIsWeb || !RevenueCatConfig.isInitialized) return false;
     try {
       final PaywallResult result = await RevenueCatUI.presentPaywallIfNeeded(
-        kPetTrackerProEntitlement,
+        kPetTrackerPremiumEntitlement,
         offering: state.currentOffering,
       );
       if (result == PaywallResult.purchased ||
