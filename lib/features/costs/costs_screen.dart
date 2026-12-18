@@ -1039,63 +1039,45 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
         const SizedBox(height: 14),
         Row(
           children: [
-            OutlinedButton.icon(
-              onPressed: () => _openCostFilter(s, customSubcategoriesByType),
-              icon: const Icon(Icons.tune_rounded, size: 18),
-              label: Text(s.isThai ? 'ตัวกรอง' : 'Filter'),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: onSurface,
-                side: BorderSide(color: onSurface.withValues(alpha: 0.16)),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(15),
-                ),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                _selectedTypes.isEmpty && _selectedSubcategories.isEmpty
-                    ? (s.isThai ? 'ทุกหมวดหมู่' : 'All categories')
-                    : (s.isThai
-                          ? 'เลือก ${_selectedTypes.length + _selectedSubcategories.length} รายการ'
-                          : '${_selectedTypes.length + _selectedSubcategories.length} selected'),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: subtextColor,
-                  fontWeight: FontWeight.w700,
+              child: GlassSegmentedControl<_CostTab>(
+                height: 38,
+                borderRadius: 19,
+                padding: const EdgeInsets.all(4),
+                fontSize: 13,
+                enableBlur: false,
+                options: const [_CostTab.record, _CostTab.graph],
+                selected: _tab,
+                labelBuilder: (t) => t == _CostTab.record
+                    ? (s.isThai ? 'บันทึก' : 'Record')
+                    : (s.isThai ? 'กราฟ' : 'Graph'),
+                onChanged: (t) => setState(() => _tab = t),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: _selectedTypes.isNotEmpty ||
+                        _selectedSubcategories.isNotEmpty
+                    ? AppColors.ctaEnd.withValues(alpha: 0.16)
+                    : onSurface.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: IconButton(
+                tooltip: s.isThai ? 'ตัวกรอง' : 'Filter',
+                visualDensity: VisualDensity.compact,
+                onPressed: () => _openCostFilter(s, customSubcategoriesByType),
+                icon: Icon(
+                  Icons.tune_rounded,
+                  size: 21,
+                  color: _selectedTypes.isNotEmpty ||
+                          _selectedSubcategories.isNotEmpty
+                      ? AppColors.ctaEnd
+                      : onSurface,
                 ),
               ),
             ),
-            if (_selectedSubcategories.isNotEmpty || _selectedTypes.isNotEmpty)
-              IconButton(
-                tooltip: s.isThai ? 'ล้างตัวกรอง' : 'Clear filter',
-                visualDensity: VisualDensity.compact,
-                onPressed: () => setState(() {
-                  _selectedSubcategories.clear();
-                  _selectedTypes.clear();
-                }),
-                icon: const Icon(Icons.close_rounded, size: 18),
-              ),
           ],
-        ),
-        const SizedBox(height: 12),
-        GlassSegmentedControl<_CostTab>(
-          height: 38,
-          borderRadius: 19,
-          padding: const EdgeInsets.all(4),
-          fontSize: 13,
-          enableBlur: false,
-          options: const [_CostTab.record, _CostTab.graph],
-          selected: _tab,
-          labelBuilder: (t) => t == _CostTab.record
-              ? (s.isThai ? 'บันทึก' : 'Record')
-              : (s.isThai ? 'กราฟ' : 'Graph'),
-          onChanged: (t) => setState(() => _tab = t),
         ),
         const SizedBox(height: 14),
         if (_tab == _CostTab.graph)
