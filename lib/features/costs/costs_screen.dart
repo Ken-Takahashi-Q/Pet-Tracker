@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/theme/event_type_style.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
@@ -219,31 +220,67 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 ),
                               ),
                               const SizedBox(height: 8),
-                              Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
+                              GridView.count(
+                                crossAxisCount: 3,
+                                shrinkWrap: true,
+                                physics: const NeverScrollableScrollPhysics(),
+                                mainAxisSpacing: 8,
+                                crossAxisSpacing: 8,
+                                childAspectRatio: 2.65,
                                 children: [
                                   for (final type in filterableTypes)
-                                    ChoiceChip(
-                                      avatar: Icon(
-                                        switch (type) {
-                                          EventType.expense => Icons.payments_rounded,
-                                          EventType.medication => Icons.medication_rounded,
-                                          EventType.vetVisit => Icons.medical_services_rounded,
-                                          EventType.vaccine => Icons.vaccines_rounded,
-                                          _ => Icons.category_rounded,
-                                        },
-                                        size: 17,
-                                      ),
-                                      label: Text(s.eventTypeLabel(type)),
-                                      selected: draftTypes.contains(type),
-                                      showCheckmark: false,
-                                      selectedColor: AppColors.peach.withValues(alpha: 0.7),
-                                      onSelected: (_) => setSheetState(() {
+                                    PressableScale(
+                                      onTap: () => setSheetState(() {
                                         if (!draftTypes.remove(type)) {
                                           draftTypes.add(type);
                                         }
                                       }),
+                                      child: AnimatedContainer(
+                                        duration: const Duration(milliseconds: 180),
+                                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                                        decoration: BoxDecoration(
+                                          color: draftTypes.contains(type)
+                                              ? eventTypeStyle(type).tile
+                                              : (isDark
+                                                  ? Colors.white.withValues(alpha: 0.10)
+                                                  : Colors.white.withValues(alpha: 0.6)),
+                                          borderRadius: BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: draftTypes.contains(type)
+                                                ? AppColors.ink.withValues(alpha: 0.35)
+                                                : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
+                                            width: draftTypes.contains(type) ? 1.5 : 1,
+                                          ),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Row(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            EventTypeIcon(
+                                              type: type,
+                                              size: 16,
+                                              color: draftTypes.contains(type)
+                                                  ? AppColors.ink
+                                                  : onSurface,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Flexible(
+                                              child: Text(
+                                                s.eventTypeLabel(type),
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                textAlign: TextAlign.center,
+                                                style: theme.textTheme.labelMedium?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                  color: draftTypes.contains(type)
+                                                      ? AppColors.ink
+                                                      : onSurface,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                 ],
                               ),
@@ -271,17 +308,16 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                               ),
                               const SizedBox(height: 4),
                               Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
+                                spacing: 6,
+                                runSpacing: 4,
                                 children: [
                                   ChoiceChip(
                                     label: Text(s.isThai ? 'ทั้งหมด' : 'All'),
                                     selected: draft.isEmpty && draftTypes.isEmpty,
                                     showCheckmark: false,
-                                    selectedColor: AppColors.butter,
-                                    backgroundColor: theme.colorScheme.surface.withValues(
-                                      alpha: 0.65,
-                                    ),
+                                    visualDensity: VisualDensity.compact,
+                                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                    selectedColor: eventTypeStyle(EventType.expense).tile,
                                     onSelected: (_) => setSheetState(() {
                                       draft.clear();
                                       draftTypes.clear();
@@ -294,10 +330,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                       ),
                                       selected: draft.contains(preset.subcategoryId),
                                       showCheckmark: false,
-                                      selectedColor: AppColors.peach.withValues(alpha: 0.65),
-                                      backgroundColor: theme.colorScheme.surface.withValues(
-                                        alpha: 0.65,
-                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      selectedColor: eventTypeStyle(EventType.expense).tile,
                                       onSelected: (_) => setSheetState(() {
                                         if (!draft.remove(preset.subcategoryId)) {
                                           draft.add(preset.subcategoryId);
@@ -309,10 +344,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                       label: Text(item.displayName(isThai: s.isThai)),
                                       selected: draft.contains(item.id),
                                       showCheckmark: false,
-                                      selectedColor: AppColors.peach.withValues(alpha: 0.65),
-                                      backgroundColor: theme.colorScheme.surface.withValues(
-                                        alpha: 0.65,
-                                      ),
+                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                      selectedColor: eventTypeStyle(EventType.expense).tile,
                                       onSelected: (_) => setSheetState(() {
                                         if (!draft.remove(item.id)) {
                                           draft.add(item.id);
