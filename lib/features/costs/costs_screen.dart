@@ -481,14 +481,23 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
           ),
         ),
         const SizedBox(height: 16),
-        if (periodExpenses.isEmpty)
+        if (periodExpenses.isEmpty) ...[
+          if (_selectedSubcategories.isNotEmpty)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _openCostFilter,
+                icon: const Icon(Icons.tune, size: 17),
+                label: Text(s.isThai ? 'แก้ไขตัวกรอง' : 'Edit filters'),
+              ),
+            ),
           EmptyState(
             icon: Icons.receipt_long_outlined,
             message: s.noExpensesYet,
             actionLabel: s.logExpense,
             onAction: widget.onAddExpense,
-          )
-        else ...[
+          ),
+        ] else ...[
           Row(
             children: [
               Expanded(
