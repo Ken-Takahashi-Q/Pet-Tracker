@@ -389,6 +389,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
     final household = activeHouseholdAsync.valueOrNull;
     final shareState = ref.watch(householdShareControllerProvider);
     final authUser = ref.watch(authProvider).user;
+    final isSubscribed = ref.watch(isProProvider);
     const homeLimit = maxHomesPerUser;
 
     final record = shareState.activeRecord;
@@ -493,8 +494,8 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                               ),
                               Text(
                                 s.isThai
-                                    ? 'ฟรีอยู่ได้สูงสุด 2 บ้าน · Premium สูงสุด 4 บ้าน'
-                                    : 'Free: up to 2 homes · Premium: up to 4 homes.',
+                                    ? 'Premium เพิ่มรูปกิจกรรมได้สูงสุด 3 รูป'
+                                    : 'Premium: up to 3 photos per activity.',
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: subtextColor,
                                 ),
@@ -735,9 +736,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                         width: double.infinity,
                         height: 44,
                         child: OutlinedButton.icon(
-                          onPressed: showProBanner
-                              ? () => showSubscriptionModal(context)
-                              : () => _showJoinHomeModal(s),
+                          onPressed: () => _showJoinHomeModal(s),
                           icon: const Icon(Icons.group_add_outlined),
                           label: Text(
                             s.isThai ? 'เข้าร่วมบ้าน' : 'Join a home',
