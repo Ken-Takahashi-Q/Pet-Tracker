@@ -1161,7 +1161,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                 const SizedBox(height: 12),
 
                 // 4. Owner Pending Join Requests Card
-                if (!showProBanner && isOwner) ...[
+                if (isOwner) ...[
                   GlassSurface(
                     borderRadius: 24,
                     padding: const EdgeInsets.all(16),
