@@ -606,12 +606,13 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               const SizedBox(height: 12),
               SizedBox(
                 height: 190,
-                child: GestureDetector(
+                child: LayoutBuilder(
+                  builder: (chartContext, constraints) => GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTapDown: (details) {
                     const leftInset = 40.0;
                     const rightInset = 10.0;
-                    final plotWidth = context.size?.width ?? 0;
+                    final plotWidth = constraints.maxWidth;
                     final usableWidth = plotWidth - leftInset - rightInset;
                     if (usableWidth <= 0 || current.isEmpty) return;
                     final ratio = ((details.localPosition.dx - leftInset) /
@@ -647,6 +648,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                     previousColor: previousColor,
                     textColor: subtextColor,
                     gridColor: onSurface.withValues(alpha: 0.08),
+                  ),
                   ),
                   ),
                 ),
