@@ -221,7 +221,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                 physics: const NeverScrollableScrollPhysics(),
                                 mainAxisSpacing: 8,
                                 crossAxisSpacing: 8,
-                                childAspectRatio: 2.65,
+                                childAspectRatio: 4.0,
                                 children: [
                                   for (final type in filterableTypes)
                                     PressableScale(
@@ -347,7 +347,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                   runSpacing: 4,
                                   children: [
                                     ChoiceChip(
-                                      label: Text(s.isThai ? 'ทั้งหมด' : 'All'),
+                                      label: Text(
+                                        s.isThai ? 'ทั้งหมด' : 'All',
+                                        style: theme.textTheme.labelSmall,
+                                      ),
                                       selected: draft.isEmpty,
                                       showCheckmark: false,
                                       visualDensity: VisualDensity.compact,
@@ -357,7 +360,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                     ),
                                     for (final preset in selectedPresets)
                                       ChoiceChip(
-                                        label: Text(preset.displayLabel(isThai: s.isThai)),
+                                        label: Text(
+                                          preset.displayLabel(isThai: s.isThai),
+                                          style: theme.textTheme.labelSmall,
+                                        ),
                                         selected: draft.contains(preset.subcategoryId),
                                         showCheckmark: false,
                                         visualDensity: VisualDensity.compact,
@@ -371,7 +377,10 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                       ),
                                     for (final item in selectedCustomSubcategories)
                                       ChoiceChip(
-                                        label: Text(item.displayName(isThai: s.isThai)),
+                                        label: Text(
+                                          item.displayName(isThai: s.isThai),
+                                          style: theme.textTheme.labelSmall,
+                                        ),
                                         selected: draft.contains(item.id),
                                         showCheckmark: false,
                                         visualDensity: VisualDensity.compact,
