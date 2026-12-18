@@ -522,7 +522,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               _ => Icons.category_rounded,
             },
           ),
-    ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor));
+    ];
 
     List<_CostShareRow> withWholePercentages(List<_CostShareRow> rows) {
       if (rows.isEmpty) return rows;
