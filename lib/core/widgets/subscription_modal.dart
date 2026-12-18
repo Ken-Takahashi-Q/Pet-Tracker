@@ -75,14 +75,8 @@ class _SubscriptionModalSheetState
     return null;
   }
 
-  String _priceFor(SubscriptionState sub, _PlanChoice choice, AppStrings s) {
-    final pkg = _resolvePackage(sub, choice);
-    if (pkg != null) return pkg.storeProduct.priceString;
-    return switch (choice) {
-      _PlanChoice.monthly => s.isThai ? '฿29' : '\$0.99',
-      _PlanChoice.yearly => s.isThai ? '฿299' : '\$9.99',
-      _PlanChoice.lifetime => s.isThai ? '฿599' : '\$19.99',
-    };
+  String _priceFor(SubscriptionState sub, _PlanChoice choice) {
+    return _resolvePackage(sub, choice)?.storeProduct.priceString ?? '—';
   }
 
   Future<void> _handlePurchase() async {
@@ -297,7 +291,7 @@ class _SubscriptionModalSheetState
                       child: _CompactPlanTile(
                         selected: _selected == _PlanChoice.monthly,
                         title: s.proPlanMonthlyTitle,
-                        price: _priceFor(sub, _PlanChoice.monthly, s),
+                        price: _priceFor(sub, _PlanChoice.monthly),
                         period: s.proPeriodMonthly,
                         onTap: () =>
                             setState(() => _selected = _PlanChoice.monthly),
@@ -308,7 +302,7 @@ class _SubscriptionModalSheetState
                       child: _CompactPlanTile(
                         selected: _selected == _PlanChoice.yearly,
                         title: s.proPlanYearlyTitle,
-                        price: _priceFor(sub, _PlanChoice.yearly, s),
+                        price: _priceFor(sub, _PlanChoice.yearly),
                         period: s.proPeriodYearly,
                         onTap: () =>
                             setState(() => _selected = _PlanChoice.yearly),
@@ -319,7 +313,7 @@ class _SubscriptionModalSheetState
                       child: _CompactPlanTile(
                         selected: _selected == _PlanChoice.lifetime,
                         title: s.proPlanLifetimeTitle,
-                        price: _priceFor(sub, _PlanChoice.lifetime, s),
+                        price: _priceFor(sub, _PlanChoice.lifetime),
                         period: s.proPeriodLifetime,
                         onTap: () =>
                             setState(() => _selected = _PlanChoice.lifetime),
