@@ -1038,7 +1038,7 @@ void main() {
     );
     expect(container.read(notificationsEnabledProvider), isFalse);
 
-    // Subscription modal lists multi-photo and 2+ homes.
+    // Subscription modal lists account-level Premium features.
     await tester.scrollUntilVisible(
       find.text('Subscription'),
       200,
@@ -1048,12 +1048,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Up to 3 photos per activity'), findsOneWidget);
-    expect(find.text('Be in 4 homes'), findsOneWidget);
-    expect(find.text('Coming soon'), findsWidgets);
-    expect(find.text('Upgrade to Pro'), findsNothing);
-    expect(find.text('Restore purchases'), findsNothing);
+    expect(find.text('Be in 4 homes'), findsNothing);
+    expect(find.text('Coming soon'), findsNothing);
+    expect(find.text('Upgrade to Pro'), findsOneWidget);
+    expect(find.text('Restore purchases'), findsOneWidget);
 
-    Navigator.of(tester.element(find.text('Be in 4 homes'))).pop();
+    Navigator.of(tester.element(find.text('Upgrade to Pro'))).pop();
     await tester.pumpAndSettle();
   });
 
@@ -1153,8 +1153,8 @@ void main() {
 
     expect(find.text('Pending join requests'), findsNothing);
 
-    // At the free two-home limit the Premium banner remains available and
-    // Join a home routes to the subscription modal instead of the join form.
+    // Premium remains available as an account-level upgrade; home membership
+    // limits do not change with Premium, so Join a home opens the join form.
     await tester.scrollUntilVisible(
       find.text('Premium membership'),
       200,
@@ -1162,16 +1162,12 @@ void main() {
     );
     expect(find.text('Join a home'), findsOneWidget);
     expect(find.text('Premium membership'), findsOneWidget);
-    await tester.tap(find.text('Premium membership'));
+    await tester.tap(find.text('Join a home'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Up to 3 photos per activity'), findsOneWidget);
-    expect(find.text('Be in 4 homes'), findsOneWidget);
-    expect(find.text('Coming soon'), findsWidgets);
-    expect(find.text('Upgrade to Pro'), findsNothing);
-    expect(find.text('Restore purchases'), findsNothing);
-
-    Navigator.of(tester.element(find.text('Be in 4 homes'))).pop();
+    expect(find.text('Enter the 6-letter invite code to request access to a home.'), findsOneWidget);
+    expect(find.text('Send request'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Send request'))).pop();
     await tester.pumpAndSettle();
 
     await tester.pumpWidget(const SizedBox.shrink());
