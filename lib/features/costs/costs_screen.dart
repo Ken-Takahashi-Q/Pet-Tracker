@@ -319,7 +319,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
             e.amountMinor != null &&
             e.amountMinor! > 0 &&
             (_selectedSubcategories.isEmpty ||
-                _selectedSubcategories.contains(e.subcategoryId)))
+                splitSubcategoryIds(
+                  e.subcategoryId,
+                ).any(_selectedSubcategories.contains)))
         .toList();
 
     final periodExpenses = allExpenses.where((e) {

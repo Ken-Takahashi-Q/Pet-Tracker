@@ -29,14 +29,15 @@ class RevenueCatConfig {
   /// Override in release builds via:
   ///   --dart-define=RC_ANDROID_KEY=goog_xxx --dart-define=RC_IOS_KEY=appl_xxx
   static const String _testStoreKey = 'test_lwyQOliqNvQIrVBwkmWKORILMbq';
-  static const String _androidProdKey =
-      String.fromEnvironment('RC_ANDROID_KEY');
+  static const String _androidProdKey = String.fromEnvironment(
+    'RC_ANDROID_KEY',
+  );
   static const String _iosProdKey = String.fromEnvironment('RC_IOS_KEY');
 
   static bool _initialized = false;
 
   static String get _apiKey {
-  if (kIsWeb) return '';
+    if (kIsWeb) return '';
     if (defaultTargetPlatform == TargetPlatform.android &&
         _androidProdKey.isNotEmpty) {
       return _androidProdKey;
@@ -91,8 +92,9 @@ class SubscriptionState {
 
   /// Returns `true` when the `pet_tracker_premium` entitlement is active.
   bool get isPro =>
-      customerInfo?.entitlements.active
-          .containsKey(kPetTrackerPremiumEntitlement) ??
+      customerInfo?.entitlements.active.containsKey(
+        kPetTrackerPremiumEntitlement,
+      ) ??
       false;
 
   /// Active or historical entitlement metadata for `pet_tracker_premium`.
@@ -138,18 +140,17 @@ class SubscriptionState {
 
 final subscriptionControllerProvider =
     StateNotifierProvider<SubscriptionController, SubscriptionState>((ref) {
-  final controller = SubscriptionController();
+      final controller = SubscriptionController();
 
-  ref.listen<String?>(
-    authProvider.select((s) => s.user?.id),
-    (previous, next) {
-      controller.syncUserIdentity(next);
-    },
-    fireImmediately: true,
-  );
+      ref.listen<String?>(authProvider.select((s) => s.user?.id), (
+        previous,
+        next,
+      ) {
+        controller.syncUserIdentity(next);
+      }, fireImmediately: true);
 
-  return controller;
-});
+      return controller;
+    });
 
 /// Convenience selector checking whether `pet_tracker_premium` is active.
 final isProProvider = Provider<bool>((ref) {
@@ -232,10 +233,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
       );
     } on PlatformException catch (e) {
       if (!mounted) return;
-      state = state.copyWith(
-        isLoading: false,
-        errorMessage: _mapError(e),
-      );
+      state = state.copyWith(isLoading: false, errorMessage: _mapError(e));
     } catch (e) {
       if (!mounted) return;
       state = state.copyWith(isLoading: false, errorMessage: e.toString());
@@ -257,7 +255,9 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
         isLoading: false,
         clearError: true,
       );
-      return info.entitlements.active.containsKey(kPetTrackerPremiumEntitlement);
+      return info.entitlements.active.containsKey(
+        kPetTrackerPremiumEntitlement,
+      );
     } on PlatformException catch (e) {
       final code = PurchasesErrorHelper.getErrorCode(e);
       if (code == PurchasesErrorCode.purchaseCancelledError) {
@@ -265,10 +265,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
         return false;
       }
       if (mounted) {
-        state = state.copyWith(
-          isLoading: false,
-          errorMessage: _mapError(e),
-        );
+        state = state.copyWith(isLoading: false, errorMessage: _mapError(e));
       }
       return false;
     } catch (e) {
@@ -291,13 +288,12 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
         isLoading: false,
         clearError: true,
       );
-      return info.entitlements.active.containsKey(kPetTrackerPremiumEntitlement);
+      return info.entitlements.active.containsKey(
+        kPetTrackerPremiumEntitlement,
+      );
     } on PlatformException catch (e) {
       if (mounted) {
-        state = state.copyWith(
-          isLoading: false,
-          errorMessage: _mapError(e),
-        );
+        state = state.copyWith(isLoading: false, errorMessage: _mapError(e));
       }
       return false;
     } catch (e) {
@@ -368,8 +364,7 @@ class SubscriptionController extends StateNotifier<SubscriptionState> {
         'No internet connection. Please check your network and try again.',
       PurchasesErrorCode.purchaseNotAllowedError =>
         'Purchases are disabled on this device.',
-      PurchasesErrorCode.paymentPendingError =>
-        'Payment is pending approval. Premium access will unlock once confirmed.',
+      PurchasesErrorCode.paymentPendingError => 'Payment is pending approval. Premium access will unlock once confirmed.',
       PurchasesErrorCode.productAlreadyPurchasedError =>
         'You already own this plan. Try tapping Restore Purchases.',
       PurchasesErrorCode.storeProblemError =>

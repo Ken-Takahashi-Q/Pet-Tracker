@@ -101,6 +101,16 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   bool _petsInitialized = false;
   bool _splitCostEqually = true;
   String? _selectedSubcategoryId;
+
+  List<String> get _selectedSubcategoryIds =>
+      splitSubcategoryIds(_selectedSubcategoryId);
+
+  /// Subcategories are multi-select: tap to add, tap again to remove.
+  void _toggleSubcategory(String id) {
+    final ids = _selectedSubcategoryIds;
+    if (!ids.remove(id)) ids.add(id);
+    _selectedSubcategoryId = joinSubcategoryIds(ids);
+  }
   DateTime _occurredAt = DateTime.now();
   String _weightUnit = 'kg';
   bool _remindMe = true;
@@ -569,18 +579,20 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     final targetPets = selectedPets;
 
     final db = ref.read(appDatabaseProvider);
-    final matchedPreset = _selectedSubcategoryId == null
-        ? null
-        : presets
-              .where((p) => p.type == _type && p.subcategoryId == _selectedSubcategoryId)
-              .firstOrNull;
-    final matchedCustom = _selectedSubcategoryId == null
-        ? null
-        : await db.getActivitySubcategory(_selectedSubcategoryId!);
-    final derivedRawTitle =
-        matchedPreset?.nameEn ??
-        matchedCustom?.displayName(isThai: s.isThai) ??
-        _type.label;
+    final selectedSubcategoryNames = <String>[];
+    for (final id in _selectedSubcategoryIds) {
+      final preset = presets
+          .where((p) => p.type == _type && p.subcategoryId == id)
+          .firstOrNull;
+      final custom = preset == null
+          ? await db.getActivitySubcategory(id)
+          : null;
+      final name = preset?.nameEn ?? custom?.displayName(isThai: s.isThai);
+      if (name != null && name.isNotEmpty) selectedSubcategoryNames.add(name);
+    }
+    final derivedRawTitle = selectedSubcategoryNames.isEmpty
+        ? _type.label
+        : selectedSubcategoryNames.join(', ');
     final storedTitle = canonicalizeEventTitle(
       type: _type,
       rawTitle: derivedRawTitle,
@@ -1096,40 +1108,32 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     label: Text(
                                       preset.displayLabel(isThai: s.isThai),
                                     ),
-                                    selected:
-                                        _selectedSubcategoryId == preset.subcategoryId,
+                                    selected: _selectedSubcategoryIds
+                                        .contains(preset.subcategoryId),
                                     showCheckmark: false,
                                     visualDensity: VisualDensity.compact,
                                     materialTapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
                                     selectedColor: typeStyle.tile,
-                                    onSelected: (_) {
-                                      final isAlreadySelected =
-                                          _selectedSubcategoryId == preset.subcategoryId;
-                                      setState(() {
-                                        _selectedSubcategoryId = isAlreadySelected
-                                            ? null
-                                            : preset.subcategoryId;
-                                      });
-                                    },
+                                    onSelected: (_) => setState(
+                                      () => _toggleSubcategory(
+                                        preset.subcategoryId,
+                                      ),
+                                    ),
                                   ),
                                 for (final item in matchingCustomSubcategories)
                                   ChoiceChip(
                                     label: Text(item.displayName(isThai: s.isThai)),
-                                    selected: _selectedSubcategoryId == item.id,
+                                    selected: _selectedSubcategoryIds
+                                        .contains(item.id),
                                     showCheckmark: false,
                                     visualDensity: VisualDensity.compact,
                                     materialTapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
                                     selectedColor: typeStyle.tile,
-                                    onSelected: (_) {
-                                      setState(() {
-                                        _selectedSubcategoryId =
-                                            _selectedSubcategoryId == item.id
-                                                ? null
-                                                : item.id;
-                                      });
-                                    },
+                                    onSelected: (_) => setState(
+                                      () => _toggleSubcategory(item.id),
+                                    ),
                                   ),
                               ],
                             ),

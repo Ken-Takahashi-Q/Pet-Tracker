@@ -33,6 +33,21 @@ Preset? _presetForSubcategoryId(String? subcategoryId, {EventType? preferredType
   return presets.where((p) => p.subcategoryId == sub).firstOrNull;
 }
 
+/// Localized label for an event/reminder with several subcategories, or `null`
+/// when there is only one (or one is not a built-in preset, in which case the
+/// stored title is used).
+String? _multiSubcategoryLabel(String? raw, EventType type, AppStrings s) {
+  final ids = splitSubcategoryIds(raw);
+  if (ids.length < 2) return null;
+  final labels = <String>[];
+  for (final id in ids) {
+    final preset = _presetForSubcategoryId(id, preferredType: type);
+    if (preset == null) return null;
+    labels.add(preset.displayLabel(isThai: s.isThai));
+  }
+  return labels.join(', ');
+}
+
 Preset? _presetMatchingTitle(String trimmedLower, EventType type) {
   for (final p in presets) {
     if (p.type != type) continue;
@@ -159,6 +174,10 @@ String localizedEventTitle(
     }
   }
 
+  final multiLabel =
+      _multiSubcategoryLabel(event.subcategoryId, event.type, s);
+  if (multiLabel != null) return multiLabel;
+
   final subtypePreset =
       _presetForSubcategoryId(event.subcategoryId, preferredType: event.type);
   if (subtypePreset != null &&
@@ -188,6 +207,13 @@ String localizedEventTitle(
 String localizedReminderTitle(Reminder reminder, AppStrings s) {
   final trimmed = reminder.title.trim();
   final lower = trimmed.toLowerCase();
+
+  final multiLabel = _multiSubcategoryLabel(
+    reminder.subcategoryId,
+    reminder.eventType,
+    s,
+  );
+  if (multiLabel != null) return multiLabel;
 
   final subtypePreset =
       _presetForSubcategoryId(reminder.subcategoryId, preferredType: reminder.eventType);

@@ -428,8 +428,8 @@ service cloud.firestore {
              isNonEmptyString(data.householdId, 128) &&
              isNonEmptyString(data.petId, 128) &&
              isValidEventType(data.type) &&
-             isOptionalNullableString('subtype', 100) &&
-             isOptionalNullableString('subcategoryId', 100) &&
+             isOptionalNullableString('subtype', 400) &&
+             isOptionalNullableString('subcategoryId', 400) &&
              data.occurredAt is timestamp &&
              isNonEmptyString(data.title, 200) &&
              isOptionalNullableString('note', 2000) &&
@@ -490,8 +490,8 @@ service cloud.firestore {
              isNonEmptyString(data.petId, 128) &&
              isNonEmptyString(data.title, 200) &&
              isValidEventType(data.eventType) &&
-             isOptionalNullableString('subtype', 100) &&
-             isOptionalNullableString('subcategoryId', 100) &&
+             isOptionalNullableString('subtype', 400) &&
+             isOptionalNullableString('subcategoryId', 400) &&
              data.anchor is timestamp &&
              (!('repeatEvery' in data) ||
               data.repeatEvery == null ||

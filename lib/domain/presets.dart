@@ -307,15 +307,6 @@ const presets = <Preset>[
     ['ฟัน', 'แปรงฟัน'],
   ),
 
-  // Expenses (THB)
-  Preset(
-    EventType.expense,
-    'vet_bill',
-    'Vet bills',
-    'ค่ารักษาพยาบาลสัตว์',
-    ['vet', 'clinic', 'hospital', 'medical'],
-    ['คลินิก', 'โรงพยาบาลสัตว์', 'ค่าหมอ', 'รักษา'],
-  ),
   Preset(
     EventType.expense,
     'food_bag',
@@ -521,8 +512,34 @@ List<Preset> searchPresets(String query) {
       .toList();
 }
 
+/// Several subcategories can be chosen for one event. Their stable IDs are
+/// stored together in the single subcategory field, separated by commas.
+/// A single ID (all older data) stays exactly as before.
+List<String> splitSubcategoryIds(String? raw) {
+  if (raw == null) return <String>[];
+  return <String>[
+    for (final part in raw.split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+}
+
+/// Inverse of [splitSubcategoryIds]; `null` when nothing is selected.
+String? joinSubcategoryIds(Iterable<String> ids) {
+  final cleaned = <String>[
+    for (final id in ids)
+      if (id.trim().isNotEmpty) id.trim(),
+  ];
+  return cleaned.isEmpty ? null : cleaned.join(',');
+}
+
 /// Resolves a localized display name from a stable subcategory ID.
 String subcategoryNameForId(String subcategoryId, {required bool isThai}) {
+  final ids = splitSubcategoryIds(subcategoryId);
+  if (ids.length > 1) {
+    return ids
+        .map((id) => subcategoryNameForId(id, isThai: isThai))
+        .join(', ');
+  }
   final match = presetForSubcategoryId(subcategoryId);
   if (match != null) return match.displayLabel(isThai: isThai);
   return subcategoryId.replaceAll('_', ' ');

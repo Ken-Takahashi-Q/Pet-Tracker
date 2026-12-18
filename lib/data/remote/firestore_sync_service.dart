@@ -998,6 +998,7 @@ class FirestoreSyncCoordinator {
   Completer<void>? _initialPullCompleter;
   String? _initialPullUserId;
   bool _initialPullDone = false;
+  bool _initialPullSucceeded = false;
   final Map<String, String> _sharedHouseholds = <String, String>{};
 
   Future<void> _ensureRemoteAuth(String userId) async {
@@ -1028,6 +1029,63 @@ class FirestoreSyncCoordinator {
       setActiveUser(userId);
     }
     return _initialPullCompleter?.future ?? Future<void>.value();
+  }
+
+  bool get _mustConfirmInitialPull =>
+      Firebase.apps.isNotEmpty && _adapter is CloudFirestoreSyncAdapter;
+
+  /// One pull attempt for the initial sync. Returns `true` when Firestore
+  /// answered (an empty answer counts: the account really has no data).
+  Future<bool> _tryInitialPull(String userId, int epoch) async {
+    try {
+      await _ensureRemoteAuth(userId);
+      final remote = await _adapter.pullUserSnapshot(userId);
+      if (_disposed || epoch != _userEpoch || _activeUserId != userId) {
+        return false;
+      }
+      if (remote == null) return false;
+      await _mergeSnapshotIntoLocalDb(remote);
+      _initialPullSucceeded = true;
+      return true;
+    } catch (e) {
+      debugPrint('Initial pull attempt failed for $userId: $e');
+      return false;
+    }
+  }
+
+  /// Waits for the initial pull and, when it could not reach Firestore (auth
+  /// not ready yet, timeout, offline), retries it a few times.
+  ///
+  /// Returns `false` only when real Firestore is in use and every attempt
+  /// failed. Callers must then NOT create a new household: the account may
+  /// already have one, and an empty one would be pushed and duplicated.
+  Future<bool> confirmInitialPull(String userId) async {
+    await waitForInitialPull(userId);
+    if (!_mustConfirmInitialPull) return true;
+    if (_initialPullUserId == userId && _initialPullSucceeded) return true;
+    final epoch = _userEpoch;
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      if (_disposed || epoch != _userEpoch || _activeUserId != userId) {
+        return false;
+      }
+      if (await _tryInitialPull(userId, epoch)) return true;
+      await Future<void>.delayed(Duration(seconds: attempt * 2));
+    }
+    unawaited(_recoverInitialPull(userId, epoch));
+    return false;
+  }
+
+  /// Keeps trying in the background after [confirmInitialPull] gave up, then
+  /// tells the app to rebuild the active household.
+  Future<void> _recoverInitialPull(String userId, int epoch) async {
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.delayed(const Duration(seconds: 15));
+      if (_disposed || epoch != _userEpoch || _activeUserId != userId) return;
+      if (await _tryInitialPull(userId, epoch)) {
+        onRemoteApplied?.call();
+        return;
+      }
+    }
   }
 
   /// Registers invited/shared households (`householdId -> ownerUserId`) and
@@ -1123,6 +1181,7 @@ class FirestoreSyncCoordinator {
     _activeUserId = userId;
     _initialPullUserId = userId;
     _initialPullDone = false;
+    _initialPullSucceeded = false;
     _debounceTimer?.cancel();
     _retryTimer?.cancel();
     _waitingTimer?.cancel();
@@ -1575,6 +1634,7 @@ class FirestoreSyncCoordinator {
         if (remote != null) {
           await _mergeSnapshotIntoLocalDb(remote);
           hasRemoteHouseholds = remote.households.isNotEmpty;
+          if (_initialPullUserId == userId) _initialPullSucceeded = true;
         }
       } finally {
         if (_initialPullUserId == userId) {

@@ -119,7 +119,15 @@ final FutureProvider<String> localHouseholdIdProvider =
     }
 
     // Fresh sign-in / new device: wait for Firestore pull before creating a new home.
-    await ref.read(firestoreSyncProvider).waitForInitialPull(userId);
+    final pullConfirmed = await ref
+        .read(firestoreSyncProvider)
+        .confirmInitialPull(userId);
+    if (!pullConfirmed) {
+      // Firestore could not be reached, so we cannot tell "new account" from
+      // "existing account". Creating a home now would duplicate it. The
+      // coordinator keeps retrying and rebuilds this provider when it works.
+      throw StateError('Could not load your homes. Check your connection.');
+    }
 
     // Also pull invited (and owned) homes from /householdInvites.
     final remoteHomes = await inviteRepo.syncUserHouseholdsFromRemote(
