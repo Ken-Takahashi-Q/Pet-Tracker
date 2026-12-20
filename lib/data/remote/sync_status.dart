@@ -44,7 +44,9 @@ class SyncStatus {
   }) {
     return SyncStatus(
       phase: phase ?? this.phase,
-      lastSyncedAt: clearLastSyncedAt ? null : (lastSyncedAt ?? this.lastSyncedAt),
+      lastSyncedAt: clearLastSyncedAt
+          ? null
+          : (lastSyncedAt ?? this.lastSyncedAt),
       lastError: clearError ? null : (lastError ?? this.lastError),
       unsyncablePets: unsyncablePets ?? this.unsyncablePets,
     );

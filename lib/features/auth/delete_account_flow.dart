@@ -15,10 +15,7 @@ Future<void> confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (dialogContext) {
       return AlertDialog(
-        icon: const Icon(
-          Icons.warning_amber_rounded,
-          color: AppColors.overdue,
-        ),
+        icon: const Icon(Icons.warning_amber_rounded, color: AppColors.overdue),
         title: Text(s.deleteAccountConfirmTitle),
         content: Text(s.deleteAccountConfirmBody),
         actions: [
@@ -40,8 +37,9 @@ Future<void> confirmDeleteAccount(BuildContext context, WidgetRef ref) async {
   );
   if (confirmed != true) return;
 
-  final requested =
-      await ref.read(authProvider.notifier).requestAccountDeletion();
+  final requested = await ref
+      .read(authProvider.notifier)
+      .requestAccountDeletion();
   if (requested) {
     messenger?.showSnackBar(SnackBar(content: Text(s.deleteAccountScheduled)));
     return;

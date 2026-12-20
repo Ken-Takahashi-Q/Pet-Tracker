@@ -670,8 +670,6 @@ class _CostsTab extends ConsumerWidget {
   }
 }
 
-
-
 class _FactRow extends StatelessWidget {
   const _FactRow(this.label, this.value);
 

@@ -330,7 +330,9 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         activitySubcategories: activitySubcategories,
       );
     } catch (e) {
-      debugPrint('Firestore shared household pull failed ($ownerUserId/$householdId): $e');
+      debugPrint(
+        'Firestore shared household pull failed ($ownerUserId/$householdId): $e',
+      );
       return null;
     }
   }
@@ -355,12 +357,15 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     }
     try {
       final ownerRef = fs.collection('users').doc(ownerUserId);
-      final writes = <({
-        DocumentReference<Map<String, dynamic>> ref,
-        Map<String, dynamic> data,
-        bool merge,
-        String digest,
-      })>[];
+      final writes =
+          <
+            ({
+              DocumentReference<Map<String, dynamic>> ref,
+              Map<String, dynamic> data,
+              bool merge,
+              String digest,
+            })
+          >[];
 
       void maybeAddWrite(
         DocumentReference<Map<String, dynamic>> ref,
@@ -442,7 +447,9 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         _lastSyncedDocDigest[w.ref.path] = w.digest;
       }
     } catch (e) {
-      debugPrint('Firestore shared household push failed ($ownerUserId/$householdId): $e');
+      debugPrint(
+        'Firestore shared household push failed ($ownerUserId/$householdId): $e',
+      );
       if (throwOnError || rethrowErrors) rethrow;
     }
   }
@@ -558,12 +565,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         if (!forceFullPush && _lastSyncedDocDigest[c.ref.path] == digest) {
           continue;
         }
-        writes.add((
-          ref: c.ref,
-          data: c.data,
-          merge: c.merge,
-          digest: digest,
-        ));
+        writes.add((ref: c.ref, data: c.data, merge: c.merge, digest: digest));
       }
 
       if (writes.isEmpty) {
@@ -980,8 +982,9 @@ class FirestoreSyncCoordinator {
   int _retryAttempt = 0;
 
   /// Observable cloud-backup state (see [SyncStatus]).
-  final ValueNotifier<SyncStatus> status =
-      ValueNotifier<SyncStatus>(const SyncStatus());
+  final ValueNotifier<SyncStatus> status = ValueNotifier<SyncStatus>(
+    const SyncStatus(),
+  );
 
   static const List<Duration> _retryBackoff = <Duration>[
     Duration(seconds: 5),
@@ -1162,9 +1165,10 @@ class FirestoreSyncCoordinator {
       if (existingPush != null) {
         await existingPush.timeout(const Duration(seconds: 2));
       }
-      await _pushOnce(userId, throwOnError: true).timeout(
-        const Duration(seconds: 3),
-      );
+      await _pushOnce(
+        userId,
+        throwOnError: true,
+      ).timeout(const Duration(seconds: 3));
       return true;
     } catch (e) {
       debugPrint('Pre-sign-out sync flush deferred for $userId: $e');
@@ -1683,20 +1687,20 @@ final remoteSyncAdapterProvider = Provider<RemoteSyncAdapter>((ref) {
 
 final Provider<FirestoreSyncCoordinator> firestoreSyncProvider =
     Provider<FirestoreSyncCoordinator>((ref) {
-  final db = ref.watch(appDatabaseProvider);
-  final adapter = ref.watch(remoteSyncAdapterProvider);
-  final coordinator = FirestoreSyncCoordinator(
-    db: db,
-    adapter: adapter,
-    onRemoteApplied: () {
-      Future.microtask(() => ref.invalidate(localHouseholdIdProvider));
-    },
-    onEnsureRemoteAuth: (uid) =>
-        ref.read(authProvider.notifier).ensureFirebaseSessionForUser(uid),
-  );
-  ref.onDispose(coordinator.dispose);
+      final db = ref.watch(appDatabaseProvider);
+      final adapter = ref.watch(remoteSyncAdapterProvider);
+      final coordinator = FirestoreSyncCoordinator(
+        db: db,
+        adapter: adapter,
+        onRemoteApplied: () {
+          Future.microtask(() => ref.invalidate(localHouseholdIdProvider));
+        },
+        onEnsureRemoteAuth: (uid) =>
+            ref.read(authProvider.notifier).ensureFirebaseSessionForUser(uid),
+      );
+      ref.onDispose(coordinator.dispose);
 
-  final userId = ref.watch(authProvider.select((s) => s.user?.id));
-  coordinator.setActiveUser(userId);
-  return coordinator;
-});
+      final userId = ref.watch(authProvider.select((s) => s.user?.id));
+      coordinator.setActiveUser(userId);
+      return coordinator;
+    });

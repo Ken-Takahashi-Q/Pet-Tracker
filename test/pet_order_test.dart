@@ -26,11 +26,13 @@ void main() {
     await db.close();
   });
 
-  test(
-      'petsStreamProvider updates synchronously on setOrder without loading gap',
-      () async {
+  test('petsStreamProvider updates synchronously on setOrder without loading gap', () async {
     final hId = await db.ensureLocalHousehold();
-    final id1 = await db.addPet(householdId: hId, name: 'Alpha', species: 'dog');
+    final id1 = await db.addPet(
+      householdId: hId,
+      name: 'Alpha',
+      species: 'dog',
+    );
     final id2 = await db.addPet(householdId: hId, name: 'Beta', species: 'cat');
 
     final container = ProviderContainer(
@@ -59,7 +61,10 @@ void main() {
     // Trigger setOrder without awaiting SharedPreferences; reading
     // petsStreamProvider immediately returns the new order with no AsyncLoading
     // gap.
-    final future = container.read(petOrderProvider.notifier).setOrder([id2, id1]);
+    final future = container.read(petOrderProvider.notifier).setOrder([
+      id2,
+      id1,
+    ]);
     final immediate = container.read(petsStreamProvider);
     expect(immediate.isLoading, isFalse);
     expect(immediate.valueOrNull?.map((p) => p.id).toList(), [id2, id1]);
@@ -68,9 +73,7 @@ void main() {
     await future;
   });
 
-  test(
-      'PetOrderNotifier keeps local order in state and prefs when remote write fails and rollback snapshot arrives',
-      () async {
+  test('PetOrderNotifier keeps local order in state and prefs when remote write fails and rollback snapshot arrives', () async {
     final controller = StreamController<List<String>?>.broadcast();
     addTearDown(controller.close);
 
@@ -102,9 +105,7 @@ void main() {
     expect(prefs.getStringList('pet_order_household_h1'), ['p2', 'p1']);
   });
 
-  test(
-      'PetOrderNotifier preserves SharedPreferences order when initial remote snapshot lacks petIds',
-      () async {
+  test('PetOrderNotifier preserves SharedPreferences order when initial remote snapshot lacks petIds', () async {
     final controller = StreamController<List<String>?>.broadcast();
     addTearDown(controller.close);
 
@@ -136,81 +137,85 @@ void main() {
     ]);
   });
 
-  test('PetOrderNotifier applies genuine remote order update when no write failed',
-      () async {
-    final controller = StreamController<List<String>?>.broadcast();
-    addTearDown(controller.close);
+  test(
+    'PetOrderNotifier applies genuine remote order update when no write failed',
+    () async {
+      final controller = StreamController<List<String>?>.broadcast();
+      addTearDown(controller.close);
 
-    final notifier = PetOrderNotifier(
-      'h1',
-      db,
-      remoteOrderStream: () => controller.stream,
-      remoteOrderWriter: (_) async => true,
-    );
-    addTearDown(notifier.dispose);
+      final notifier = PetOrderNotifier(
+        'h1',
+        db,
+        remoteOrderStream: () => controller.stream,
+        remoteOrderWriter: (_) async => true,
+      );
+      addTearDown(notifier.dispose);
 
-    await Future<void>.delayed(const Duration(milliseconds: 20));
-    controller.add(['p3', 'p1', 'p2']);
-    await Future<void>.delayed(const Duration(milliseconds: 20));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      controller.add(['p3', 'p1', 'p2']);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
 
-    expect(notifier.state, ['p3', 'p1', 'p2']);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('pet_order_household_h1'), ['p3', 'p1', 'p2']);
-  });
+      expect(notifier.state, ['p3', 'p1', 'p2']);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('pet_order_household_h1'), ['p3', 'p1', 'p2']);
+    },
+  );
 
-  testWidgets('dragging a pet card on PetsScreen keeps the new order without snapping back',
-      (tester) async {
-    await tester.runAsync(() async {
-      final hId = await db.ensureLocalHousehold();
-      await db.addPet(householdId: hId, name: 'Alpha', species: 'dog');
-      await db.addPet(householdId: hId, name: 'Beta', species: 'cat');
-    });
+  testWidgets(
+    'dragging a pet card on PetsScreen keeps the new order without snapping back',
+    (tester) async {
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        await db.addPet(householdId: hId, name: 'Alpha', species: 'dog');
+        await db.addPet(householdId: hId, name: 'Beta', species: 'cat');
+      });
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
-        child: MaterialApp(
-          home: Scaffold(body: PetsScreen(onAddPet: () {})),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(body: PetsScreen(onAddPet: () {})),
+          ),
         ),
-      ),
-    );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
 
-    expect(
-      tester.getTopLeft(find.text('Alpha')).dy,
-      lessThan(tester.getTopLeft(find.text('Beta')).dy),
-    );
+      expect(
+        tester.getTopLeft(find.text('Alpha')).dy,
+        lessThan(tester.getTopLeft(find.text('Beta')).dy),
+      );
 
-    final dragHandles = find.byIcon(Icons.drag_handle_rounded);
-    expect(dragHandles, findsNWidgets(2));
+      final dragHandles = find.byIcon(Icons.drag_handle_rounded);
+      expect(dragHandles, findsNWidgets(2));
 
-    // Drag the first pet handle down past the second card in smooth finger steps.
-    final start = tester.getCenter(dragHandles.first);
-    final secondY = tester.getCenter(dragHandles.last).dy;
-    final totalDelta = secondY - start.dy;
-    final gesture = await tester.startGesture(start);
-    await tester.pump(const Duration(milliseconds: 50));
-    const steps = 6;
-    for (var i = 0; i < steps; i++) {
-      await gesture.moveBy(Offset(0, totalDelta / steps));
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    await tester.pumpAndSettle();
-    await gesture.up();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pumpAndSettle();
+      // Drag the first pet handle down past the second card in smooth finger steps.
+      final start = tester.getCenter(dragHandles.first);
+      final secondY = tester.getCenter(dragHandles.last).dy;
+      final totalDelta = secondY - start.dy;
+      final gesture = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 50));
+      const steps = 6;
+      for (var i = 0; i < steps; i++) {
+        await gesture.moveBy(Offset(0, totalDelta / steps));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
 
-    expect(
-      tester.getTopLeft(find.text('Beta')).dy,
-      lessThan(tester.getTopLeft(find.text('Alpha')).dy),
-    );
+      expect(
+        tester.getTopLeft(find.text('Beta')).dy,
+        lessThan(tester.getTopLeft(find.text('Alpha')).dy),
+      );
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 }

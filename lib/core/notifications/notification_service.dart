@@ -48,8 +48,9 @@ class NotificationService {
     tz_data.initializeTimeZones();
     tz.setLocalLocation(_resolveLocalLocation());
 
-    const androidSettings =
-        AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
     const darwinSettings = DarwinInitializationSettings(
       requestAlertPermission: false,
       requestBadgePermission: false,
@@ -71,8 +72,10 @@ class NotificationService {
 
   Future<void> _ensureAndroidChannels() async {
     try {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android == null) return;
       await android.createNotificationChannel(
         const AndroidNotificationChannel(
@@ -108,8 +111,10 @@ class NotificationService {
     var granted = true;
 
     try {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android != null) {
         final notifGranted = await android.requestNotificationsPermission();
         if (notifGranted != null) {
@@ -121,8 +126,10 @@ class NotificationService {
     }
 
     try {
-      final ios = _plugin.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin>();
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
       if (ios != null) {
         final iosGranted = await ios.requestPermissions(
           alert: true,
@@ -146,8 +153,10 @@ class NotificationService {
     await initialize();
 
     try {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android != null) {
         final enabled = await android.areNotificationsEnabled();
         if (enabled != null) return enabled;
@@ -168,8 +177,10 @@ class NotificationService {
     }
 
     try {
-      final ios = _plugin.resolvePlatformSpecificImplementation<
-          IOSFlutterLocalNotificationsPlugin>();
+      final ios = _plugin
+          .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin
+          >();
       if (ios != null) {
         final perms = await ios.checkPermissions();
         if (perms != null) return perms.isEnabled;
@@ -203,8 +214,10 @@ class NotificationService {
     var granted = await ensureBasicPermissions();
 
     try {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android != null) {
         final canExact = await android.canScheduleExactNotifications() ?? true;
         if (!canExact) {
@@ -261,9 +274,7 @@ class NotificationService {
   }) async {
     await initialize();
 
-    final petNames = <String, String>{
-      for (final p in pets) p.id: p.name,
-    };
+    final petNames = <String, String>{for (final p in pets) p.id: p.name};
     final items = buildUpcomingNotifications(
       reminders: reminders,
       petNames: petNames,
@@ -279,8 +290,10 @@ class NotificationService {
     }
     if (items.isEmpty) return 0;
 
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     var canExact = true;
     if (android != null) {
       try {

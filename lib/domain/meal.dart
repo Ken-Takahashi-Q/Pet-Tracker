@@ -5,11 +5,11 @@ enum MealSlot {
   snack;
 
   String get label => switch (this) {
-        MealSlot.breakfast => 'Breakfast',
-        MealSlot.lunch => 'Lunch',
-        MealSlot.dinner => 'Dinner',
-        MealSlot.snack => 'Snack',
-      };
+    MealSlot.breakfast => 'Breakfast',
+    MealSlot.lunch => 'Lunch',
+    MealSlot.dinner => 'Dinner',
+    MealSlot.snack => 'Snack',
+  };
 }
 
 /// The meal button on Today is named by time of day, so nobody picks a meal.

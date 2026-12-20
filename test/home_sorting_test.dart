@@ -66,9 +66,7 @@ void main() {
     await db.close();
   });
 
-  test(
-      'sortHomesForUser orders oldest owned home first and later-joined homes last',
-      () {
+  test('sortHomesForUser orders oldest owned home first and later-joined homes last', () {
     const uid = 'u-1';
     final oldestOwned = _makeHome(
       id: 'h-own-old',
@@ -136,20 +134,22 @@ void main() {
       ],
     );
 
-    final sorted = sortHomesForUser(
-      [latestJoined, newerOwned, earlierJoined, oldestOwned],
-      uid,
-    );
+    final sorted = sortHomesForUser([
+      latestJoined,
+      newerOwned,
+      earlierJoined,
+      oldestOwned,
+    ], uid);
 
-    expect(
-      sorted.map((h) => h.householdId).toList(),
-      ['h-own-old', 'h-own-new', 'h-join-1', 'h-join-2'],
-    );
+    expect(sorted.map((h) => h.householdId).toList(), [
+      'h-own-old',
+      'h-own-new',
+      'h-join-1',
+      'h-join-2',
+    ]);
   });
 
-  test(
-      'HouseholdInviteRepository.homesForUser returns oldest owned home first and joined homes last',
-      () async {
+  test('HouseholdInviteRepository.homesForUser returns oldest owned home first and joined homes last', () async {
     final repo = HouseholdInviteRepository(random: Random(7));
     const uid = 'u-1';
 
@@ -193,177 +193,178 @@ void main() {
     );
 
     final homes = await repo.homesForUser(uid);
-    expect(
-      homes.map((h) => h.householdId).toList(),
-      ['hh-own-1', 'hh-own-2', 'hh-friend'],
-    );
+    expect(homes.map((h) => h.householdId).toList(), [
+      'hh-own-1',
+      'hh-own-2',
+      'hh-friend',
+    ]);
   });
 
   testWidgets(
-      'HouseholdScreen shows homes oldest-to-newest-joined with Join a home button right after the last home',
-      (tester) async {
-    const user = AuthUser(
-      id: 'u-1',
-      email: 'ken@example.com',
-      displayName: 'Ken',
-      provider: 'email',
-    );
-
-    await tester.runAsync(() async {
-      db.currentUserId = user.id;
-      final own1 = await db.ensureLocalHousehold(ownerUserId: user.id);
-      await db.renameHousehold(own1, 'Alpha Oldest');
-      await (db.update(db.households)..where((h) => h.id.equals(own1))).write(
-        HouseholdsCompanion(createdAt: Value(DateTime(2025, 1, 1))),
-      );
-      await db.ensureHouseholdRow(
-        id: 'hh-own-newer',
-        name: 'Beta Newer',
-        createdBy: user.id,
-      );
-      await (db.update(db.households)
-            ..where((h) => h.id.equals('hh-own-newer')))
-          .write(
-        HouseholdsCompanion(createdAt: Value(DateTime(2025, 8, 1))),
+    'HouseholdScreen shows homes oldest-to-newest-joined with Join a home button right after the last home',
+    (tester) async {
+      const user = AuthUser(
+        id: 'u-1',
+        email: 'ken@example.com',
+        displayName: 'Ken',
+        provider: 'email',
       );
 
-      final repo = HouseholdInviteRepository(random: Random(11));
+      await tester.runAsync(() async {
+        db.currentUserId = user.id;
+        final own1 = await db.ensureLocalHousehold(ownerUserId: user.id);
+        await db.renameHousehold(own1, 'Alpha Oldest');
+        await (db.update(db.households)..where((h) => h.id.equals(own1))).write(
+          HouseholdsCompanion(createdAt: Value(DateTime(2025, 1, 1))),
+        );
+        await db.ensureHouseholdRow(
+          id: 'hh-own-newer',
+          name: 'Beta Newer',
+          createdBy: user.id,
+        );
+        await (db.update(db.households)
+              ..where((h) => h.id.equals('hh-own-newer')))
+            .write(HouseholdsCompanion(createdAt: Value(DateTime(2025, 8, 1))));
 
-      await repo.ensureHouseholdShare(
-        householdId: own1,
-        householdName: 'Alpha Oldest',
-        ownerUserId: user.id,
-        ownerName: 'Ken',
-        ownerEmail: user.email,
-        createdAt: DateTime(2025, 1, 1),
-      );
-      final friendHome = await repo.ensureHouseholdShare(
-        householdId: 'hh-joined-last',
-        householdName: 'Gamma Joined',
-        ownerUserId: 'u-friend',
-        ownerName: 'Mina',
-        createdAt: DateTime(2024, 1, 1),
-      );
-      final req = await repo.sendJoinRequest(
-        rawCode: friendHome.inviteCode,
-        requesterUserId: user.id,
-        requesterName: 'Ken',
-      );
-      expect(req.ok, isTrue);
-      await repo.respondToRequest(
-        householdId: 'hh-joined-last',
-        requestId: req.request!.id,
-        actingUserId: 'u-friend',
-        accept: true,
-      );
-      await repo.ensureHouseholdShare(
-        householdId: 'hh-own-newer',
-        householdName: 'Beta Newer',
-        ownerUserId: user.id,
-        ownerName: 'Ken',
-        ownerEmail: user.email,
-        createdAt: DateTime(2025, 8, 1),
-      );
-      final pendingFriendHome = await repo.ensureHouseholdShare(
-        householdId: 'hh-pending-home',
-        householdName: 'Delta Pending',
-        ownerUserId: 'u-friend-2',
-        ownerName: 'Bob',
-        createdAt: DateTime(2024, 2, 1),
-      );
-      final pendingReq = await repo.sendJoinRequest(
-        rawCode: pendingFriendHome.inviteCode,
-        requesterUserId: user.id,
-        requesterName: 'Ken',
-        ignoreUserHomeLimit: true,
-      );
-      expect(pendingReq.ok, isTrue);
-    });
+        final repo = HouseholdInviteRepository(random: Random(11));
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          authProvider.overrideWith((_) => _FixedAuthNotifier(user)),
-          isProProvider.overrideWithValue(true),
-        ],
-        child: const MaterialApp(home: HouseholdScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
+        await repo.ensureHouseholdShare(
+          householdId: own1,
+          householdName: 'Alpha Oldest',
+          ownerUserId: user.id,
+          ownerName: 'Ken',
+          ownerEmail: user.email,
+          createdAt: DateTime(2025, 1, 1),
+        );
+        final friendHome = await repo.ensureHouseholdShare(
+          householdId: 'hh-joined-last',
+          householdName: 'Gamma Joined',
+          ownerUserId: 'u-friend',
+          ownerName: 'Mina',
+          createdAt: DateTime(2024, 1, 1),
+        );
+        final req = await repo.sendJoinRequest(
+          rawCode: friendHome.inviteCode,
+          requesterUserId: user.id,
+          requesterName: 'Ken',
+        );
+        expect(req.ok, isTrue);
+        await repo.respondToRequest(
+          householdId: 'hh-joined-last',
+          requestId: req.request!.id,
+          actingUserId: 'u-friend',
+          accept: true,
+        );
+        await repo.ensureHouseholdShare(
+          householdId: 'hh-own-newer',
+          householdName: 'Beta Newer',
+          ownerUserId: user.id,
+          ownerName: 'Ken',
+          ownerEmail: user.email,
+          createdAt: DateTime(2025, 8, 1),
+        );
+        final pendingFriendHome = await repo.ensureHouseholdShare(
+          householdId: 'hh-pending-home',
+          householdName: 'Delta Pending',
+          ownerUserId: 'u-friend-2',
+          ownerName: 'Bob',
+          createdAt: DateTime(2024, 2, 1),
+        );
+        final pendingReq = await repo.sendJoinRequest(
+          rawCode: pendingFriendHome.inviteCode,
+          requesterUserId: user.id,
+          requesterName: 'Ken',
+          ignoreUserHomeLimit: true,
+        );
+        expect(pendingReq.ok, isTrue);
+      });
 
-    final joinFinder = find.text('Join a home');
-    expect(joinFinder, findsOneWidget);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            authProvider.overrideWith((_) => _FixedAuthNotifier(user)),
+            isProProvider.overrideWithValue(true),
+          ],
+          child: const MaterialApp(home: HouseholdScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    final yOwn1 = tester.getTopLeft(find.text('Alpha Oldest').first).dy;
-    final yOwn2 = tester.getTopLeft(find.text('Beta Newer').first).dy;
-    final yJoined = tester.getTopLeft(find.text('Gamma Joined').first).dy;
-    final yJoinBtn = tester.getTopLeft(joinFinder).dy;
-    final yHomeNameCard = tester.getTopLeft(find.text('Home name')).dy;
+      final joinFinder = find.text('Join a home');
+      expect(joinFinder, findsOneWidget);
 
-    expect(yOwn1, lessThan(yOwn2));
-    expect(yOwn2, lessThan(yJoined));
-    expect(yJoined, lessThan(yJoinBtn));
-    expect(yJoinBtn, lessThan(yHomeNameCard));
-    expect(find.textContaining('Mina'), findsWidgets);
-    expect(find.textContaining('Ken'), findsWidgets);
-    // Outgoing sent requests are only shown while pending (accepted requests are hidden).
-    expect(find.text('Accepted'), findsNothing);
-    expect(find.text('Gamma Joined'), findsOneWidget);
-    expect(find.text('Delta Pending'), findsOneWidget);
-    expect(find.text('Pending'), findsOneWidget);
+      final yOwn1 = tester.getTopLeft(find.text('Alpha Oldest').first).dy;
+      final yOwn2 = tester.getTopLeft(find.text('Beta Newer').first).dy;
+      final yJoined = tester.getTopLeft(find.text('Gamma Joined').first).dy;
+      final yJoinBtn = tester.getTopLeft(joinFinder).dy;
+      final yHomeNameCard = tester.getTopLeft(find.text('Home name')).dy;
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
+      expect(yOwn1, lessThan(yOwn2));
+      expect(yOwn2, lessThan(yJoined));
+      expect(yJoined, lessThan(yJoinBtn));
+      expect(yJoinBtn, lessThan(yHomeNameCard));
+      expect(find.textContaining('Mina'), findsWidgets);
+      expect(find.textContaining('Ken'), findsWidgets);
+      // Outgoing sent requests are only shown while pending (accepted requests are hidden).
+      expect(find.text('Accepted'), findsNothing);
+      expect(find.text('Gamma Joined'), findsOneWidget);
+      expect(find.text('Delta Pending'), findsOneWidget);
+      expect(find.text('Pending'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 
   testWidgets(
-      'HouseholdScreen also shows Join a home button right after the only home for 1-home user',
-      (tester) async {
-    const user = AuthUser(
-      id: 'u-solo',
-      email: 'solo@example.com',
-      displayName: 'Solo',
-      provider: 'email',
-    );
-
-    await tester.runAsync(() async {
-      db.currentUserId = user.id;
-      final ownId = await db.ensureLocalHousehold(ownerUserId: user.id);
-      await db.renameHousehold(ownId, 'Solo Home');
-      final repo = HouseholdInviteRepository(random: Random(19));
-      await repo.ensureHouseholdShare(
-        householdId: ownId,
-        householdName: 'Solo Home',
-        ownerUserId: user.id,
-        ownerName: 'Solo',
-        ownerEmail: user.email,
-        createdAt: DateTime(2025, 1, 1),
+    'HouseholdScreen also shows Join a home button right after the only home for 1-home user',
+    (tester) async {
+      const user = AuthUser(
+        id: 'u-solo',
+        email: 'solo@example.com',
+        displayName: 'Solo',
+        provider: 'email',
       );
-    });
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          authProvider.overrideWith((_) => _FixedAuthNotifier(user)),
-        ],
-        child: const MaterialApp(home: HouseholdScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
+      await tester.runAsync(() async {
+        db.currentUserId = user.id;
+        final ownId = await db.ensureLocalHousehold(ownerUserId: user.id);
+        await db.renameHousehold(ownId, 'Solo Home');
+        final repo = HouseholdInviteRepository(random: Random(19));
+        await repo.ensureHouseholdShare(
+          householdId: ownId,
+          householdName: 'Solo Home',
+          ownerUserId: user.id,
+          ownerName: 'Solo',
+          ownerEmail: user.email,
+          createdAt: DateTime(2025, 1, 1),
+        );
+      });
 
-    expect(find.text('Your households'), findsOneWidget);
-    expect(find.text('Join a home'), findsOneWidget);
-    final yHomeItem = tester.getTopLeft(find.text('Solo Home').first).dy;
-    final yJoinBtn = tester.getTopLeft(find.text('Join a home')).dy;
-    final yHomeNameCard = tester.getTopLeft(find.text('Home name')).dy;
-    expect(yHomeItem, lessThan(yJoinBtn));
-    expect(yJoinBtn, lessThan(yHomeNameCard));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            authProvider.overrideWith((_) => _FixedAuthNotifier(user)),
+          ],
+          child: const MaterialApp(home: HouseholdScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
+      expect(find.text('Your households'), findsOneWidget);
+      expect(find.text('Join a home'), findsOneWidget);
+      final yHomeItem = tester.getTopLeft(find.text('Solo Home').first).dy;
+      final yJoinBtn = tester.getTopLeft(find.text('Join a home')).dy;
+      final yHomeNameCard = tester.getTopLeft(find.text('Home name')).dy;
+      expect(yHomeItem, lessThan(yJoinBtn));
+      expect(yJoinBtn, lessThan(yHomeNameCard));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 
   test('resolveMemberDisplayName uses real name, current user profile, email prefix, then role fallback', () {
     final now = DateTime(2026, 1, 1);
@@ -436,9 +437,7 @@ void main() {
     );
   });
 
-  test(
-      'syncUserHouseholdsFromRemote backfills placeholder remote member names from local join requests',
-      () async {
+  test('syncUserHouseholdsFromRemote backfills placeholder remote member names from local join requests', () async {
     final localRepo = HouseholdInviteRepository(random: Random(31));
     final owned = await localRepo.ensureHouseholdShare(
       householdId: 'hh-1',

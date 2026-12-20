@@ -26,13 +26,10 @@ class EmptyState extends StatelessWidget {
           children: [
             CircleAvatar(
               radius: 36,
-              backgroundColor:
-                  theme.colorScheme.primary.withValues(alpha: 0.12),
-              child: Icon(
-                icon,
-                size: 36,
-                color: theme.colorScheme.primary,
+              backgroundColor: theme.colorScheme.primary.withValues(
+                alpha: 0.12,
               ),
+              child: Icon(icon, size: 36, color: theme.colorScheme.primary),
             ),
             const SizedBox(height: 16),
             Text(
@@ -42,10 +39,7 @@ class EmptyState extends StatelessWidget {
             ),
             if (actionLabel != null && onAction != null) ...[
               const SizedBox(height: 20),
-              FilledButton(
-                onPressed: onAction,
-                child: Text(actionLabel!),
-              ),
+              FilledButton(onPressed: onAction, child: Text(actionLabel!)),
             ],
           ],
         ),

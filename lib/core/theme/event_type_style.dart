@@ -83,21 +83,16 @@ class EventTypeIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveColor = color ?? IconTheme.of(context).color ?? AppColors.ink;
+    final effectiveColor =
+        color ?? IconTheme.of(context).color ?? AppColors.ink;
     if (type == EventType.medication) {
       return SizedBox(
         width: size,
         height: size,
-        child: CustomPaint(
-          painter: _CapsuleIconPainter(color: effectiveColor),
-        ),
+        child: CustomPaint(painter: _CapsuleIconPainter(color: effectiveColor)),
       );
     }
-    return Icon(
-      eventTypeStyle(type).icon,
-      size: size,
-      color: effectiveColor,
-    );
+    return Icon(eventTypeStyle(type).icon, size: size, color: effectiveColor);
   }
 }
 
@@ -118,11 +113,7 @@ class _CapsuleIconPainter extends CustomPainter {
     canvas.translate(size.width / 2, size.height / 2);
     canvas.rotate(-math.pi / 4);
 
-    final outerRect = Rect.fromCenter(
-      center: Offset.zero,
-      width: w,
-      height: h,
-    );
+    final outerRect = Rect.fromCenter(center: Offset.zero, width: w, height: h);
     final outerRRect = RRect.fromRectAndRadius(outerRect, Radius.circular(r));
 
     // Solid top half of the capsule.

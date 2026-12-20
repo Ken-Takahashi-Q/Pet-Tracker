@@ -405,8 +405,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                           selectedType,
                                         ).tile,
                                         onSelected: (_) => setSheetState(() {
-                                          if (!draft.remove(item.id))
+                                          if (!draft.remove(item.id)) {
                                             draft.add(item.id);
+                                          }
                                         }),
                                       ),
                                   ],

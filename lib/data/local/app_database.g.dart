@@ -3519,26 +3519,24 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   ];
 }
 
-typedef $$HouseholdsTableCreateCompanionBuilder =
-    HouseholdsCompanion Function({
-      required String id,
-      required String name,
-      Value<String?> createdBy,
-      required DateTime createdAt,
-      required DateTime updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
-typedef $$HouseholdsTableUpdateCompanionBuilder =
-    HouseholdsCompanion Function({
-      Value<String> id,
-      Value<String> name,
-      Value<String?> createdBy,
-      Value<DateTime> createdAt,
-      Value<DateTime> updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
+typedef $$HouseholdsTableCreateCompanionBuilder = HouseholdsCompanion Function({
+  required String id,
+  required String name,
+  Value<String?> createdBy,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
+typedef $$HouseholdsTableUpdateCompanionBuilder = HouseholdsCompanion Function({
+  Value<String> id,
+  Value<String> name,
+  Value<String?> createdBy,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
 
 class $$HouseholdsTableFilterComposer
     extends Composer<_$AppDatabase, $HouseholdsTable> {
@@ -3735,52 +3733,50 @@ typedef $$HouseholdsTableProcessedTableManager =
       Household,
       PrefetchHooks Function()
     >;
-typedef $$PetsTableCreateCompanionBuilder =
-    PetsCompanion Function({
-      required String id,
-      required String householdId,
-      required String name,
-      Value<String?> gender,
-      required String species,
-      Value<String?> breed,
-      Value<DateTime?> birthDate,
-      Value<DateTime?> adoptionDate,
-      Value<String?> sizeClass,
-      Value<String> foodPortion,
-      Value<String?> microchip,
-      Value<String?> photoRef,
-      Value<String?> notes,
-      Value<DateTime?> passedAwayAt,
-      Value<String?> memorialNote,
-      Value<String?> createdBy,
-      required DateTime createdAt,
-      required DateTime updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
-typedef $$PetsTableUpdateCompanionBuilder =
-    PetsCompanion Function({
-      Value<String> id,
-      Value<String> householdId,
-      Value<String> name,
-      Value<String?> gender,
-      Value<String> species,
-      Value<String?> breed,
-      Value<DateTime?> birthDate,
-      Value<DateTime?> adoptionDate,
-      Value<String?> sizeClass,
-      Value<String> foodPortion,
-      Value<String?> microchip,
-      Value<String?> photoRef,
-      Value<String?> notes,
-      Value<DateTime?> passedAwayAt,
-      Value<String?> memorialNote,
-      Value<String?> createdBy,
-      Value<DateTime> createdAt,
-      Value<DateTime> updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
+typedef $$PetsTableCreateCompanionBuilder = PetsCompanion Function({
+  required String id,
+  required String householdId,
+  required String name,
+  Value<String?> gender,
+  required String species,
+  Value<String?> breed,
+  Value<DateTime?> birthDate,
+  Value<DateTime?> adoptionDate,
+  Value<String?> sizeClass,
+  Value<String> foodPortion,
+  Value<String?> microchip,
+  Value<String?> photoRef,
+  Value<String?> notes,
+  Value<DateTime?> passedAwayAt,
+  Value<String?> memorialNote,
+  Value<String?> createdBy,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
+typedef $$PetsTableUpdateCompanionBuilder = PetsCompanion Function({
+  Value<String> id,
+  Value<String> householdId,
+  Value<String> name,
+  Value<String?> gender,
+  Value<String> species,
+  Value<String?> breed,
+  Value<DateTime?> birthDate,
+  Value<DateTime?> adoptionDate,
+  Value<String?> sizeClass,
+  Value<String> foodPortion,
+  Value<String?> microchip,
+  Value<String?> photoRef,
+  Value<String?> notes,
+  Value<DateTime?> passedAwayAt,
+  Value<String?> memorialNote,
+  Value<String?> createdBy,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
 
 class $$PetsTableFilterComposer extends Composer<_$AppDatabase, $PetsTable> {
   $$PetsTableFilterComposer({
@@ -4203,50 +4199,48 @@ typedef $$PetsTableProcessedTableManager =
       Pet,
       PrefetchHooks Function()
     >;
-typedef $$EventsTableCreateCompanionBuilder =
-    EventsCompanion Function({
-      required String id,
-      required String householdId,
-      required String petId,
-      required EventType type,
-      Value<String?> subtype,
-      required DateTime occurredAt,
-      required String title,
-      Value<String?> note,
-      Value<double?> value,
-      Value<int?> amountMinor,
-      Value<String?> currency,
-      Value<String?> mediaRef,
-      Value<String?> reminderId,
-      Value<String?> groupId,
-      Value<String?> createdBy,
-      required DateTime createdAt,
-      required DateTime updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
-typedef $$EventsTableUpdateCompanionBuilder =
-    EventsCompanion Function({
-      Value<String> id,
-      Value<String> householdId,
-      Value<String> petId,
-      Value<EventType> type,
-      Value<String?> subtype,
-      Value<DateTime> occurredAt,
-      Value<String> title,
-      Value<String?> note,
-      Value<double?> value,
-      Value<int?> amountMinor,
-      Value<String?> currency,
-      Value<String?> mediaRef,
-      Value<String?> reminderId,
-      Value<String?> groupId,
-      Value<String?> createdBy,
-      Value<DateTime> createdAt,
-      Value<DateTime> updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
+typedef $$EventsTableCreateCompanionBuilder = EventsCompanion Function({
+  required String id,
+  required String householdId,
+  required String petId,
+  required EventType type,
+  Value<String?> subtype,
+  required DateTime occurredAt,
+  required String title,
+  Value<String?> note,
+  Value<double?> value,
+  Value<int?> amountMinor,
+  Value<String?> currency,
+  Value<String?> mediaRef,
+  Value<String?> reminderId,
+  Value<String?> groupId,
+  Value<String?> createdBy,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
+typedef $$EventsTableUpdateCompanionBuilder = EventsCompanion Function({
+  Value<String> id,
+  Value<String> householdId,
+  Value<String> petId,
+  Value<EventType> type,
+  Value<String?> subtype,
+  Value<DateTime> occurredAt,
+  Value<String> title,
+  Value<String?> note,
+  Value<double?> value,
+  Value<int?> amountMinor,
+  Value<String?> currency,
+  Value<String?> mediaRef,
+  Value<String?> reminderId,
+  Value<String?> groupId,
+  Value<String?> createdBy,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
 
 class $$EventsTableFilterComposer
     extends Composer<_$AppDatabase, $EventsTable> {
@@ -4653,50 +4647,48 @@ typedef $$EventsTableProcessedTableManager =
       Event,
       PrefetchHooks Function()
     >;
-typedef $$RemindersTableCreateCompanionBuilder =
-    RemindersCompanion Function({
-      required String id,
-      required String householdId,
-      required String petId,
-      required String title,
-      required EventType eventType,
-      Value<String?> subtype,
-      required DateTime anchor,
-      Value<int?> repeatEvery,
-      Value<String?> repeatUnit,
-      required DateTime nextDue,
-      Value<int> leadDays,
-      Value<int?> leadMinutes,
-      Value<String?> note,
-      required ReminderStatus status,
-      Value<String?> createdBy,
-      required DateTime createdAt,
-      required DateTime updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
-typedef $$RemindersTableUpdateCompanionBuilder =
-    RemindersCompanion Function({
-      Value<String> id,
-      Value<String> householdId,
-      Value<String> petId,
-      Value<String> title,
-      Value<EventType> eventType,
-      Value<String?> subtype,
-      Value<DateTime> anchor,
-      Value<int?> repeatEvery,
-      Value<String?> repeatUnit,
-      Value<DateTime> nextDue,
-      Value<int> leadDays,
-      Value<int?> leadMinutes,
-      Value<String?> note,
-      Value<ReminderStatus> status,
-      Value<String?> createdBy,
-      Value<DateTime> createdAt,
-      Value<DateTime> updatedAt,
-      Value<DateTime?> deletedAt,
-      Value<int> rowid,
-    });
+typedef $$RemindersTableCreateCompanionBuilder = RemindersCompanion Function({
+  required String id,
+  required String householdId,
+  required String petId,
+  required String title,
+  required EventType eventType,
+  Value<String?> subtype,
+  required DateTime anchor,
+  Value<int?> repeatEvery,
+  Value<String?> repeatUnit,
+  required DateTime nextDue,
+  Value<int> leadDays,
+  Value<int?> leadMinutes,
+  Value<String?> note,
+  required ReminderStatus status,
+  Value<String?> createdBy,
+  required DateTime createdAt,
+  required DateTime updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
+typedef $$RemindersTableUpdateCompanionBuilder = RemindersCompanion Function({
+  Value<String> id,
+  Value<String> householdId,
+  Value<String> petId,
+  Value<String> title,
+  Value<EventType> eventType,
+  Value<String?> subtype,
+  Value<DateTime> anchor,
+  Value<int?> repeatEvery,
+  Value<String?> repeatUnit,
+  Value<DateTime> nextDue,
+  Value<int> leadDays,
+  Value<int?> leadMinutes,
+  Value<String?> note,
+  Value<ReminderStatus> status,
+  Value<String?> createdBy,
+  Value<DateTime> createdAt,
+  Value<DateTime> updatedAt,
+  Value<DateTime?> deletedAt,
+  Value<int> rowid,
+});
 
 class $$RemindersTableFilterComposer
     extends Composer<_$AppDatabase, $RemindersTable> {

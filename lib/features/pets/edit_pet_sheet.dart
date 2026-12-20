@@ -283,8 +283,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
       builder: (_) => _MarkPassedAwaySheet(pet: widget.pet),
     );
     if (result == true && mounted) {
-      final allPets =
-          ref.read(petsStreamProvider).valueOrNull ?? const <Pet>[];
+      final allPets = ref.read(petsStreamProvider).valueOrNull ?? const <Pet>[];
       final targetSpecies = widget.pet.species.trim().toLowerCase();
       final friendNames = allPets
           .where(
@@ -639,9 +638,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                 ),
                             ],
                           ),
-                          if (_speciesController.text
-                                  .trim()
-                                  .toLowerCase() ==
+                          if (_speciesController.text.trim().toLowerCase() ==
                               'other') ...[
                             const SizedBox(height: 8),
                             GlassSurface(
@@ -734,9 +731,7 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                     TextCapitalization.sentences,
                                 decoration: InputDecoration(
                                   border: InputBorder.none,
-                                  hintText: s.memorialNoteHint(
-                                    widget.pet.name,
-                                  ),
+                                  hintText: s.memorialNoteHint(widget.pet.name),
                                 ),
                               ),
                             ),
@@ -766,14 +761,12 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                 vertical: 14,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFF6B6580).withValues(
-                                  alpha: isDark ? 0.18 : 0.08,
-                                ),
+                                color: const Color(0xFF6B6580)
+                                    .withValues(alpha: isDark ? 0.18 : 0.08),
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(
-                                  color: const Color(0xFF6B6580).withValues(
-                                    alpha: isDark ? 0.35 : 0.25,
-                                  ),
+                                  color: const Color(0xFF6B6580)
+                                      .withValues(alpha: isDark ? 0.35 : 0.25),
                                 ),
                               ),
                               child: Row(
@@ -783,9 +776,9 @@ class _EditPetSheetState extends ConsumerState<_EditPetSheet> {
                                     height: 36,
                                     decoration: BoxDecoration(
                                       shape: BoxShape.circle,
-                                      color: const Color(0xFF6B6580).withValues(
-                                        alpha: isDark ? 0.28 : 0.14,
-                                      ),
+                                      color: const Color(
+                                        0xFF6B6580,
+                                      ).withValues(alpha: isDark ? 0.28 : 0.14),
                                     ),
                                     child: const Icon(
                                       Icons.favorite_border_rounded,

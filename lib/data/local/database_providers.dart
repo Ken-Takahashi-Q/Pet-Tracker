@@ -24,13 +24,13 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
 /// Persists the user's selected active household ID across launches.
 final selectedHouseholdIdProvider =
     StateNotifierProvider<SelectedHouseholdNotifier, String?>((ref) {
-  final userId = ref.watch(authProvider.select((s) => s.user?.id));
-  return SelectedHouseholdNotifier(userId);
-});
+      final userId = ref.watch(authProvider.select((s) => s.user?.id));
+      return SelectedHouseholdNotifier(userId);
+    });
 
 class SelectedHouseholdNotifier extends StateNotifier<String?> {
   SelectedHouseholdNotifier(this._userId, {String? initialId})
-      : super(initialId) {
+    : super(initialId) {
     if (initialId == null) {
       _load();
     } else {
@@ -78,8 +78,9 @@ class SelectedHouseholdNotifier extends StateNotifier<String?> {
 /// [selectedHouseholdIdProvider] when valid). When signed in with no cached
 /// owned home yet, waits for the initial Firestore sync pull and invited-home
 /// lookup before falling back to creating 1 empty owned household.
-final FutureProvider<String> localHouseholdIdProvider =
-    FutureProvider<String>((ref) async {
+final FutureProvider<String> localHouseholdIdProvider = FutureProvider<String>((
+  ref,
+) async {
   final db = ref.watch(appDatabaseProvider);
   final authUser = ref.watch(authProvider.select((s) => s.user));
   final signedOut = ref.watch(authProvider.select((s) => s.signedOut));
@@ -179,8 +180,9 @@ final activeHouseholdStreamProvider = StreamProvider<Household?>((ref) async* {
 
 /// Persists pet ordering at household scope so every household member
 /// observes the same order on every signed-in device.
-final petOrderProvider =
-    StateNotifierProvider<PetOrderNotifier, List<String>>((ref) {
+final petOrderProvider = StateNotifierProvider<PetOrderNotifier, List<String>>((
+  ref,
+) {
   final householdId = ref.watch(
     localHouseholdIdProvider.select((async) => async.valueOrNull),
   );
@@ -258,22 +260,25 @@ class PetOrderNotifier extends StateNotifier<List<String>> {
 
     final remoteRef = await _remoteRef();
     if (!mounted || remoteRef == null) return;
-    _remoteSub = remoteRef.snapshots().listen((snapshot) async {
-      final rawIds = snapshot.data()?['petIds'];
-      final ids = rawIds is List
-          ? rawIds.whereType<String>().toList(growable: false)
-          : null;
-      await _handleRemoteOrder(
-        ids,
-        exists: snapshot.exists,
-        isFromCache: snapshot.metadata.isFromCache,
-        hasPendingWrites: snapshot.metadata.hasPendingWrites,
-        prefs: prefs,
-        remoteRef: remoteRef,
-      );
-    }, onError: (Object error, StackTrace stackTrace) {
-      debugPrint('Household pet order sync listen failed: $error');
-    });
+    _remoteSub = remoteRef.snapshots().listen(
+      (snapshot) async {
+        final rawIds = snapshot.data()?['petIds'];
+        final ids = rawIds is List
+            ? rawIds.whereType<String>().toList(growable: false)
+            : null;
+        await _handleRemoteOrder(
+          ids,
+          exists: snapshot.exists,
+          isFromCache: snapshot.metadata.isFromCache,
+          hasPendingWrites: snapshot.metadata.hasPendingWrites,
+          prefs: prefs,
+          remoteRef: remoteRef,
+        );
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Household pet order sync listen failed: $error');
+      },
+    );
   }
 
   Future<void> _handleRemoteOrder(
@@ -398,15 +403,20 @@ final petsStreamProvider = Provider<AsyncValue<List<Pet>>>((ref) {
 
 /// Live custom subcategories for the active household and event type.
 final activitySubcategoriesStreamProvider =
-    StreamProvider.family<List<ActivitySubcategory>, EventType>((ref, type) async* {
-  final householdId = await ref.watch(localHouseholdIdProvider.future);
-  final db = ref.watch(appDatabaseProvider);
-  yield* db.watchActivitySubcategories(householdId, type: type);
-});
+    StreamProvider.family<List<ActivitySubcategory>, EventType>((
+      ref,
+      type,
+    ) async* {
+      final householdId = await ref.watch(localHouseholdIdProvider.future);
+      final db = ref.watch(appDatabaseProvider);
+      yield* db.watchActivitySubcategories(householdId, type: type);
+    });
 
 /// Live stream of timeline events, optionally filtered to a single pet.
-final timelineStreamProvider =
-    StreamProvider.family<List<Event>, String?>((ref, petId) async* {
+final timelineStreamProvider = StreamProvider.family<List<Event>, String?>((
+  ref,
+  petId,
+) async* {
   final householdId = await ref.watch(localHouseholdIdProvider.future);
   final db = ref.watch(appDatabaseProvider);
   if (petId == null) {
@@ -424,23 +434,25 @@ final todayEventsStreamProvider = StreamProvider<List<Event>>((ref) async* {
 });
 
 /// Live stream of active upcoming reminders in the local household.
-final upcomingRemindersStreamProvider =
-    StreamProvider<List<Reminder>>((ref) async* {
+final upcomingRemindersStreamProvider = StreamProvider<List<Reminder>>((
+  ref,
+) async* {
   final householdId = await ref.watch(localHouseholdIdProvider.future);
   final db = ref.watch(appDatabaseProvider);
   yield* db.watchUpcomingReminders(householdId);
 });
 
 /// Live stream of the latest weight entry for a pet.
-final latestWeightProvider =
-    StreamProvider.family<Event?, String>((ref, petId) {
+final latestWeightProvider = StreamProvider.family<Event?, String>((
+  ref,
+  petId,
+) {
   final db = ref.watch(appDatabaseProvider);
   return db.watchLatestWeight(petId);
 });
 
 /// Live stream of a single pet by ID.
-final petByIdStreamProvider =
-    StreamProvider.family<Pet?, String>((ref, petId) {
+final petByIdStreamProvider = StreamProvider.family<Pet?, String>((ref, petId) {
   final db = ref.watch(appDatabaseProvider);
   return db.watchPet(petId);
 });

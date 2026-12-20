@@ -21,10 +21,7 @@ String formatWeightValue(double kg, String unit) {
 
 /// Rule-based general healthy weight range (in kilograms) for a species & size class.
 class HealthyWeightRange {
-  const HealthyWeightRange({
-    required this.minKg,
-    required this.maxKg,
-  });
+  const HealthyWeightRange({required this.minKg, required this.maxKg});
 
   final double minKg;
   final double maxKg;
@@ -40,31 +37,31 @@ HealthyWeightRange? healthyWeightRangeFor({
   final size = sizeClass?.trim().toLowerCase();
   return switch (sp) {
     'dog' => switch (size) {
-        'small' => const HealthyWeightRange(minKg: 2.0, maxKg: 10.0),
-        'large' => const HealthyWeightRange(minKg: 25.0, maxKg: 45.0),
-        _ => const HealthyWeightRange(minKg: 10.0, maxKg: 25.0),
-      },
+      'small' => const HealthyWeightRange(minKg: 2.0, maxKg: 10.0),
+      'large' => const HealthyWeightRange(minKg: 25.0, maxKg: 45.0),
+      _ => const HealthyWeightRange(minKg: 10.0, maxKg: 25.0),
+    },
     'cat' => switch (size) {
-        'small' => const HealthyWeightRange(minKg: 2.5, maxKg: 4.0),
-        'large' => const HealthyWeightRange(minKg: 5.5, maxKg: 8.5),
-        _ => const HealthyWeightRange(minKg: 3.5, maxKg: 5.5),
-      },
+      'small' => const HealthyWeightRange(minKg: 2.5, maxKg: 4.0),
+      'large' => const HealthyWeightRange(minKg: 5.5, maxKg: 8.5),
+      _ => const HealthyWeightRange(minKg: 3.5, maxKg: 5.5),
+    },
     'rabbit' => switch (size) {
-        'small' => const HealthyWeightRange(minKg: 1.0, maxKg: 2.0),
-        'large' => const HealthyWeightRange(minKg: 3.5, maxKg: 6.0),
-        _ => const HealthyWeightRange(minKg: 2.0, maxKg: 3.5),
-      },
+      'small' => const HealthyWeightRange(minKg: 1.0, maxKg: 2.0),
+      'large' => const HealthyWeightRange(minKg: 3.5, maxKg: 6.0),
+      _ => const HealthyWeightRange(minKg: 2.0, maxKg: 3.5),
+    },
     'bird' => switch (size) {
-        'small' => const HealthyWeightRange(minKg: 0.03, maxKg: 0.12),
-        'large' => const HealthyWeightRange(minKg: 0.4, maxKg: 1.2),
-        _ => const HealthyWeightRange(minKg: 0.12, maxKg: 0.4),
-      },
+      'small' => const HealthyWeightRange(minKg: 0.03, maxKg: 0.12),
+      'large' => const HealthyWeightRange(minKg: 0.4, maxKg: 1.2),
+      _ => const HealthyWeightRange(minKg: 0.12, maxKg: 0.4),
+    },
     // Small = dwarf (Roborovski/Winter White), large = Syrian.
     'hamster' => switch (size) {
-        'small' => const HealthyWeightRange(minKg: 0.02, maxKg: 0.05),
-        'large' => const HealthyWeightRange(minKg: 0.10, maxKg: 0.20),
-        _ => const HealthyWeightRange(minKg: 0.05, maxKg: 0.10),
-      },
+      'small' => const HealthyWeightRange(minKg: 0.02, maxKg: 0.05),
+      'large' => const HealthyWeightRange(minKg: 0.10, maxKg: 0.20),
+      _ => const HealthyWeightRange(minKg: 0.05, maxKg: 0.10),
+    },
     // Fish: weight varies too widely by species for a generic band.
     _ => null,
   };
@@ -83,15 +80,16 @@ List<Event> filterWeightEvents(
     WeightRangeFilter.allTime => null,
   };
 
-  final weightEvents = events
-      .where(
-        (e) =>
-            e.type == EventType.weight &&
-            e.value != null &&
-            (cutoff == null || !e.occurredAt.isBefore(cutoff)),
-      )
-      .toList()
-    ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  final weightEvents =
+      events
+          .where(
+            (e) =>
+                e.type == EventType.weight &&
+                e.value != null &&
+                (cutoff == null || !e.occurredAt.isBefore(cutoff)),
+          )
+          .toList()
+        ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
 
   return weightEvents;
 }
@@ -122,10 +120,14 @@ class WeightChangeAnalysis {
 /// Analyzes positive weight events and checks whether weight changed by >=10%
 /// compared to any earlier entry within the preceding 30 days.
 WeightChangeAnalysis? analyzeWeightHistory(List<Event> events) {
-  final sorted = events
-      .where((e) => e.type == EventType.weight && e.value != null && e.value! > 0)
-      .toList()
-    ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
+  final sorted =
+      events
+          .where(
+            (e) =>
+                e.type == EventType.weight && e.value != null && e.value! > 0,
+          )
+          .toList()
+        ..sort((a, b) => a.occurredAt.compareTo(b.occurredAt));
 
   if (sorted.isEmpty) return null;
 
@@ -142,7 +144,9 @@ WeightChangeAnalysis? analyzeWeightHistory(List<Event> events) {
   for (var i = 0; i < sorted.length - 1; i++) {
     final candidate = sorted[i];
     if (candidate.occurredAt.isAfter(latest.occurredAt)) continue;
-    final daysBetween = latest.occurredAt.difference(candidate.occurredAt).inDays;
+    final daysBetween = latest.occurredAt
+        .difference(candidate.occurredAt)
+        .inDays;
     if (daysBetween > 30) continue;
 
     final pct = ((latestKg - candidate.value!) / candidate.value!) * 100.0;
@@ -239,10 +243,7 @@ WeightAxisScale computeNiceWeightAxis(List<double> values) {
       }
     }
 
-    minVal = math.max(
-      0.0,
-      _roundTick(((rawMin / step) + 1e-9).floor() * step),
-    );
+    minVal = math.max(0.0, _roundTick(((rawMin / step) + 1e-9).floor() * step));
     maxVal = _roundTick(((rawMax / step) - 1e-9).ceil() * step);
 
     // Ensure at least 2 intervals (3 grid lines).

@@ -83,9 +83,8 @@ class _VetRecordCardSheetState extends ConsumerState<_VetRecordCardSheet> {
           _cardKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(s.vetCardSaveFailed)),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(s.vetCardSaveFailed)));
         }
         return;
       }
@@ -93,16 +92,15 @@ class _VetRecordCardSheetState extends ConsumerState<_VetRecordCardSheet> {
       final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
       if (byteData == null) {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(s.vetCardSaveFailed)),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(s.vetCardSaveFailed)));
         }
         return;
       }
-      final safeName = pet.name
-          .trim()
-          .toLowerCase()
-          .replaceAll(RegExp(r'[^a-z0-9]+'), '_');
+      final safeName = pet.name.trim().toLowerCase().replaceAll(
+        RegExp(r'[^a-z0-9]+'),
+        '_',
+      );
       final fileName =
           'vet_record_${safeName.isEmpty ? 'pet' : safeName}_${DateTime.now().millisecondsSinceEpoch}.png';
       final savedPath = await saveCardPng(
@@ -118,15 +116,12 @@ class _VetRecordCardSheetState extends ConsumerState<_VetRecordCardSheet> {
           SnackBar(content: Text(s.vetCardSavedSnack(savedPath))),
         );
       } else {
-        messenger.showSnackBar(
-          SnackBar(content: Text(s.vetCardSaveFailed)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(s.vetCardSaveFailed)));
       }
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(s.vetCardSaveFailed)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(s.vetCardSaveFailed)));
       }
     } finally {
       if (mounted) setState(() => _downloading = false);

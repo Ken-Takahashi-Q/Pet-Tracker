@@ -102,8 +102,7 @@ class _AppDatePickerDialogState extends ConsumerState<_AppDatePickerDialog> {
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final today = _dateOnly(DateTime.now());
-    final canPickToday =
-        !today.isBefore(_firstDay) && !today.isAfter(_lastDay);
+    final canPickToday = !today.isBefore(_firstDay) && !today.isAfter(_lastDay);
 
     final daysInMonth = DateTime(
       _focusedMonth.year,
@@ -143,8 +142,7 @@ class _AppDatePickerDialogState extends ConsumerState<_AppDatePickerDialog> {
                   Expanded(
                     child: InkWell(
                       borderRadius: BorderRadius.circular(12),
-                      onTap: () =>
-                          setState(() => _pickingYear = !_pickingYear),
+                      onTap: () => setState(() => _pickingYear = !_pickingYear),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Row(
@@ -304,10 +302,7 @@ class _AppDatePickerDialogState extends ConsumerState<_AppDatePickerDialog> {
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(10),
                           border: isToday && !isSelected
-                              ? Border.all(
-                                  color: AppColors.peach,
-                                  width: 1.4,
-                                )
+                              ? Border.all(color: AppColors.peach, width: 1.4)
                               : null,
                         ),
                         child: Text(

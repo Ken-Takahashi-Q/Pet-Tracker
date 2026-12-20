@@ -20,8 +20,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  test('computeCropSourceRect handles centered landscape, zoomed, and portrait crops',
-      () {
+  test('computeCropSourceRect handles centered landscape, zoomed, and portrait crops', () {
     // Landscape 400x200 into 200x200 viewport: baseScale = 1.0, childW = 400, childH = 200.
     // Centered initial translateX = (200 - 400) / 2 = -100, translateY = 0.
     final landscape = computeCropSourceRect(
@@ -69,80 +68,81 @@ void main() {
   });
 
   testWidgets(
-      'showPetPhotoCropper crops image into PNG data URL and PetAvatarArt renders it',
-      (tester) async {
-    final samplePngBytes = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC',
-    );
-    String? croppedResult;
+    'showPetPhotoCropper crops image into PNG data URL and PetAvatarArt renders it',
+    (tester) async {
+      final samplePngBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC',
+      );
+      String? croppedResult;
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => Center(
-                child: ElevatedButton(
-                  onPressed: () async {
-                    croppedResult = await showPetPhotoCropper(
-                      context,
-                      imageBytes: samplePngBytes,
-                      outputSize: 64,
-                    );
-                  },
-                  child: const Text('Open cropper'),
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () async {
+                      croppedResult = await showPetPhotoCropper(
+                        context,
+                        imageBytes: samplePngBytes,
+                        outputSize: 64,
+                      );
+                    },
+                    child: const Text('Open cropper'),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
+      );
 
-    await tester.tap(find.text('Open cropper'));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 100)),
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Open cropper'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Crop photo'), findsOneWidget);
-    expect(find.text('Use photo'), findsOneWidget);
-    expect(find.text('Reset'), findsOneWidget);
-    expect(find.byType(Slider), findsOneWidget);
+      expect(find.text('Crop photo'), findsOneWidget);
+      expect(find.text('Use photo'), findsOneWidget);
+      expect(find.text('Reset'), findsOneWidget);
+      expect(find.byType(Slider), findsOneWidget);
 
-    await tester.tap(find.text('Use photo'));
-    await tester.pump();
-    await tester.runAsync(() async {
-      final deadline = DateTime.now().add(const Duration(seconds: 5));
-      while (croppedResult == null && DateTime.now().isBefore(deadline)) {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-      }
-    });
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Use photo'));
+      await tester.pump();
+      await tester.runAsync(() async {
+        final deadline = DateTime.now().add(const Duration(seconds: 5));
+        while (croppedResult == null && DateTime.now().isBefore(deadline)) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      });
+      await tester.pumpAndSettle();
 
-    expect(croppedResult, isNotNull);
-    expect(croppedResult, startsWith('data:image/png;base64,'));
+      expect(croppedResult, isNotNull);
+      expect(croppedResult, startsWith('data:image/png;base64,'));
 
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: PetAvatarArt(
-              species: 'dog',
-              photoRef: croppedResult,
-              size: 64,
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: PetAvatarArt(
+                species: 'dog',
+                photoRef: croppedResult,
+                size: 64,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-    expect(find.byType(Image), findsOneWidget);
+      );
+      await tester.pump();
+      expect(find.byType(Image), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 
   test('readPetPhotoBytes decodes inline data URLs', () async {
     const sampleB64 =
@@ -154,49 +154,52 @@ void main() {
   });
 
   testWidgets(
-      'BreedPickerField(isThai: true) displays translated breed while storing English',
-      (tester) async {
-    final controller = TextEditingController();
-    addTearDown(controller.dispose);
+    'BreedPickerField(isThai: true) displays translated breed while storing English',
+    (tester) async {
+      final controller = TextEditingController();
+      addTearDown(controller.dispose);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Padding(
-            padding: const EdgeInsets.all(16),
-            child: BreedPickerField(
-              controller: controller,
-              species: 'dog',
-              isThai: true,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: BreedPickerField(
+                controller: controller,
+                species: 'dog',
+                isThai: true,
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    // Open dropdown by tapping the arrow button.
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded));
-    await tester.pumpAndSettle();
+      // Open dropdown by tapping the arrow button.
+      await tester.tap(find.byIcon(Icons.keyboard_arrow_down_rounded));
+      await tester.pumpAndSettle();
 
-    expect(find.text('โกลเด้น รีทรีฟเวอร์'), findsOneWidget);
-    await tester.tap(find.text('โกลเด้น รีทรีฟเวอร์'));
-    await tester.pumpAndSettle();
+      expect(find.text('โกลเด้น รีทรีฟเวอร์'), findsOneWidget);
+      await tester.tap(find.text('โกลเด้น รีทรีฟเวอร์'));
+      await tester.pumpAndSettle();
 
-    expect(controller.text, 'Golden Retriever');
-    expect(find.text('โกลเด้น รีทรีฟเวอร์'), findsOneWidget);
-  });
+      expect(controller.text, 'Golden Retriever');
+      expect(find.text('โกลเด้น รีทรีฟเวอร์'), findsOneWidget);
+    },
+  );
 
-  test('encodeEventPhotoDataUrl encodes PNG/JPEG bytes into a syncable data URL',
-      () async {
-    final pngBytes = base64Decode(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
-    );
-    final url = await encodeEventPhotoDataUrl(pngBytes);
-    expect(url, isNotNull);
-    expect(url, startsWith('data:image/png;base64,'));
-    expect(await readPetPhotoBytes(url!), equals(pngBytes));
+  test(
+    'encodeEventPhotoDataUrl encodes PNG/JPEG bytes into a syncable data URL',
+    () async {
+      final pngBytes = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+      );
+      final url = await encodeEventPhotoDataUrl(pngBytes);
+      expect(url, isNotNull);
+      expect(url, startsWith('data:image/png;base64,'));
+      expect(await readPetPhotoBytes(url!), equals(pngBytes));
 
-    expect(await encodeEventPhotoDataUrl(pngBytes.sublist(0, 0)), isNull);
-  });
+      expect(await encodeEventPhotoDataUrl(pngBytes.sublist(0, 0)), isNull);
+    },
+  );
 }

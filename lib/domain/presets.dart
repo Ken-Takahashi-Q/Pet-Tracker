@@ -536,9 +536,7 @@ String? joinSubcategoryIds(Iterable<String> ids) {
 String subcategoryNameForId(String subcategoryId, {required bool isThai}) {
   final ids = splitSubcategoryIds(subcategoryId);
   if (ids.length > 1) {
-    return ids
-        .map((id) => subcategoryNameForId(id, isThai: isThai))
-        .join(', ');
+    return ids.map((id) => subcategoryNameForId(id, isThai: isThai)).join(', ');
   }
   final match = presetForSubcategoryId(subcategoryId);
   if (match != null) return match.displayLabel(isThai: isThai);

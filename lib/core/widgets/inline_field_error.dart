@@ -35,9 +35,9 @@ class InlineFieldError extends StatelessWidget {
                     child: Text(
                       text,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.overdue,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        color: AppColors.overdue,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],

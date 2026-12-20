@@ -64,10 +64,8 @@ class BackupStatusLine extends ConsumerWidget {
             Expanded(
               child: Text(
                 text,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.w600,
-                    ),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(color: color, fontWeight: FontWeight.w600),
               ),
             ),
           ],

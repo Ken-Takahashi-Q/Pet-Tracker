@@ -16,12 +16,12 @@ const _waterCanonicalAliases = <String>{
   'ดื่มน้ำ',
 };
 
-const _weightPrefixAliases = <String>[
-  'weight:',
-  'น้ำหนัก:',
-];
+const _weightPrefixAliases = <String>['weight:', 'น้ำหนัก:'];
 
-Preset? _presetForSubcategoryId(String? subcategoryId, {EventType? preferredType}) {
+Preset? _presetForSubcategoryId(
+  String? subcategoryId, {
+  EventType? preferredType,
+}) {
   final sub = subcategoryId?.trim();
   if (sub == null || sub.isEmpty) return null;
   if (preferredType != null) {
@@ -121,7 +121,10 @@ String canonicalizeEventTitle({
     if (slotMatch != null) return slotMatch.label;
   }
 
-  final subtypePreset = _presetForSubcategoryId(subcategoryId, preferredType: type);
+  final subtypePreset = _presetForSubcategoryId(
+    subcategoryId,
+    preferredType: type,
+  );
   if (subtypePreset != null &&
       (lower == subtypePreset.nameEn.toLowerCase() ||
           lower == subtypePreset.nameTh.toLowerCase())) {
@@ -174,12 +177,13 @@ String localizedEventTitle(
     }
   }
 
-  final multiLabel =
-      _multiSubcategoryLabel(event.subcategoryId, event.type, s);
+  final multiLabel = _multiSubcategoryLabel(event.subcategoryId, event.type, s);
   if (multiLabel != null) return multiLabel;
 
-  final subtypePreset =
-      _presetForSubcategoryId(event.subcategoryId, preferredType: event.type);
+  final subtypePreset = _presetForSubcategoryId(
+    event.subcategoryId,
+    preferredType: event.type,
+  );
   if (subtypePreset != null &&
       (trimmed.isEmpty ||
           lower == subtypePreset.nameEn.toLowerCase() ||
@@ -215,8 +219,10 @@ String localizedReminderTitle(Reminder reminder, AppStrings s) {
   );
   if (multiLabel != null) return multiLabel;
 
-  final subtypePreset =
-      _presetForSubcategoryId(reminder.subcategoryId, preferredType: reminder.eventType);
+  final subtypePreset = _presetForSubcategoryId(
+    reminder.subcategoryId,
+    preferredType: reminder.eventType,
+  );
   if (subtypePreset != null &&
       (trimmed.isEmpty ||
           lower == subtypePreset.nameEn.toLowerCase() ||

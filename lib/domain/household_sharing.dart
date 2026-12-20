@@ -66,12 +66,12 @@ class HouseholdMember {
   bool get isOwner => role == 'owner';
 
   Map<String, dynamic> toJson() => {
-        'userId': userId,
-        'displayName': displayName,
-        'email': email,
-        'role': role,
-        'joinedAt': joinedAt.toIso8601String(),
-      };
+    'userId': userId,
+    'displayName': displayName,
+    'email': email,
+    'role': role,
+    'joinedAt': joinedAt.toIso8601String(),
+  };
 
   factory HouseholdMember.fromJson(Map<String, dynamic> json) {
     return HouseholdMember(
@@ -79,7 +79,8 @@ class HouseholdMember {
       displayName: json['displayName'] as String? ?? '',
       email: json['email'] as String?,
       role: json['role'] as String? ?? 'member',
-      joinedAt: DateTime.tryParse(json['joinedAt'] as String? ?? '') ??
+      joinedAt:
+          DateTime.tryParse(json['joinedAt'] as String? ?? '') ??
           DateTime.now(),
     );
   }
@@ -130,17 +131,17 @@ class HouseholdJoinRequest {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'householdId': householdId,
-        'householdName': householdName,
-        'inviteCode': inviteCode,
-        'requesterUserId': requesterUserId,
-        'requesterName': requesterName,
-        'requesterEmail': requesterEmail,
-        'status': status.name,
-        'createdAt': createdAt.toIso8601String(),
-        'respondedAt': respondedAt?.toIso8601String(),
-      };
+    'id': id,
+    'householdId': householdId,
+    'householdName': householdName,
+    'inviteCode': inviteCode,
+    'requesterUserId': requesterUserId,
+    'requesterName': requesterName,
+    'requesterEmail': requesterEmail,
+    'status': status.name,
+    'createdAt': createdAt.toIso8601String(),
+    'respondedAt': respondedAt?.toIso8601String(),
+  };
 
   factory HouseholdJoinRequest.fromJson(Map<String, dynamic> json) {
     final statusName = json['status'] as String? ?? '';
@@ -157,7 +158,8 @@ class HouseholdJoinRequest {
       requesterName: json['requesterName'] as String? ?? '',
       requesterEmail: json['requesterEmail'] as String?,
       status: status,
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       respondedAt: json['respondedAt'] != null
           ? DateTime.tryParse(json['respondedAt'] as String)
@@ -183,10 +185,9 @@ class HouseholdShareRecord {
   final List<HouseholdMember> members;
   final List<HouseholdJoinRequest> requests;
 
-  List<HouseholdJoinRequest> get pendingRequests => requests
-      .where((r) => r.status == JoinRequestStatus.pending)
-      .toList()
-    ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+  List<HouseholdJoinRequest> get pendingRequests =>
+      requests.where((r) => r.status == JoinRequestStatus.pending).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   bool get isFull => members.length >= maxHouseholdMembers;
 
@@ -210,13 +211,13 @@ class HouseholdShareRecord {
   }
 
   Map<String, dynamic> toJson() => {
-        'householdId': householdId,
-        'householdName': householdName,
-        'ownerUserId': ownerUserId,
-        'inviteCode': inviteCode,
-        'members': [for (final m in members) m.toJson()],
-        'requests': [for (final r in requests) r.toJson()],
-      };
+    'householdId': householdId,
+    'householdName': householdName,
+    'ownerUserId': ownerUserId,
+    'inviteCode': inviteCode,
+    'members': [for (final m in members) m.toJson()],
+    'requests': [for (final r in requests) r.toJson()],
+  };
 
   factory HouseholdShareRecord.fromJson(Map<String, dynamic> json) {
     final rawMembers = json['members'] as List<dynamic>? ?? const [];
@@ -232,25 +233,20 @@ class HouseholdShareRecord {
       ],
       requests: [
         for (final item in rawRequests)
-          if (item is Map<String, dynamic>)
-            HouseholdJoinRequest.fromJson(item),
+          if (item is Map<String, dynamic>) HouseholdJoinRequest.fromJson(item),
       ],
     );
   }
 }
 
 class HouseholdActionResult {
-  const HouseholdActionResult._({
-    required this.ok,
-    this.error,
-    this.request,
-  });
+  const HouseholdActionResult._({required this.ok, this.error, this.request});
 
   const HouseholdActionResult.success({HouseholdJoinRequest? request})
-      : this._(ok: true, request: request);
+    : this._(ok: true, request: request);
 
   const HouseholdActionResult.failure(HouseholdInviteError error)
-      : this._(ok: false, error: error);
+    : this._(ok: false, error: error);
 
   final bool ok;
   final HouseholdInviteError? error;
@@ -282,10 +278,7 @@ class HouseholdNotification {
   final DateTime createdAt;
   final bool isRead;
 
-  HouseholdNotification copyWith({
-    bool? isRead,
-    String? householdName,
-  }) {
+  HouseholdNotification copyWith({bool? isRead, String? householdName}) {
     return HouseholdNotification(
       id: id,
       recipientUserId: recipientUserId,
@@ -300,16 +293,16 @@ class HouseholdNotification {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'recipientUserId': recipientUserId,
-        'type': type.name,
-        'householdId': householdId,
-        'householdName': householdName,
-        'actorName': actorName,
-        'requestId': requestId,
-        'createdAt': createdAt.toIso8601String(),
-        'isRead': isRead,
-      };
+    'id': id,
+    'recipientUserId': recipientUserId,
+    'type': type.name,
+    'householdId': householdId,
+    'householdName': householdName,
+    'actorName': actorName,
+    'requestId': requestId,
+    'createdAt': createdAt.toIso8601String(),
+    'isRead': isRead,
+  };
 
   factory HouseholdNotification.fromJson(Map<String, dynamic> json) {
     final typeName = json['type'] as String? ?? '';
@@ -325,7 +318,8 @@ class HouseholdNotification {
       householdName: json['householdName'] as String? ?? 'My household',
       actorName: json['actorName'] as String? ?? '',
       requestId: json['requestId'] as String?,
-      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
       isRead: json['isRead'] as bool? ?? false,
     );

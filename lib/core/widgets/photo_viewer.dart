@@ -55,10 +55,8 @@ Future<void> showPhotoGalleryViewer(
   return showDialog<void>(
     context: context,
     barrierColor: Colors.black.withValues(alpha: 0.92),
-    builder: (dialogContext) => _PhotoGalleryDialog(
-      photoRefs: photoRefs,
-      initialIndex: safeIndex,
-    ),
+    builder: (dialogContext) =>
+        _PhotoGalleryDialog(photoRefs: photoRefs, initialIndex: safeIndex),
   );
 }
 

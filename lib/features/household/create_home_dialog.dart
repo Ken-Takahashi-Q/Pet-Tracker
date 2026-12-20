@@ -16,8 +16,9 @@ Future<void> showCreateHomeDialog(BuildContext context, WidgetRef ref) async {
   );
   if (name == null) return;
 
-  final result =
-      await ref.read(householdShareControllerProvider.notifier).createHome(name);
+  final result = await ref
+      .read(householdShareControllerProvider.notifier)
+      .createHome(name);
   if (!result.ok) {
     messenger.showSnackBar(
       SnackBar(

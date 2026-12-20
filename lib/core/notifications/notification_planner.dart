@@ -82,8 +82,7 @@ List<ScheduledNotificationItem> buildUpcomingNotifications({
       final nextDue = advanceReminderDate(due, every, unit);
       if (!nextDue.isAfter(due)) break;
       due = nextDue;
-      if (due.subtract(lead).isAfter(horizon) &&
-          due.isAfter(horizon)) {
+      if (due.subtract(lead).isAfter(horizon) && due.isAfter(horizon)) {
         break;
       }
     }
