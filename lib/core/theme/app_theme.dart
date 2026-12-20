@@ -347,7 +347,7 @@ abstract final class AppTheme {
         : (isThai ? thaiFamily : nunitoFamily);
     final globalFallback = _useSystemFont
         ? null
-        : (isThai ? [?nunitoFamily!] : [?thaiFamily!]);
+        : (isThai ? [?nunitoFamily] : [?thaiFamily]);
 
     return ThemeData(
       useMaterial3: true,
