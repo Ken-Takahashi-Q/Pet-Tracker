@@ -51,3 +51,5 @@ apply.patch
 
 # Widget Preview related
 .widget_preview/
+ios/build/
+*.xcconfig.save
