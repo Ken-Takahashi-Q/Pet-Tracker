@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -66,11 +67,23 @@ abstract final class AppColors {
 abstract final class AppTheme {
   static bool _isThai = false;
 
+  /// Use the platform's native system font on iOS.
+  static bool get _useSystemFont =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   static TextStyle headingStyle({
     double fontSize = 22,
     FontWeight fontWeight = FontWeight.w600,
     Color? color,
   }) {
+    if (_useSystemFont) {
+      return TextStyle(
+        fontSize: fontSize,
+        fontWeight: fontWeight,
+        color: color,
+      );
+    }
+
     final thaiFamily = GoogleFonts.notoSansThai().fontFamily;
     final fredokaFamily = GoogleFonts.fredoka().fontFamily;
     if (_isThai) {
@@ -153,6 +166,8 @@ abstract final class AppTheme {
       bodyColor: defaultColor,
       displayColor: defaultColor,
     );
+    if (_useSystemFont) return colored;
+
     final thaiFamily = GoogleFonts.notoSansThai().fontFamily;
     final fredokaFamily = GoogleFonts.fredoka().fontFamily;
     final nunitoFamily = GoogleFonts.nunito().fontFamily;
@@ -322,10 +337,17 @@ abstract final class AppTheme {
     required Color scaffoldBackground,
     required TextTheme textTheme,
   }) {
-    final thaiFamily = GoogleFonts.notoSansThai().fontFamily;
-    final nunitoFamily = GoogleFonts.nunito().fontFamily;
-    final globalFontFamily = isThai ? thaiFamily : nunitoFamily;
-    final globalFallback = isThai ? [?nunitoFamily] : [?thaiFamily];
+    final thaiFamily = _useSystemFont
+        ? null
+        : GoogleFonts.notoSansThai().fontFamily;
+    final nunitoFamily =
+        _useSystemFont ? null : GoogleFonts.nunito().fontFamily;
+    final globalFontFamily = _useSystemFont
+        ? null
+        : (isThai ? thaiFamily : nunitoFamily);
+    final globalFallback = _useSystemFont
+        ? null
+        : (isThai ? [?nunitoFamily!] : [?thaiFamily!]);
 
     return ThemeData(
       useMaterial3: true,
