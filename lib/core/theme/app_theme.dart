@@ -166,7 +166,18 @@ abstract final class AppTheme {
       bodyColor: defaultColor,
       displayColor: defaultColor,
     );
-    if (_useSystemFont) return colored;
+    if (_useSystemFont) {
+      // SF system fonts have different glyph metrics from the bundled display
+      // fonts. A slightly smaller size and explicit line height prevent
+      // DisplayLarge from overflowing tight headers on iPhone layouts.
+      return colored.copyWith(
+        displayLarge: colored.displayLarge?.copyWith(
+          fontSize: 48,
+          height: 1.1,
+          leadingDistribution: TextLeadingDistribution.even,
+        ),
+      );
+    }
 
     final thaiFamily = GoogleFonts.notoSansThai().fontFamily;
     final fredokaFamily = GoogleFonts.fredoka().fontFamily;
