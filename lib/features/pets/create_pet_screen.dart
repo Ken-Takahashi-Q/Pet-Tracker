@@ -357,10 +357,7 @@ class _CreatePetScreenState extends ConsumerState<CreatePetScreen> {
                             height: 84,
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.white,
-                                width: 3,
-                              ),
+                              border: Border.all(color: Colors.white, width: 3),
                               boxShadow: [
                                 BoxShadow(
                                   color: const Color(0xFF463C32)

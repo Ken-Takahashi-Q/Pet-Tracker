@@ -32,7 +32,9 @@ DateTime advanceReminderDate(
       final shiftedMonth = DateTime(base.year, base.month + every, 1);
       final maxDay = _daysInMonth(shiftedMonth.year, shiftedMonth.month);
       final desired = anchorDay ?? base.day;
-      final clampedDay = desired < 1 ? 1 : (desired > maxDay ? maxDay : desired);
+      final clampedDay = desired < 1
+          ? 1
+          : (desired > maxDay ? maxDay : desired);
       return DateTime(
         shiftedMonth.year,
         shiftedMonth.month,
@@ -44,7 +46,9 @@ DateTime advanceReminderDate(
       final targetYear = base.year + every;
       final maxDay = _daysInMonth(targetYear, base.month);
       final desired = anchorDay ?? base.day;
-      final clampedDay = desired < 1 ? 1 : (desired > maxDay ? maxDay : desired);
+      final clampedDay = desired < 1
+          ? 1
+          : (desired > maxDay ? maxDay : desired);
       return DateTime(
         targetYear,
         base.month,
@@ -89,8 +93,9 @@ bool reminderOccursOnDay(Reminder reminder, DateTime day) {
           (target.year - start.year) * 12 + (target.month - start.month);
       if (monthsDiff <= 0 || monthsDiff % every != 0) return false;
       final maxDay = _daysInMonth(target.year, target.month);
-      final expectedDay =
-          reminder.anchor.day > maxDay ? maxDay : reminder.anchor.day;
+      final expectedDay = reminder.anchor.day > maxDay
+          ? maxDay
+          : reminder.anchor.day;
       return target.day == expectedDay;
     case 'year':
       final yearsDiff = target.year - start.year;
@@ -100,8 +105,9 @@ bool reminderOccursOnDay(Reminder reminder, DateTime day) {
         return false;
       }
       final maxDay = _daysInMonth(target.year, target.month);
-      final expectedDay =
-          reminder.anchor.day > maxDay ? maxDay : reminder.anchor.day;
+      final expectedDay = reminder.anchor.day > maxDay
+          ? maxDay
+          : reminder.anchor.day;
       return target.day == expectedDay;
     default:
       return false;

@@ -81,9 +81,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
       reminder.repeatEvery! > 0 &&
       reminder.repeatUnit != null;
 
-  Future<_RecurringScope?> _confirmRecurringScope({
-    required bool isDelete,
-  }) {
+  Future<_RecurringScope?> _confirmRecurringScope({required bool isDelete}) {
     final s = ref.read(stringsProvider);
     return showDialog<_RecurringScope>(
       context: context,
@@ -154,7 +152,9 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
       final scope = await _confirmRecurringScope(isDelete: true);
       if (scope == null || !mounted) return;
       if (scope == _RecurringScope.thisOnly) {
-        await ref.read(appDatabaseProvider).skipOccurrenceWithoutEvent(
+        await ref
+            .read(appDatabaseProvider)
+            .skipOccurrenceWithoutEvent(
               reminder,
               occurrenceDate: occurrenceDate,
             );
@@ -201,14 +201,10 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
         ref.read(appDatabaseProvider).completeReminder(reminder);
         HapticFeedback.mediumImpact();
       },
-      onEdit: () => _handleEditReminder(
-        reminder,
-        occurrenceDate: occurrenceDate,
-      ),
-      onDelete: () => _handleDeleteReminder(
-        reminder,
-        occurrenceDate: occurrenceDate,
-      ),
+      onEdit: () =>
+          _handleEditReminder(reminder, occurrenceDate: occurrenceDate),
+      onDelete: () =>
+          _handleDeleteReminder(reminder, occurrenceDate: occurrenceDate),
     );
   }
 
@@ -224,14 +220,12 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
     final pets = ref.watch(petsStreamProvider).valueOrNull ?? const <Pet>[];
     final reminders =
         ref.watch(upcomingRemindersStreamProvider).valueOrNull ??
-            const <Reminder>[];
+        const <Reminder>[];
 
     final petIndexById = <String, int>{
       for (var i = 0; i < pets.length; i++) pets[i].id: i,
     };
-    final petNameById = <String, String>{
-      for (final p in pets) p.id: p.name,
-    };
+    final petNameById = <String, String>{for (final p in pets) p.id: p.name};
 
     final dayReminders = reminders
         .where((r) => reminderOccursOnDay(r, _selectedDay))
@@ -275,9 +269,7 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                       child: SizedBox(
                         width: 44,
                         height: 44,
-                        child: Center(
-                          child: Icon(Icons.add, color: onSurface),
-                        ),
+                        child: Center(child: Icon(Icons.add, color: onSurface)),
                       ),
                     ),
                   ),
@@ -377,7 +369,10 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                     _sameDay(_selectedDay, DateTime.now())
                         ? s.navToday
                         : s.shortDate(_selectedDay),
-                    style: AppTheme.headingStyle(fontSize: 18, color: onSurface),
+                    style: AppTheme.headingStyle(
+                      fontSize: 18,
+                      color: onSurface,
+                    ),
                   ),
                   TextButton(
                     onPressed: () => _openAddForDay(_selectedDay),
@@ -459,10 +454,8 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
                         ref.read(appDatabaseProvider).completeReminder(r);
                         HapticFeedback.mediumImpact();
                       },
-                      onDelete: () => _handleDeleteReminder(
-                        r,
-                        occurrenceDate: r.nextDue,
-                      ),
+                      onDelete: () =>
+                          _handleDeleteReminder(r, occurrenceDate: r.nextDue),
                     ),
                   ),
             ],
@@ -471,7 +464,6 @@ class _RemindersScreenState extends ConsumerState<RemindersScreen> {
       ),
     );
   }
-
 }
 
 class _MonthGrid extends StatelessWidget {
@@ -497,8 +489,9 @@ class _MonthGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final leadingBlanks =
-        startOnSunday ? (month.weekday % 7) : (month.weekday - 1);
+    final leadingBlanks = startOnSunday
+        ? (month.weekday % 7)
+        : (month.weekday - 1);
     final totalCells = ((leadingBlanks + daysInMonth + 6) ~/ 7) * 7;
     final today = DateTime.now();
 
@@ -518,10 +511,12 @@ class _MonthGrid extends StatelessWidget {
           return const SizedBox.shrink();
         }
         final date = DateTime(month.year, month.month, dayNumber);
-        final isSelected = date.year == selectedDay.year &&
+        final isSelected =
+            date.year == selectedDay.year &&
             date.month == selectedDay.month &&
             date.day == selectedDay.day;
-        final isToday = date.year == today.year &&
+        final isToday =
+            date.year == today.year &&
             date.month == today.month &&
             date.day == today.day;
 
@@ -541,8 +536,8 @@ class _MonthGrid extends StatelessWidget {
               color: isSelected
                   ? AppColors.peach
                   : (isToday
-                      ? Colors.white.withValues(alpha: 0.25)
-                      : Colors.transparent),
+                        ? Colors.white.withValues(alpha: 0.25)
+                        : Colors.transparent),
               borderRadius: BorderRadius.circular(12),
               border: isToday && !isSelected
                   ? Border.all(color: AppColors.peach, width: 1.2)
@@ -636,11 +631,7 @@ class _CalendarReminderRow extends ConsumerWidget {
                 color: Colors.white,
                 border: Border.all(color: AppColors.peach, width: 2.5),
               ),
-              child: const Icon(
-                Icons.check,
-                size: 16,
-                color: AppColors.peach,
-              ),
+              child: const Icon(Icons.check, size: 16, color: AppColors.peach),
             ),
           ),
           const SizedBox(width: 12),
@@ -692,7 +683,6 @@ class _CalendarReminderRow extends ConsumerWidget {
       ),
     );
   }
-
 }
 
 enum _RecurringScope { thisOnly, thisAndFollowing }

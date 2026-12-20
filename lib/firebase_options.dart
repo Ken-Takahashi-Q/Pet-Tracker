@@ -56,8 +56,7 @@ class DefaultFirebaseOptions {
     messagingSenderId: '837973006192',
     projectId: 'pet-tracker-hb-2026',
     storageBucket: 'pet-tracker-hb-2026.firebasestorage.app',
-    iosClientId:
-        '837973006192-k6u1djpotmm3ki6f08h9f7avbsrosn7s.apps.googleusercontent.com',
+    iosClientId: '837973006192-k6u1djpotmm3ki6f08h9f7avbsrosn7s.apps.googleusercontent.com',
     iosBundleId: 'work.highbridge.pettracker',
   );
 }

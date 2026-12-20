@@ -19,10 +19,10 @@ class MoreEventPick {
   });
 
   const MoreEventPick.returnHome()
-      : type = EventType.document,
-        label = '',
-        subcategoryId = null,
-        returnHome = true;
+    : type = EventType.document,
+      label = '',
+      subcategoryId = null,
+      returnHome = true;
 
   final EventType type;
   final String label;
@@ -144,10 +144,7 @@ class MoreTypesScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        color: subtextColor,
-                      ),
+                      Icon(Icons.chevron_right_rounded, color: subtextColor),
                     ],
                   ),
                 ),

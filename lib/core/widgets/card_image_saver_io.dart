@@ -9,7 +9,8 @@ Future<String?> saveCardPng(Uint8List bytes, String fileName) async {
       targetDir = downloadDir;
     }
   } else if (Platform.isMacOS || Platform.isLinux || Platform.isWindows) {
-    final home = Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
+    final home =
+        Platform.environment['HOME'] ?? Platform.environment['USERPROFILE'];
     if (home != null && home.isNotEmpty) {
       final downloads = Directory('$home${Platform.pathSeparator}Downloads');
       if (await downloads.exists()) {

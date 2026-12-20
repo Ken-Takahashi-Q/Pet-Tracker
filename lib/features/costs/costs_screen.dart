@@ -129,7 +129,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               : presets.where((preset) => preset.type == selectedType).toList();
           final selectedCustomSubcategories = selectedType == null
               ? const <ActivitySubcategory>[]
-              : (customSubcategories[selectedType] ?? const <ActivitySubcategory>[]);
+              : (customSubcategories[selectedType] ??
+                    const <ActivitySubcategory>[]);
           final sheetColor = isDark
               ? const Color(0xFF221F1C).withValues(alpha: 0.92)
               : Colors.white.withValues(alpha: 0.92);
@@ -207,7 +208,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                s.isThai ? 'หมวดหมู่หลัก' : 'CATEGORY',
+                                s.isThai ? 'หมวดหมู่หลัก' : 'Category',
                                 style: theme.textTheme.labelSmall?.copyWith(
                                   color: theme.colorScheme.onSurfaceVariant,
                                   fontWeight: FontWeight.w800,
@@ -226,7 +227,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                   for (final type in filterableTypes)
                                     PressableScale(
                                       onTap: () => setSheetState(() {
-                                        final wasSelected = draftTypes.contains(type);
+                                        final wasSelected = draftTypes.contains(
+                                          type,
+                                        );
                                         draftTypes.clear();
                                         draft.clear();
                                         if (!wasSelected) draftTypes.add(type);
@@ -354,9 +357,13 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                       selected: draft.isEmpty,
                                       showCheckmark: false,
                                       visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                      selectedColor: eventTypeStyle(selectedType).tile,
-                                      onSelected: (_) => setSheetState(draft.clear),
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                      selectedColor: eventTypeStyle(
+                                        selectedType,
+                                      ).tile,
+                                      onSelected: (_) =>
+                                          setSheetState(draft.clear),
                                     ),
                                     for (final preset in selectedPresets)
                                       ChoiceChip(
@@ -364,18 +371,26 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                           preset.displayLabel(isThai: s.isThai),
                                           style: theme.textTheme.labelSmall,
                                         ),
-                                        selected: draft.contains(preset.subcategoryId),
+                                        selected: draft.contains(
+                                          preset.subcategoryId,
+                                        ),
                                         showCheckmark: false,
                                         visualDensity: VisualDensity.compact,
-                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                        selectedColor: eventTypeStyle(selectedType).tile,
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        selectedColor: eventTypeStyle(
+                                          selectedType,
+                                        ).tile,
                                         onSelected: (_) => setSheetState(() {
-                                          if (!draft.remove(preset.subcategoryId)) {
+                                          if (!draft.remove(
+                                            preset.subcategoryId,
+                                          )) {
                                             draft.add(preset.subcategoryId);
                                           }
                                         }),
                                       ),
-                                    for (final item in selectedCustomSubcategories)
+                                    for (final item
+                                        in selectedCustomSubcategories)
                                       ChoiceChip(
                                         label: Text(
                                           item.displayName(isThai: s.isThai),
@@ -384,10 +399,15 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                         selected: draft.contains(item.id),
                                         showCheckmark: false,
                                         visualDensity: VisualDensity.compact,
-                                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                        selectedColor: eventTypeStyle(selectedType).tile,
+                                        materialTapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                        selectedColor: eventTypeStyle(
+                                          selectedType,
+                                        ).tile,
                                         onSelected: (_) => setSheetState(() {
-                                          if (!draft.remove(item.id)) draft.add(item.id);
+                                          if (!draft.remove(item.id)) {
+                                            draft.add(item.id);
+                                          }
                                         }),
                                       ),
                                   ],
@@ -524,21 +544,29 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       final currentDays = isCurrentMonth ? now.day : daysCurrent;
       current = cumulative(_focusedMonth, daysCurrent, currentDays);
       previous = cumulative(prevMonth, daysPrevious, daysPrevious);
-      currentMarkerIndices = allExpenses
-          .where((e) => e.occurredAt.year == _focusedMonth.year &&
-              e.occurredAt.month == _focusedMonth.month &&
-              e.occurredAt.day <= currentDays)
-          .map((e) => e.occurredAt.day - 1)
-          .toSet()
-          .toList()
-        ..sort();
-      previousMarkerIndices = allExpenses
-          .where((e) => e.occurredAt.year == prevMonth.year &&
-              e.occurredAt.month == prevMonth.month)
-          .map((e) => e.occurredAt.day - 1)
-          .toSet()
-          .toList()
-        ..sort();
+      currentMarkerIndices =
+          allExpenses
+              .where(
+                (e) =>
+                    e.occurredAt.year == _focusedMonth.year &&
+                    e.occurredAt.month == _focusedMonth.month &&
+                    e.occurredAt.day <= currentDays,
+              )
+              .map((e) => e.occurredAt.day - 1)
+              .toSet()
+              .toList()
+            ..sort();
+      previousMarkerIndices =
+          allExpenses
+              .where(
+                (e) =>
+                    e.occurredAt.year == prevMonth.year &&
+                    e.occurredAt.month == prevMonth.month,
+              )
+              .map((e) => e.occurredAt.day - 1)
+              .toSet()
+              .toList()
+            ..sort();
       xCount = daysCurrent > daysPrevious ? daysCurrent : daysPrevious;
       labelStep = 5;
       xLabel = (i) => '${i + 1}';
@@ -559,19 +587,24 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
       final currentMonths = _focusedYear == now.year ? now.month : 12;
       current = perMonth(_focusedYear, currentMonths);
       previous = perMonth(_focusedYear - 1, 12);
-      currentMarkerIndices = allExpenses
-          .where((e) => e.occurredAt.year == _focusedYear &&
-              e.occurredAt.month <= currentMonths)
-          .map((e) => e.occurredAt.month - 1)
-          .toSet()
-          .toList()
-        ..sort();
-      previousMarkerIndices = allExpenses
-          .where((e) => e.occurredAt.year == _focusedYear - 1)
-          .map((e) => e.occurredAt.month - 1)
-          .toSet()
-          .toList()
-        ..sort();
+      currentMarkerIndices =
+          allExpenses
+              .where(
+                (e) =>
+                    e.occurredAt.year == _focusedYear &&
+                    e.occurredAt.month <= currentMonths,
+              )
+              .map((e) => e.occurredAt.month - 1)
+              .toSet()
+              .toList()
+            ..sort();
+      previousMarkerIndices =
+          allExpenses
+              .where((e) => e.occurredAt.year == _focusedYear - 1)
+              .map((e) => e.occurredAt.month - 1)
+              .toSet()
+              .toList()
+            ..sort();
       xCount = 12;
       labelStep = 1;
       xLabel = (i) => s.shortMonthName(i + 1);
@@ -862,7 +895,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
         EventType.vetVisit,
         EventType.vaccine,
       ])
-        type: ref.watch(activitySubcategoriesStreamProvider(type)).valueOrNull ??
+        type:
+            ref.watch(activitySubcategoriesStreamProvider(type)).valueOrNull ??
             const <ActivitySubcategory>[],
     };
     if ((petsAsync.isLoading && !petsAsync.hasValue) ||
@@ -1069,7 +1103,8 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
               height: 34,
               child: Container(
                 decoration: BoxDecoration(
-                  color: _selectedTypes.isNotEmpty ||
+                  color:
+                      _selectedTypes.isNotEmpty ||
                           _selectedSubcategories.isNotEmpty
                       ? AppColors.ctaEnd.withValues(alpha: 0.16)
                       : onSurface.withValues(alpha: 0.06),
@@ -1083,14 +1118,16 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                     width: 34,
                     height: 34,
                   ),
-                  onPressed: () => _openCostFilter(s, customSubcategoriesByType),
+                  onPressed: () =>
+                      _openCostFilter(s, customSubcategoriesByType),
                   icon: Icon(
-                    Icons.tune_rounded,
+                    Icons.filter_alt,
                     size: 18,
-                  color: _selectedTypes.isNotEmpty ||
-                          _selectedSubcategories.isNotEmpty
-                      ? AppColors.ctaEnd
-                      : onSurface,
+                    color:
+                        _selectedTypes.isNotEmpty ||
+                            _selectedSubcategories.isNotEmpty
+                        ? AppColors.ctaEnd
+                        : onSurface,
                   ),
                 ),
               ),
@@ -1863,8 +1900,19 @@ class _CostLineChartPainter extends CustomPainter {
       }
     }
 
-    drawSeries(previous, previousColor, 2, markerIndices: previousMarkerIndices);
-    drawSeries(current, currentColor, 3, fill: true, markerIndices: currentMarkerIndices);
+    drawSeries(
+      previous,
+      previousColor,
+      2,
+      markerIndices: previousMarkerIndices,
+    );
+    drawSeries(
+      current,
+      currentColor,
+      3,
+      fill: true,
+      markerIndices: currentMarkerIndices,
+    );
 
     for (var i = 0; i < xCount; i += labelStep) {
       _text(canvas, xLabel(i), Offset(xAt(i), top + h + 6), centered: true);

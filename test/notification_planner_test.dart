@@ -35,72 +35,77 @@ void main() {
     );
   }
 
-  test('caps scheduled notifications at 50 items and sorts chronologically', () {
-    final now = DateTime(2027, 3, 1, 8, 0);
-    final daily = makeReminder(
-      id: 'rem-daily',
-      title: 'Daily vitamin',
-      nextDue: DateTime(2027, 3, 1, 9, 0),
-      repeatEvery: 1,
-      repeatUnit: 'day',
-    );
-    final sooner = makeReminder(
-      id: 'rem-sooner',
-      petId: 'pet-2',
-      title: 'Eye drops',
-      nextDue: DateTime(2027, 3, 1, 8, 30),
-    );
+  test(
+    'caps scheduled notifications at 50 items and sorts chronologically',
+    () {
+      final now = DateTime(2027, 3, 1, 8, 0);
+      final daily = makeReminder(
+        id: 'rem-daily',
+        title: 'Daily vitamin',
+        nextDue: DateTime(2027, 3, 1, 9, 0),
+        repeatEvery: 1,
+        repeatUnit: 'day',
+      );
+      final sooner = makeReminder(
+        id: 'rem-sooner',
+        petId: 'pet-2',
+        title: 'Eye drops',
+        nextDue: DateTime(2027, 3, 1, 8, 30),
+      );
 
-    final items = buildUpcomingNotifications(
-      reminders: [daily, sooner],
-      petNames: {'pet-1': 'Mochi', 'pet-2': 'Biscuit'},
-      now: now,
-    );
+      final items = buildUpcomingNotifications(
+        reminders: [daily, sooner],
+        petNames: {'pet-1': 'Mochi', 'pet-2': 'Biscuit'},
+        now: now,
+      );
 
-    expect(items.length, 50);
-    expect(items.first.title, 'Biscuit · Eye drops');
-    expect(items[1].title, 'Mochi · Daily vitamin');
-    expect(items[1].scheduledAt, DateTime(2027, 3, 1, 9, 0));
-  });
+      expect(items.length, 50);
+      expect(items.first.title, 'Biscuit · Eye drops');
+      expect(items[1].title, 'Mochi · Daily vitamin');
+      expect(items[1].scheduledAt, DateTime(2027, 3, 1, 9, 0));
+    },
+  );
 
-  test('applies leadDays and skips paused, deleted, or past one-off reminders',
-      () {
-    final now = DateTime(2027, 3, 10, 9, 0);
-    final withLead = makeReminder(
-      id: 'rem-lead',
-      title: 'Checkup',
-      nextDue: DateTime(2027, 3, 15, 9, 0),
-      leadDays: 3,
-    );
-    final pastOneOff = makeReminder(
-      id: 'rem-past',
-      title: 'Old task',
-      nextDue: DateTime(2027, 3, 9, 9, 0),
-    );
-    final paused = makeReminder(
-      id: 'rem-paused',
-      title: 'Paused',
-      nextDue: DateTime(2027, 3, 12, 9, 0),
-      status: ReminderStatus.paused,
-    );
-    final deleted = makeReminder(
-      id: 'rem-del',
-      title: 'Deleted',
-      nextDue: DateTime(2027, 3, 12, 9, 0),
-      deletedAt: DateTime(2027, 3, 1),
-    );
+  test(
+    'applies leadDays and skips paused, deleted, or past one-off reminders',
+    () {
+      final now = DateTime(2027, 3, 10, 9, 0);
+      final withLead = makeReminder(
+        id: 'rem-lead',
+        title: 'Checkup',
+        nextDue: DateTime(2027, 3, 15, 9, 0),
+        leadDays: 3,
+      );
+      final pastOneOff = makeReminder(
+        id: 'rem-past',
+        title: 'Old task',
+        nextDue: DateTime(2027, 3, 9, 9, 0),
+      );
+      final paused = makeReminder(
+        id: 'rem-paused',
+        title: 'Paused',
+        nextDue: DateTime(2027, 3, 12, 9, 0),
+        status: ReminderStatus.paused,
+      );
+      final deleted = makeReminder(
+        id: 'rem-del',
+        title: 'Deleted',
+        nextDue: DateTime(2027, 3, 12, 9, 0),
+        deletedAt: DateTime(2027, 3, 1),
+      );
 
-    final items = buildUpcomingNotifications(
-      reminders: [withLead, pastOneOff, paused, deleted],
-      petNames: {'pet-1': 'Mochi'},
-      now: now,
-    );
+      final items = buildUpcomingNotifications(
+        reminders: [withLead, pastOneOff, paused, deleted],
+        petNames: {'pet-1': 'Mochi'},
+        now: now,
+      );
 
-    expect(items.length, 1);
-    expect(items.first.reminderId, 'rem-lead');
-    expect(items.first.scheduledAt, DateTime(2027, 3, 12, 9, 0));
-    expect(items.first.body, 'In 3 days');
-  });
+      expect(items.length, 1);
+      expect(items.first.reminderId, 'rem-lead');
+      expect(items.first.scheduledAt, DateTime(2027, 3, 12, 9, 0));
+      expect(items.first.body, 'In 3 days');
+    },
+  );
 
   test('generates deterministic non-negative notification IDs', () {
     final idA0 = notificationIdFor('abc-123', 0);
@@ -131,9 +136,7 @@ void main() {
     expect(items.single.body, 'In 30 minutes');
   });
 
-  test(
-      'falls back to due time when lead window already passed but due time is still upcoming',
-      () {
+  test('falls back to due time when lead window already passed but due time is still upcoming', () {
     final now = DateTime(2027, 3, 10, 14, 0);
     // Tomorrow at 09:00 with leadDays: 1 -> lead fireAt is today 09:00 (past),
     // but due time tomorrow 09:00 is still upcoming.
@@ -166,26 +169,27 @@ void main() {
     expect(items[1].body, 'Due today');
   });
 
-  test('still skips one-off reminder when both lead time and due time are past',
-      () {
-    final now = DateTime(2027, 3, 10, 14, 0);
-    final past = makeReminder(
-      id: 'rem-past-both',
-      nextDue: DateTime(2027, 3, 10, 13, 30),
-      leadDays: 1,
-    );
+  test(
+    'still skips one-off reminder when both lead time and due time are past',
+    () {
+      final now = DateTime(2027, 3, 10, 14, 0);
+      final past = makeReminder(
+        id: 'rem-past-both',
+        nextDue: DateTime(2027, 3, 10, 13, 30),
+        leadDays: 1,
+      );
 
-    final items = buildUpcomingNotifications(
-      reminders: [past],
-      petNames: {'pet-1': 'Mochi'},
-      now: now,
-    );
+      final items = buildUpcomingNotifications(
+        reminders: [past],
+        petNames: {'pet-1': 'Mochi'},
+        now: now,
+      );
 
-    expect(items, isEmpty);
-  });
+      expect(items, isEmpty);
+    },
+  );
 
-  test('schedules at exact due time when leadMinutes is 0 (On time) even if leadDays > 0',
-      () {
+  test('schedules at exact due time when leadMinutes is 0 (On time) even if leadDays > 0', () {
     final now = DateTime(2027, 3, 10, 9, 0);
     final due = DateTime(2027, 3, 12, 10, 30);
     final onTime = makeReminder(

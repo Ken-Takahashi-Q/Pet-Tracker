@@ -111,6 +111,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     if (!ids.remove(id)) ids.add(id);
     _selectedSubcategoryId = joinSubcategoryIds(ids);
   }
+
   DateTime _occurredAt = DateTime.now();
   String _weightUnit = 'kg';
   bool _remindMe = true;
@@ -182,8 +183,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               existingRem.nextDue.minute,
             )
           : existingRem.nextDue;
-      _repeatUnit =
-          widget.editThisOccurrenceOnly ? null : existingRem.repeatUnit;
+      _repeatUnit = widget.editThisOccurrenceOnly
+          ? null
+          : existingRem.repeatUnit;
       final mins = existingRem.leadMinutes;
       if (mins != null) {
         if (mins < 0) {
@@ -527,8 +529,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         .toList();
 
     final s = ref.read(stringsProvider);
-    final petError =
-        selectedPets.isEmpty ? s.selectAtLeastOnePetWarning : null;
+    final petError = selectedPets.isEmpty ? s.selectAtLeastOnePetWarning : null;
 
     double? weightKg;
     String? weightError;
@@ -612,7 +613,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         final repeatUnit = widget.editThisOccurrenceOnly ? null : _repeatUnit;
         final repeatEvery = repeatUnit != null ? 1 : null;
         final noteVal = note.isEmpty ? null : note;
-        final finalTitle = (_type == existingRem.eventType &&
+        final finalTitle =
+            (_type == existingRem.eventType &&
                 _selectedSubcategoryId == existingRem.subcategoryId &&
                 existingRem.title.trim().isNotEmpty)
             ? existingRem.title
@@ -1108,8 +1110,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                     label: Text(
                                       preset.displayLabel(isThai: s.isThai),
                                     ),
-                                    selected: _selectedSubcategoryIds
-                                        .contains(preset.subcategoryId),
+                                    selected: _selectedSubcategoryIds.contains(
+                                      preset.subcategoryId,
+                                    ),
                                     showCheckmark: false,
                                     visualDensity: VisualDensity.compact,
                                     materialTapTargetSize:
@@ -1123,9 +1126,12 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                   ),
                                 for (final item in matchingCustomSubcategories)
                                   ChoiceChip(
-                                    label: Text(item.displayName(isThai: s.isThai)),
-                                    selected: _selectedSubcategoryIds
-                                        .contains(item.id),
+                                    label: Text(
+                                      item.displayName(isThai: s.isThai),
+                                    ),
+                                    selected: _selectedSubcategoryIds.contains(
+                                      item.id,
+                                    ),
                                     showCheckmark: false,
                                     visualDensity: VisualDensity.compact,
                                     materialTapTargetSize:
@@ -1314,8 +1320,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             Builder(
                               builder: (context) {
                                 final isPro = ref.watch(isProProvider);
-                                final maxPhotos =
-                                    isPro ? _maxProPhotos : _maxFreePhotos;
+                                final maxPhotos = isPro
+                                    ? _maxProPhotos
+                                    : _maxFreePhotos;
                                 final photoLimitHint = isPro
                                     ? s.proPhotoLimitHint
                                     : s.freePhotoLimitHint;
@@ -1420,31 +1427,29 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                     return PressableScale(
                                                       onTap: canAddMore
                                                           ? () =>
-                                                              _chooseImageSource()
+                                                                _chooseImageSource()
                                                           : () =>
-                                                              showSubscriptionModal(
-                                                                context,
-                                                              ),
+                                                                showSubscriptionModal(
+                                                                  context,
+                                                                ),
                                                       child: Container(
                                                         width: 102,
-                                                        decoration:
-                                                            BoxDecoration(
-                                                              color: onSurface
-                                                                  .withValues(
-                                                                    alpha: 0.06,
-                                                                  ),
-                                                              borderRadius:
-                                                                  BorderRadius.circular(
-                                                                    12,
-                                                                  ),
-                                                              border: Border.all(
-                                                                color: onSurface
-                                                                    .withValues(
-                                                                      alpha:
-                                                                          0.14,
-                                                                    ),
+                                                        decoration: BoxDecoration(
+                                                          color: onSurface
+                                                              .withValues(
+                                                                alpha: 0.06,
                                                               ),
-                                                            ),
+                                                          borderRadius:
+                                                              BorderRadius.circular(
+                                                                12,
+                                                              ),
+                                                          border: Border.all(
+                                                            color: onSurface
+                                                                .withValues(
+                                                                  alpha: 0.14,
+                                                                ),
+                                                          ),
+                                                        ),
                                                         child: Column(
                                                           mainAxisAlignment:
                                                               MainAxisAlignment
@@ -1453,14 +1458,14 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                             Icon(
                                                               canAddMore
                                                                   ? Icons
-                                                                      .add_photo_alternate_outlined
+                                                                        .add_photo_alternate_outlined
                                                                   : Icons
-                                                                      .workspace_premium_outlined,
+                                                                        .workspace_premium_outlined,
                                                               size: 24,
                                                               color: canAddMore
                                                                   ? onSurface
                                                                   : AppColors
-                                                                      .ctaEnd,
+                                                                        .ctaEnd,
                                                             ),
                                                             const SizedBox(
                                                               height: 4,
@@ -1476,10 +1481,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                                     fontWeight:
                                                                         FontWeight
                                                                             .w800,
-                                                                    color: canAddMore
+                                                                    color:
+                                                                        canAddMore
                                                                         ? onSurface
                                                                         : AppColors
-                                                                            .ctaEnd,
+                                                                              .ctaEnd,
                                                                   ),
                                                             ),
                                                           ],
@@ -1504,30 +1510,28 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                               BorderRadius.circular(
                                                                 12,
                                                               ),
-                                                          child:
-                                                              buildPetPhotoImage(
-                                                                refPath,
-                                                                width: 110,
-                                                                height: 110,
-                                                                fallback: Container(
-                                                                  width: 110,
-                                                                  height: 110,
-                                                                  color: onSurface
-                                                                      .withValues(
-                                                                        alpha:
-                                                                            0.08,
-                                                                      ),
-                                                                  child: Center(
-                                                                    child: Icon(
-                                                                      Icons
-                                                                          .image_outlined,
-                                                                      size: 30,
-                                                                      color:
-                                                                          subtextColor,
-                                                                    ),
+                                                          child: buildPetPhotoImage(
+                                                            refPath,
+                                                            width: 110,
+                                                            height: 110,
+                                                            fallback: Container(
+                                                              width: 110,
+                                                              height: 110,
+                                                              color: onSurface
+                                                                  .withValues(
+                                                                    alpha: 0.08,
                                                                   ),
+                                                              child: Center(
+                                                                child: Icon(
+                                                                  Icons
+                                                                      .image_outlined,
+                                                                  size: 30,
+                                                                  color:
+                                                                      subtextColor,
                                                                 ),
                                                               ),
+                                                            ),
+                                                          ),
                                                         ),
                                                       ),
                                                       Positioned(
@@ -2042,16 +2046,8 @@ class _TypeGrid extends StatelessWidget {
           ),
         tile(
           iconWidget: fromMore
-              ? EventTypeIcon(
-                  type: selected,
-                  size: 16,
-                  color: AppColors.ink,
-                )
-              : Icon(
-                  Icons.more_horiz_rounded,
-                  size: 16,
-                  color: onSurface,
-                ),
+              ? EventTypeIcon(type: selected, size: 16, color: AppColors.ink)
+              : Icon(Icons.more_horiz_rounded, size: 16, color: onSurface),
           color: fromMore ? moreStyle.tile : AppColors.tileMore,
           label: fromMore ? labelFor(selected) : moreLabel,
           isSelected: fromMore,

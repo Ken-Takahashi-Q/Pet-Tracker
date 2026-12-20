@@ -91,8 +91,9 @@ Future<void> showReminderDetailSheet(
                 color: isDark
                     ? const Color(0xFF221F1C).withValues(alpha: 0.78)
                     : Colors.white.withValues(alpha: 0.72),
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(32)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(32),
+                ),
                 border: Border(
                   top: BorderSide(
                     color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
@@ -190,7 +191,9 @@ Future<void> showReminderDetailSheet(
                         Expanded(
                           child: OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
                             ),
                             onPressed: () {
                               Navigator.of(sheetCtx).pop();
@@ -207,7 +210,9 @@ Future<void> showReminderDetailSheet(
                                 s.delete,
                                 maxLines: 1,
                                 softWrap: false,
-                                style: const TextStyle(color: AppColors.overdue),
+                                style: const TextStyle(
+                                  color: AppColors.overdue,
+                                ),
                               ),
                             ),
                           ),
@@ -216,7 +221,9 @@ Future<void> showReminderDetailSheet(
                         Expanded(
                           child: OutlinedButton.icon(
                             style: OutlinedButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
                             ),
                             onPressed: () {
                               Navigator.of(sheetCtx).pop();
@@ -242,7 +249,9 @@ Future<void> showReminderDetailSheet(
                         Expanded(
                           child: FilledButton(
                             style: FilledButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
                             ),
                             onPressed: () => Navigator.of(sheetCtx).pop(),
                             child: FittedBox(
@@ -286,17 +295,16 @@ class _ReminderDetailRow extends StatelessWidget {
             child: Text(
               label,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           Expanded(
             child: Text(
               value,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(fontWeight: FontWeight.w700),
             ),
           ),
         ],

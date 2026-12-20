@@ -145,10 +145,8 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
   ) async {
     final picked = await showDialog<DateTime>(
       context: context,
-      builder: (_) => _TimelineMonthPickerDialog(
-        s: s,
-        selectedMonth: _selectedMonth,
-      ),
+      builder: (_) =>
+          _TimelineMonthPickerDialog(s: s, selectedMonth: _selectedMonth),
     );
 
     if (picked != null && mounted) {
@@ -1486,8 +1484,8 @@ class _EventDetailSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                if (decodeEventMediaRefs(event.mediaRef)
-                    case final mediaRefs when mediaRefs.isNotEmpty) ...[
+                if (decodeEventMediaRefs(event.mediaRef) case final mediaRefs
+                    when mediaRefs.isNotEmpty) ...[
                   const SizedBox(height: 14),
                   if (mediaRefs.length == 1)
                     GestureDetector(
@@ -1671,11 +1669,7 @@ class _EventDetailSheet extends ConsumerWidget {
                             Navigator.of(context).pop(_EventDetailAction.close),
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
-                          child: Text(
-                            s.close,
-                            maxLines: 1,
-                            softWrap: false,
-                          ),
+                          child: Text(s.close, maxLines: 1, softWrap: false),
                         ),
                       ),
                     ),

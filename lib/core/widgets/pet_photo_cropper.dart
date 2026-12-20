@@ -25,18 +25,15 @@ Rect computeCropSourceRect({
   final safeViewport = math.max(1.0, viewportSize);
   final baseScale = math.max(safeViewport / safeW, safeViewport / safeH);
   final effectiveScale = math.max(0.0001, scale * baseScale);
-  final double srcSize = (safeViewport / effectiveScale).clamp(
-    1.0,
-    math.min(safeW, safeH),
-  ).toDouble();
-  final double srcLeft = (-translateX / effectiveScale).clamp(
-    0.0,
-    math.max(0.0, safeW - srcSize),
-  ).toDouble();
-  final double srcTop = (-translateY / effectiveScale).clamp(
-    0.0,
-    math.max(0.0, safeH - srcSize),
-  ).toDouble();
+  final double srcSize = (safeViewport / effectiveScale)
+      .clamp(1.0, math.min(safeW, safeH))
+      .toDouble();
+  final double srcLeft = (-translateX / effectiveScale)
+      .clamp(0.0, math.max(0.0, safeW - srcSize))
+      .toDouble();
+  final double srcTop = (-translateY / effectiveScale)
+      .clamp(0.0, math.max(0.0, safeH - srcSize))
+      .toDouble();
   return Rect.fromLTWH(srcLeft, srcTop, srcSize, srcSize);
 }
 
@@ -50,10 +47,8 @@ Future<String?> showPetPhotoCropper(
   return showDialog<String>(
     context: context,
     barrierColor: AppColors.ink.withValues(alpha: 0.48),
-    builder: (context) => _PetPhotoCropperDialog(
-      imageBytes: imageBytes,
-      outputSize: outputSize,
-    ),
+    builder: (context) =>
+        _PetPhotoCropperDialog(imageBytes: imageBytes, outputSize: outputSize),
   );
 }
 
@@ -251,12 +246,17 @@ class _PetPhotoCropperDialogState
                   final viewportSize = math.min(280.0, constraints.maxWidth);
                   final image = _image;
                   if (image != null && _initializedViewport != viewportSize) {
-                    final (childW, childH) =
-                        _childDimensions(image, viewportSize);
+                    final (childW, childH) = _childDimensions(
+                      image,
+                      viewportSize,
+                    );
                     final tx = (viewportSize - childW) / 2;
                     final ty = (viewportSize - childH) / 2;
-                    _transformController.value =
-                        _buildTransformMatrix(1.0, tx, ty);
+                    _transformController.value = _buildTransformMatrix(
+                      1.0,
+                      tx,
+                      ty,
+                    );
                     _scale = 1.0;
                     _initializedViewport = viewportSize;
                   }
@@ -271,8 +271,8 @@ class _PetPhotoCropperDialogState
                           borderRadius: BorderRadius.circular(24),
                           child: _decodeFailed
                               ? ColoredBox(
-                                  color: theme
-                                      .colorScheme.surfaceContainerHighest,
+                                  color:
+                                      theme.colorScheme.surfaceContainerHighest,
                                   child: const Center(
                                     child: Icon(
                                       Icons.broken_image_outlined,
@@ -281,57 +281,53 @@ class _PetPhotoCropperDialogState
                                   ),
                                 )
                               : image == null
-                                  ? const Center(
-                                      child: CircularProgressIndicator(),
-                                    )
-                                  : Builder(
-                                      builder: (context) {
-                                        final (childW, childH) =
-                                            _childDimensions(
-                                          image,
-                                          viewportSize,
-                                        );
-                                        return Stack(
-                                          fit: StackFit.expand,
-                                          children: [
-                                            InteractiveViewer(
-                                              constrained: false,
-                                              minScale: 1.0,
-                                              maxScale: 4.0,
-                                              boundaryMargin: EdgeInsets.zero,
-                                              transformationController:
-                                                  _transformController,
-                                              onInteractionUpdate: (_) {
-                                                final currentScale =
-                                                    _transformController.value
-                                                        .getMaxScaleOnAxis()
-                                                        .clamp(1.0, 4.0);
-                                                if ((currentScale - _scale)
-                                                        .abs() >
-                                                    0.005) {
-                                                  setState(
-                                                    () => _scale = currentScale,
-                                                  );
-                                                }
-                                              },
-                                              child: SizedBox(
-                                                width: childW,
-                                                height: childH,
-                                                child: RawImage(
-                                                  image: image,
-                                                  fit: BoxFit.fill,
-                                                ),
-                                              ),
+                              ? const Center(child: CircularProgressIndicator())
+                              : Builder(
+                                  builder: (context) {
+                                    final (childW, childH) = _childDimensions(
+                                      image,
+                                      viewportSize,
+                                    );
+                                    return Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        InteractiveViewer(
+                                          constrained: false,
+                                          minScale: 1.0,
+                                          maxScale: 4.0,
+                                          boundaryMargin: EdgeInsets.zero,
+                                          transformationController:
+                                              _transformController,
+                                          onInteractionUpdate: (_) {
+                                            final currentScale =
+                                                _transformController.value
+                                                    .getMaxScaleOnAxis()
+                                                    .clamp(1.0, 4.0);
+                                            if ((currentScale - _scale).abs() >
+                                                0.005) {
+                                              setState(
+                                                () => _scale = currentScale,
+                                              );
+                                            }
+                                          },
+                                          child: SizedBox(
+                                            width: childW,
+                                            height: childH,
+                                            child: RawImage(
+                                              image: image,
+                                              fit: BoxFit.fill,
                                             ),
-                                            const IgnorePointer(
-                                              child: CustomPaint(
-                                                painter: _CropOverlayPainter(),
-                                              ),
-                                            ),
-                                          ],
-                                        );
-                                      },
-                                    ),
+                                          ),
+                                        ),
+                                        const IgnorePointer(
+                                          child: CustomPaint(
+                                            painter: _CropOverlayPainter(),
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
+                                ),
                         ),
                       ),
                       const SizedBox(height: 10),
@@ -359,7 +355,7 @@ class _PetPhotoCropperDialogState
                               onChanged: image == null
                                   ? null
                                   : (value) =>
-                                      _setZoomCentered(value, viewportSize),
+                                        _setZoomCentered(value, viewportSize),
                             ),
                           ),
                           Icon(
@@ -372,8 +368,8 @@ class _PetPhotoCropperDialogState
                             onPressed: image == null
                                 ? null
                                 : () => setState(
-                                      () => _resetTransform(viewportSize),
-                                    ),
+                                    () => _resetTransform(viewportSize),
+                                  ),
                             child: Text(s.cropPhotoReset),
                           ),
                         ],
@@ -396,8 +392,9 @@ class _PetPhotoCropperDialogState
                   const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton(
-                      onPressed:
-                          _image == null || _encoding ? null : _applyCrop,
+                      onPressed: _image == null || _encoding
+                          ? null
+                          : _applyCrop,
                       child: _encoding
                           ? const SizedBox(
                               width: 18,

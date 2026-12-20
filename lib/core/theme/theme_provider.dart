@@ -14,8 +14,9 @@ enum AppLanguage {
 }
 
 /// Persists and exposes the active app language (English or Thai).
-final languageProvider =
-    StateNotifierProvider<LanguageNotifier, AppLanguage>((ref) {
+final languageProvider = StateNotifierProvider<LanguageNotifier, AppLanguage>((
+  ref,
+) {
   return LanguageNotifier();
 });
 
@@ -43,8 +44,9 @@ class LanguageNotifier extends StateNotifier<AppLanguage> {
 }
 
 /// Persists and exposes the active app theme mode (System, Light, or Dark).
-final themeModeProvider =
-    StateNotifierProvider<ThemeModeNotifier, ThemeMode>((ref) {
+final themeModeProvider = StateNotifierProvider<ThemeModeNotifier, ThemeMode>((
+  ref,
+) {
   return ThemeModeNotifier();
 });
 
@@ -76,8 +78,9 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
 }
 
 /// Persists and exposes the preferred weight unit ('kg' or 'lb').
-final weightUnitProvider =
-    StateNotifierProvider<WeightUnitNotifier, String>((ref) {
+final weightUnitProvider = StateNotifierProvider<WeightUnitNotifier, String>((
+  ref,
+) {
   return WeightUnitNotifier();
 });
 
@@ -113,8 +116,8 @@ enum CalendarWeekStart { sunday, monday }
 /// Persists and exposes the preferred calendar week start day.
 final weekStartProvider =
     StateNotifierProvider<WeekStartNotifier, CalendarWeekStart>((ref) {
-  return WeekStartNotifier();
-});
+      return WeekStartNotifier();
+    });
 
 class WeekStartNotifier extends StateNotifier<CalendarWeekStart> {
   WeekStartNotifier() : super(CalendarWeekStart.sunday) {
@@ -144,8 +147,8 @@ class WeekStartNotifier extends StateNotifier<CalendarWeekStart> {
 /// Persists whether OS/local notifications are allowed by the user.
 final notificationsEnabledProvider =
     StateNotifierProvider<NotificationsEnabledNotifier, bool>((ref) {
-  return NotificationsEnabledNotifier();
-});
+      return NotificationsEnabledNotifier();
+    });
 
 class NotificationsEnabledNotifier extends StateNotifier<bool> {
   NotificationsEnabledNotifier() : super(true) {
@@ -185,8 +188,8 @@ class NotificationsEnabledNotifier extends StateNotifier<bool> {
 /// Persists whether times are displayed in 24-hour format (true) or 12-hour (false).
 final use24HourFormatProvider =
     StateNotifierProvider<Use24HourFormatNotifier, bool>((ref) {
-  return Use24HourFormatNotifier();
-});
+      return Use24HourFormatNotifier();
+    });
 
 class Use24HourFormatNotifier extends StateNotifier<bool> {
   Use24HourFormatNotifier() : super(true) {

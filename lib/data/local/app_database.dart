@@ -223,9 +223,7 @@ class AppDatabase extends _$AppDatabase {
   Future<List<Household>> getOwnedHouseholds(String ownerUserId) async {
     if (ownerUserId.isEmpty) return const <Household>[];
     return (select(households)
-          ..where(
-            (h) => h.deletedAt.isNull() & h.createdBy.equals(ownerUserId),
-          )
+          ..where((h) => h.deletedAt.isNull() & h.createdBy.equals(ownerUserId))
           ..orderBy([(h) => OrderingTerm.asc(h.createdAt)]))
         .get();
   }
@@ -266,9 +264,7 @@ class AppDatabase extends _$AppDatabase {
         await (delete(
           pets,
         )..where((p) => p.householdId.isIn(householdIds))).go();
-        await (delete(
-          households,
-        )..where((h) => h.id.isIn(householdIds))).go();
+        await (delete(households)..where((h) => h.id.isIn(householdIds))).go();
       }
     });
   }
@@ -295,27 +291,19 @@ class AppDatabase extends _$AppDatabase {
         return expr;
       }
 
-      await (update(
-        households,
-      )..where((h) => matches(h.createdBy))).write(
+      await (update(households)..where((h) => matches(h.createdBy))).write(
         HouseholdsCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
 
-      await (update(
-        pets,
-      )..where((p) => matches(p.createdBy))).write(
+      await (update(pets)..where((p) => matches(p.createdBy))).write(
         PetsCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
 
-      await (update(
-        events,
-      )..where((e) => matches(e.createdBy))).write(
+      await (update(events)..where((e) => matches(e.createdBy))).write(
         EventsCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
 
-      await (update(
-        reminders,
-      )..where((r) => matches(r.createdBy))).write(
+      await (update(reminders)..where((r) => matches(r.createdBy))).write(
         RemindersCompanion(createdBy: Value(userId), updatedAt: Value(now)),
       );
 
@@ -768,10 +756,11 @@ class AppDatabase extends _$AppDatabase {
   /// Completes a reminder atomically and idempotently.
   Future<String> completeReminder(Reminder reminder) async {
     final eventId = await transaction(() async {
-      final current = await (select(reminders)
-            ..where((r) => r.id.equals(reminder.id))
-            ..limit(1))
-          .getSingleOrNull();
+      final current =
+          await (select(reminders)
+                ..where((r) => r.id.equals(reminder.id))
+                ..limit(1))
+              .getSingleOrNull();
       if (current == null || current.deletedAt != null) {
         throw StateError('Reminder no longer exists.');
       }
@@ -979,10 +968,11 @@ class AppDatabase extends _$AppDatabase {
   /// Skips the current occurrence atomically and idempotently.
   Future<String> skipReminder(Reminder reminder) async {
     final eventId = await transaction(() async {
-      final current = await (select(reminders)
-            ..where((r) => r.id.equals(reminder.id))
-            ..limit(1))
-          .getSingleOrNull();
+      final current =
+          await (select(reminders)
+                ..where((r) => r.id.equals(reminder.id))
+                ..limit(1))
+              .getSingleOrNull();
       if (current == null || current.deletedAt != null) {
         throw StateError('Reminder no longer exists.');
       }
@@ -1115,7 +1105,8 @@ class AppDatabase extends _$AppDatabase {
   /// active user (or explicit [householdIds]) as pretty JSON.
   Future<String> exportAllDataAsJson({Set<String>? householdIds}) async {
     final activeUid = currentUserId;
-    final householdQuery = select(households)..where((h) => h.deletedAt.isNull());
+    final householdQuery = select(households)
+      ..where((h) => h.deletedAt.isNull());
     if (householdIds != null) {
       householdQuery.where((h) => h.id.isIn(householdIds));
     } else if (activeUid != null && activeUid.isNotEmpty) {
@@ -1264,10 +1255,7 @@ class AppDatabase extends _$AppDatabase {
     final owned = await (select(
       households,
     )..where((h) => h.createdBy.equals(userId))).get();
-    final okIds = <String>{
-      for (final h in owned) h.id,
-      ...sharedHouseholdIds,
-    };
+    final okIds = <String>{for (final h in owned) h.id, ...sharedHouseholdIds};
     final query = select(pets)..where((p) => p.deletedAt.isNull());
     if (okIds.isNotEmpty) {
       query.where((p) => p.householdId.isNotIn(okIds));
@@ -1300,17 +1288,15 @@ class AppDatabase extends _$AppDatabase {
     }
     final householdIds = {for (final h in householdRows) h.id};
 
-    final petRows = await (
-      select(pets)..where((p) => p.householdId.isIn(householdIds))
-    ).get();
+    final petRows = await (select(
+      pets,
+    )..where((p) => p.householdId.isIn(householdIds))).get();
     final petIds = {for (final p in petRows) p.id};
 
     final eventRows = petIds.isEmpty
         ? const <Event>[]
         : await (select(events)..where(
-                (e) =>
-                    e.householdId.isIn(householdIds) &
-                    e.petId.isIn(petIds),
+                (e) => e.householdId.isIn(householdIds) & e.petId.isIn(petIds),
               ))
               .get();
 
@@ -1321,9 +1307,7 @@ class AppDatabase extends _$AppDatabase {
     final reminderRows = petIds.isEmpty
         ? const <Reminder>[]
         : await (select(reminders)..where(
-                (r) =>
-                    r.householdId.isIn(householdIds) &
-                    r.petId.isIn(petIds),
+                (r) => r.householdId.isIn(householdIds) & r.petId.isIn(petIds),
               ))
               .get();
 
@@ -1332,7 +1316,9 @@ class AppDatabase extends _$AppDatabase {
       pets: petRows,
       events: eventRows,
       reminders: reminderRows,
-      activitySubcategories: subcategoryRows.map(_activitySubcategoryFromRow).toList(),
+      activitySubcategories: subcategoryRows
+          .map(_activitySubcategoryFromRow)
+          .toList(),
     );
   }
 
@@ -1345,8 +1331,9 @@ class AppDatabase extends _$AppDatabase {
     String? forUserId,
     Set<String> excludeHouseholdIds = const <String>{},
   }) async {
-    final subcategoryRows =
-        await customSelect('SELECT * FROM activity_subcategories').get();
+    final subcategoryRows = await customSelect(
+      'SELECT * FROM activity_subcategories',
+    ).get();
     final allHouseholds = await select(households).get();
     final hasScopedUser = forUserId != null && forUserId.isNotEmpty;
     final keptHouseholds = allHouseholds.where((h) {
@@ -1366,15 +1353,15 @@ class AppDatabase extends _$AppDatabase {
             allowedHouseholdIds.contains(householdId));
     return UserSyncSnapshot(
       households: keptHouseholds,
-      pets: (await select(pets).get())
-          .where((p) => keep(p.householdId))
-          .toList(),
-      events: (await select(events).get())
-          .where((e) => keep(e.householdId))
-          .toList(),
-      reminders: (await select(reminders).get())
-          .where((r) => keep(r.householdId))
-          .toList(),
+      pets: (await select(
+        pets,
+      ).get()).where((p) => keep(p.householdId)).toList(),
+      events: (await select(
+        events,
+      ).get()).where((e) => keep(e.householdId)).toList(),
+      reminders: (await select(
+        reminders,
+      ).get()).where((r) => keep(r.householdId)).toList(),
       activitySubcategories: subcategoryRows
           .map(_activitySubcategoryFromRow)
           .where((c) => keep(c.householdId))
@@ -1393,19 +1380,17 @@ class AppDatabase extends _$AppDatabase {
         reminders: [],
       );
     }
-    final householdRows = await (
-      select(households)..where((h) => h.id.equals(householdId))
-    ).get();
-    final petRows = await (
-      select(pets)..where((p) => p.householdId.equals(householdId))
-    ).get();
+    final householdRows = await (select(
+      households,
+    )..where((h) => h.id.equals(householdId))).get();
+    final petRows = await (select(
+      pets,
+    )..where((p) => p.householdId.equals(householdId))).get();
     final petIds = {for (final p in petRows) p.id};
     final eventRows = petIds.isEmpty
         ? const <Event>[]
         : await (select(events)..where(
-                (e) =>
-                    e.householdId.equals(householdId) &
-                    e.petId.isIn(petIds),
+                (e) => e.householdId.equals(householdId) & e.petId.isIn(petIds),
               ))
               .get();
     final subcategoryRows = await customSelect(
@@ -1415,9 +1400,7 @@ class AppDatabase extends _$AppDatabase {
     final reminderRows = petIds.isEmpty
         ? const <Reminder>[]
         : await (select(reminders)..where(
-                (r) =>
-                    r.householdId.equals(householdId) &
-                    r.petId.isIn(petIds),
+                (r) => r.householdId.equals(householdId) & r.petId.isIn(petIds),
               ))
               .get();
     return UserSyncSnapshot(
@@ -1425,7 +1408,9 @@ class AppDatabase extends _$AppDatabase {
       pets: petRows,
       events: eventRows,
       reminders: reminderRows,
-      activitySubcategories: subcategoryRows.map(_activitySubcategoryFromRow).toList(),
+      activitySubcategories: subcategoryRows
+          .map(_activitySubcategoryFromRow)
+          .toList(),
     );
   }
 
@@ -1629,12 +1614,7 @@ class AppDatabase extends _$AppDatabase {
     );
     await customStatement(
       'UPDATE activity_subcategories SET name_en = ?, name_th = ?, updated_at = ? WHERE id = ?',
-      [
-        en,
-        th,
-        DateTime.now().toUtc().toIso8601String(),
-        id,
-      ],
+      [en, th, DateTime.now().toUtc().toIso8601String(), id],
     );
     _notifySubcategoryChange();
     _notifyLocalChange();
@@ -1644,11 +1624,7 @@ class AppDatabase extends _$AppDatabase {
     final now = DateTime.now().toUtc().toIso8601String();
     await customStatement(
       'UPDATE activity_subcategories SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
-      [
-        now,
-        now,
-        id,
-      ],
+      [now, now, id],
     );
     _notifySubcategoryChange();
     _notifyLocalChange();
@@ -1860,6 +1836,10 @@ class UserSyncSnapshot {
   final List<Reminder> reminders;
   final List<ActivitySubcategory> activitySubcategories;
 
-  bool get isEmpty => households.isEmpty && pets.isEmpty && events.isEmpty &&
-      reminders.isEmpty && activitySubcategories.isEmpty;
+  bool get isEmpty =>
+      households.isEmpty &&
+      pets.isEmpty &&
+      events.isEmpty &&
+      reminders.isEmpty &&
+      activitySubcategories.isEmpty;
 }

@@ -42,7 +42,9 @@ Future<bool> _isThaiLanguage() async {
 Future<void> registerHomeWidgetCallback() async {
   if (kIsWeb) return;
   try {
-    await HomeWidget.registerInteractivityCallback(homeWidgetBackgroundCallback);
+    await HomeWidget.registerInteractivityCallback(
+      homeWidgetBackgroundCallback,
+    );
   } catch (e) {
     debugPrint('HomeWidget callback registration skipped: $e');
   }
@@ -53,9 +55,15 @@ Future<void> clearHomeWidgetData() async {
   if (kIsWeb) return;
   try {
     for (final key in [
-      'account_id', 'household_id', 'household_name', 'household_ids',
-      'household_names', 'pet_id', 'pet_name',
-      'weight_label', 'next_reminder_text',
+      'account_id',
+      'household_id',
+      'household_name',
+      'household_ids',
+      'household_names',
+      'pet_id',
+      'pet_name',
+      'weight_label',
+      'next_reminder_text',
     ]) {
       await HomeWidget.saveWidgetData<String>(key, '');
     }
@@ -67,7 +75,10 @@ Future<void> clearHomeWidgetData() async {
     await HomeWidget.saveWidgetData<bool>('dinner_done', false);
     await HomeWidget.saveWidgetData<int>('snack_count', 0);
     await HomeWidget.saveWidgetData<int>('water_count', 0);
-    await HomeWidget.saveWidgetData<String>('pet_name', 'Sign in to Pet Tracker');
+    await HomeWidget.saveWidgetData<String>(
+      'pet_name',
+      'Sign in to Pet Tracker',
+    );
     await HomeWidget.saveWidgetData<String>(
       'next_reminder_text',
       'Sign in to view your pets',
@@ -111,7 +122,10 @@ Future<void> syncHomeWidgetData({
     }
     final activePets = pets.where((p) => p.passedAwayAt == null).toList();
     if (activePets.isEmpty) {
-      await HomeWidget.saveWidgetData<String>('household_id', householdId ?? '');
+      await HomeWidget.saveWidgetData<String>(
+        'household_id',
+        householdId ?? '',
+      );
       await HomeWidget.saveWidgetData<String>('pet_id', '');
       await HomeWidget.saveWidgetData<String>('pet_name', 'Pet Tracker');
       await HomeWidget.saveWidgetData<int>('pet_count', 0);
@@ -132,9 +146,8 @@ Future<void> syncHomeWidgetData({
 
     final savedPetId =
         preferredPetId ?? await HomeWidget.getWidgetData<String>('pet_id');
-    final activePet = activePets
-            .where((p) => p.id == savedPetId)
-            .firstOrNull ??
+    final activePet =
+        activePets.where((p) => p.id == savedPetId).firstOrNull ??
         activePets.first;
 
     final now = DateTime.now();
@@ -150,10 +163,10 @@ Future<void> syncHomeWidgetData({
         .toList();
 
     bool hasMealSlot(MealSlot slot) => petToday.any(
-          (e) =>
-              e.type == EventType.meal &&
-              (e.subcategoryId == slot.name || e.title.toLowerCase() == slot.name),
-        );
+      (e) =>
+          e.type == EventType.meal &&
+          (e.subcategoryId == slot.name || e.title.toLowerCase() == slot.name),
+    );
 
     final snackCount = petToday
         .where(
@@ -170,12 +183,13 @@ Future<void> syncHomeWidgetData({
     final weightVal = latestWeight?.value;
     final weightLabel = weightVal != null
         ? (weightUnit == 'lb'
-            ? '${(weightVal * 2.20462).toStringAsFixed(1)} lb'
-            : '${weightVal.toStringAsFixed(1)} kg')
+              ? '${(weightVal * 2.20462).toStringAsFixed(1)} lb'
+              : '${weightVal.toStringAsFixed(1)} kg')
         : '—';
 
-    final petReminders =
-        upcomingReminders.where((r) => r.petId == activePet.id).toList();
+    final petReminders = upcomingReminders
+        .where((r) => r.petId == activePet.id)
+        .toList();
     final nextRem = petReminders.firstOrNull ?? upcomingReminders.firstOrNull;
     final nextReminderText = nextRem == null
         ? 'All caught up'
@@ -327,9 +341,8 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
       return a.createdAt.compareTo(b.createdAt);
     });
 
-    var targetPet = activePets
-            .where((p) => p.id == savedPetId)
-            .firstOrNull ??
+    var targetPet =
+        activePets.where((p) => p.id == savedPetId).firstOrNull ??
         activePets.first;
 
     final now = DateTime.now();
@@ -337,7 +350,9 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
     if (action == 'next_pet' && activePets.length > 1) {
       final idx = activePets.indexWhere((p) => p.id == targetPet.id);
       targetPet = activePets[(idx + 1) % activePets.length];
-    } else if (action == 'breakfast' || action == 'lunch' || action == 'dinner') {
+    } else if (action == 'breakfast' ||
+        action == 'lunch' ||
+        action == 'dinner') {
       final slot = switch (action) {
         'breakfast' => MealSlot.breakfast,
         'lunch' => MealSlot.lunch,
@@ -349,7 +364,8 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
             (e) =>
                 e.petId == targetPet.id &&
                 e.type == EventType.meal &&
-                (e.subcategoryId == slot.name || e.title.toLowerCase() == slot.name),
+                (e.subcategoryId == slot.name ||
+                    e.title.toLowerCase() == slot.name),
           )
           .toList();
       if (existing.isEmpty) {
@@ -416,8 +432,9 @@ Future<void> homeWidgetBackgroundCallback(Uri? uri) async {
     }
 
     final refreshedToday = await db.watchTodayEvents(householdId).first;
-    final refreshedReminders =
-        await db.watchUpcomingReminders(householdId).first;
+    final refreshedReminders = await db
+        .watchUpcomingReminders(householdId)
+        .first;
     final latestWeight = await db.watchLatestWeight(targetPet.id).first;
 
     await syncHomeWidgetData(
@@ -463,8 +480,9 @@ Future<void> _switchWidgetHousehold({
   final currentIndex = ids.indexOf(currentHouseholdId ?? '');
   final nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % ids.length;
   final nextHouseholdId = ids[nextIndex];
-  final nextHouseholdName =
-      nextIndex < names.length ? names[nextIndex] : 'My household';
+  final nextHouseholdName = nextIndex < names.length
+      ? names[nextIndex]
+      : 'My household';
 
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString('selected_household_$accountId', nextHouseholdId);
@@ -475,8 +493,7 @@ Future<void> _switchWidgetHousehold({
     final pets = await db.watchPets(nextHouseholdId).first;
     final activePets = pets.where((pet) => pet.passedAwayAt == null).toList();
     final todayEvents = await db.watchTodayEvents(nextHouseholdId).first;
-    final reminders =
-        await db.watchUpcomingReminders(nextHouseholdId).first;
+    final reminders = await db.watchUpcomingReminders(nextHouseholdId).first;
     final latestWeight = activePets.isEmpty
         ? null
         : await db.watchLatestWeight(activePets.first.id).first;
@@ -512,8 +529,18 @@ String _formatShortDue(DateTime due, DateTime now) {
 
 String _shortMonth(int month) {
   const names = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
   return names[(month - 1).clamp(0, 11)];
 }

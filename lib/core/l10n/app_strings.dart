@@ -346,6 +346,8 @@ class AppStrings {
       : 'Sign in required to access your pets and journal';
   String get continueWithGoogle =>
       isThai ? 'ดำเนินการต่อด้วย Google' : 'Continue with Google';
+  String get continueWithApple =>
+      isThai ? 'ดำเนินการต่อด้วย Apple' : 'Continue with Apple';
   String get signInBlurb => isThai
       ? 'เข้าสู่ระบบเพื่อใช้งานบันทึกการดูแลสัตว์เลี้ยง'
       : 'Sign in to access your pet care journal.';
@@ -362,6 +364,8 @@ class AppStrings {
   String get orDivider => isThai ? 'หรือ' : 'or';
   String get signedInWithGoogle =>
       isThai ? 'เชื่อมต่อด้วย Google แล้ว' : 'Signed in with Google';
+  String get signedInWithApple =>
+      isThai ? 'เชื่อมต่อด้วย Apple แล้ว' : 'Signed in with Apple';
   String get signedInWithEmail =>
       isThai ? 'เข้าสู่ระบบด้วยอีเมลแล้ว' : 'Signed in with Email';
   String get connectGoogleForSyncTitle =>

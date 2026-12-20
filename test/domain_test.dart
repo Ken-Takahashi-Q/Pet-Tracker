@@ -17,12 +17,15 @@ void main() {
     expect(mealSlotFor(DateTime(2027, 1, 1, 23)), MealSlot.snack);
   });
 
-  test('preset subcategory IDs are unique and separate from localized names', () {
-    final ids = presets.map((preset) => preset.subcategoryId).toList();
-    expect(ids.toSet().length, ids.length);
-    expect(presetForSubcategoryId('rabies')?.nameEn, 'Rabies');
-    expect(presetForSubcategoryId('rabies')?.nameTh, 'วัคซีนพิษสุนัขบ้า');
-  });
+  test(
+    'preset subcategory IDs are unique and separate from localized names',
+    () {
+      final ids = presets.map((preset) => preset.subcategoryId).toList();
+      expect(ids.toSet().length, ids.length);
+      expect(presetForSubcategoryId('rabies')?.nameEn, 'Rabies');
+      expect(presetForSubcategoryId('rabies')?.nameTh, 'วัคซีนพิษสุนัขบ้า');
+    },
+  );
 
   test('search finds presets by keyword', () {
     expect(searchPresets('nails').first.subcategoryId, 'nail_trim');
@@ -67,60 +70,62 @@ void main() {
     expect(leapFeb, DateTime(2024, 2, 29, 9, 0));
   });
 
-  test('reminderOccursOnDay projects repeat occurrences and ignores before-start',
-      () {
-    Reminder makeReminder({
-      required DateTime nextDue,
-      DateTime? anchor,
-      int? repeatEvery,
-      String? repeatUnit,
-    }) {
-      final now = DateTime(2026, 1, 1);
-      return Reminder(
-        id: 'rem-1',
-        householdId: 'hh-1',
-        petId: 'pet-1',
-        title: 'Heartworm',
-        eventType: EventType.medication,
-        subtype: null,
-        anchor: anchor ?? nextDue,
-        repeatEvery: repeatEvery,
-        repeatUnit: repeatUnit,
-        nextDue: nextDue,
-        leadDays: 0,
-        status: ReminderStatus.active,
-        createdBy: null,
-        createdAt: now,
-        updatedAt: now,
-        deletedAt: null,
+  test(
+    'reminderOccursOnDay projects repeat occurrences and ignores before-start',
+    () {
+      Reminder makeReminder({
+        required DateTime nextDue,
+        DateTime? anchor,
+        int? repeatEvery,
+        String? repeatUnit,
+      }) {
+        final now = DateTime(2026, 1, 1);
+        return Reminder(
+          id: 'rem-1',
+          householdId: 'hh-1',
+          petId: 'pet-1',
+          title: 'Heartworm',
+          eventType: EventType.medication,
+          subtype: null,
+          anchor: anchor ?? nextDue,
+          repeatEvery: repeatEvery,
+          repeatUnit: repeatUnit,
+          nextDue: nextDue,
+          leadDays: 0,
+          status: ReminderStatus.active,
+          createdBy: null,
+          createdAt: now,
+          updatedAt: now,
+          deletedAt: null,
+        );
+      }
+
+      final weekly = makeReminder(
+        nextDue: DateTime(2026, 12, 7, 9, 0),
+        repeatEvery: 1,
+        repeatUnit: 'week',
       );
-    }
+      expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 6)), isFalse);
+      expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 7)), isTrue);
+      expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 8)), isFalse);
+      expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 14)), isTrue);
+      expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 21)), isTrue);
 
-    final weekly = makeReminder(
-      nextDue: DateTime(2026, 12, 7, 9, 0),
-      repeatEvery: 1,
-      repeatUnit: 'week',
-    );
-    expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 6)), isFalse);
-    expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 7)), isTrue);
-    expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 8)), isFalse);
-    expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 14)), isTrue);
-    expect(reminderOccursOnDay(weekly, DateTime(2026, 12, 21)), isTrue);
+      final monthly31 = makeReminder(
+        anchor: DateTime(2027, 1, 31, 9, 0),
+        nextDue: DateTime(2027, 1, 31, 9, 0),
+        repeatEvery: 1,
+        repeatUnit: 'month',
+      );
+      expect(reminderOccursOnDay(monthly31, DateTime(2027, 2, 28)), isTrue);
+      expect(reminderOccursOnDay(monthly31, DateTime(2027, 3, 31)), isTrue);
+      expect(reminderOccursOnDay(monthly31, DateTime(2027, 4, 30)), isTrue);
 
-    final monthly31 = makeReminder(
-      anchor: DateTime(2027, 1, 31, 9, 0),
-      nextDue: DateTime(2027, 1, 31, 9, 0),
-      repeatEvery: 1,
-      repeatUnit: 'month',
-    );
-    expect(reminderOccursOnDay(monthly31, DateTime(2027, 2, 28)), isTrue);
-    expect(reminderOccursOnDay(monthly31, DateTime(2027, 3, 31)), isTrue);
-    expect(reminderOccursOnDay(monthly31, DateTime(2027, 4, 30)), isTrue);
-
-    final oneOff = makeReminder(nextDue: DateTime(2026, 12, 7, 9, 0));
-    expect(reminderOccursOnDay(oneOff, DateTime(2026, 12, 7)), isTrue);
-    expect(reminderOccursOnDay(oneOff, DateTime(2026, 12, 14)), isFalse);
-  });
+      final oneOff = makeReminder(nextDue: DateTime(2026, 12, 7, 9, 0));
+      expect(reminderOccursOnDay(oneOff, DateTime(2026, 12, 7)), isTrue);
+      expect(reminderOccursOnDay(oneOff, DateTime(2026, 12, 14)), isFalse);
+    },
+  );
 
   group('weight_insights', () {
     Event makeWeightEvent({
@@ -150,35 +155,48 @@ void main() {
       );
     }
 
-    test('healthyWeightRangeFor returns species/size ranges and null for unknown',
-        () {
-      final smallDog = healthyWeightRangeFor(species: 'Dog', sizeClass: 'small');
-      expect(smallDog?.minKg, 2.0);
-      expect(smallDog?.maxKg, 10.0);
+    test(
+      'healthyWeightRangeFor returns species/size ranges and null for unknown',
+      () {
+        final smallDog = healthyWeightRangeFor(
+          species: 'Dog',
+          sizeClass: 'small',
+        );
+        expect(smallDog?.minKg, 2.0);
+        expect(smallDog?.maxKg, 10.0);
 
-      final medDog = healthyWeightRangeFor(species: 'dog', sizeClass: 'medium');
-      expect(medDog?.minKg, 10.0);
-      expect(medDog?.maxKg, 25.0);
+        final medDog = healthyWeightRangeFor(
+          species: 'dog',
+          sizeClass: 'medium',
+        );
+        expect(medDog?.minKg, 10.0);
+        expect(medDog?.maxKg, 25.0);
 
-      final largeDog = healthyWeightRangeFor(species: 'DOG', sizeClass: 'Large');
-      expect(largeDog?.minKg, 25.0);
-      expect(largeDog?.maxKg, 45.0);
+        final largeDog = healthyWeightRangeFor(
+          species: 'DOG',
+          sizeClass: 'Large',
+        );
+        expect(largeDog?.minKg, 25.0);
+        expect(largeDog?.maxKg, 45.0);
 
-      final cat = healthyWeightRangeFor(species: 'cat');
-      expect(cat?.minKg, 3.5);
-      expect(cat?.maxKg, 5.5);
+        final cat = healthyWeightRangeFor(species: 'cat');
+        expect(cat?.minKg, 3.5);
+        expect(cat?.maxKg, 5.5);
 
-      final rabbit =
-          healthyWeightRangeFor(species: 'rabbit', sizeClass: 'small');
-      expect(rabbit?.minKg, 1.0);
-      expect(rabbit?.maxKg, 2.0);
+        final rabbit = healthyWeightRangeFor(
+          species: 'rabbit',
+          sizeClass: 'small',
+        );
+        expect(rabbit?.minKg, 1.0);
+        expect(rabbit?.maxKg, 2.0);
 
-      final bird = healthyWeightRangeFor(species: 'bird', sizeClass: 'large');
-      expect(bird?.minKg, 0.4);
-      expect(bird?.maxKg, 1.2);
+        final bird = healthyWeightRangeFor(species: 'bird', sizeClass: 'large');
+        expect(bird?.minKg, 0.4);
+        expect(bird?.maxKg, 1.2);
 
-      expect(healthyWeightRangeFor(species: 'iguana'), isNull);
-    });
+        expect(healthyWeightRangeFor(species: 'iguana'), isNull);
+      },
+    );
 
     test('filterWeightEvents filters by range and sorts ascending', () {
       final refNow = DateTime(2026, 12, 11);
@@ -193,11 +211,7 @@ void main() {
           kg: 10.5,
           occurredAt: DateTime(2024, 10, 1),
         ),
-        makeWeightEvent(
-          id: 'w-6m',
-          kg: 11.8,
-          occurredAt: DateTime(2026, 6, 1),
-        ),
+        makeWeightEvent(id: 'w-6m', kg: 11.8, occurredAt: DateTime(2026, 6, 1)),
       ];
 
       final m3 = filterWeightEvents(
@@ -257,24 +271,27 @@ void main() {
     });
   });
 
-  test('sortedBreedsForSpecies sorts A-Z and ก-ฮ with Mixed and Other last', () {
-    final enDogs = sortedBreedsForSpecies('dog', isThai: false);
-    expect(enDogs.first, 'Akita');
-    expect(enDogs[enDogs.length - 2], 'Mixed / Crossbreed');
-    expect(enDogs.last, 'Other / Not listed');
+  test(
+    'sortedBreedsForSpecies sorts A-Z and ก-ฮ with Mixed and Other last',
+    () {
+      final enDogs = sortedBreedsForSpecies('dog', isThai: false);
+      expect(enDogs.first, 'Akita');
+      expect(enDogs[enDogs.length - 2], 'Mixed / Crossbreed');
+      expect(enDogs.last, 'Other / Not listed');
 
-    final thDogs = sortedBreedsForSpecies('dog', isThai: true);
-    final firstThaiDisplay = breedDisplayName(thDogs.first, isThai: true);
-    final golIndex = thDogs.indexOf('Golden Retriever');
-    final huskIndex = thDogs.indexOf('Siberian Husky');
-    expect(firstThaiDisplay, 'เกรทเดน');
-    expect(golIndex, lessThan(huskIndex));
-    expect(thDogs[thDogs.length - 2], 'Mixed / Crossbreed');
-    expect(thDogs.last, 'Other / Not listed');
+      final thDogs = sortedBreedsForSpecies('dog', isThai: true);
+      final firstThaiDisplay = breedDisplayName(thDogs.first, isThai: true);
+      final golIndex = thDogs.indexOf('Golden Retriever');
+      final huskIndex = thDogs.indexOf('Siberian Husky');
+      expect(firstThaiDisplay, 'เกรทเดน');
+      expect(golIndex, lessThan(huskIndex));
+      expect(thDogs[thDogs.length - 2], 'Mixed / Crossbreed');
+      expect(thDogs.last, 'Other / Not listed');
 
-    final enCats = sortedBreedsForSpecies('cat', isThai: false);
-    expect(enCats.first, 'Abyssinian');
-    expect(enCats[enCats.length - 2], 'Mixed');
-    expect(enCats.last, 'Other / Not listed');
-  });
+      final enCats = sortedBreedsForSpecies('cat', isThai: false);
+      expect(enCats.first, 'Abyssinian');
+      expect(enCats[enCats.length - 2], 'Mixed');
+      expect(enCats.last, 'Other / Not listed');
+    },
+  );
 }

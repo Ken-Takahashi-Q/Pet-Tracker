@@ -48,10 +48,11 @@ class _SubcategoryManagementScreenState
                 maxLength: 80,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(labelText: 'English name'),
-                validator: (value) =>
-                    value == null || value.trim().isEmpty
-                        ? (s.isThai ? 'กรุณากรอกชื่อภาษาอังกฤษ' : 'Enter an English name')
-                        : null,
+                validator: (value) => value == null || value.trim().isEmpty
+                    ? (s.isThai
+                          ? 'กรุณากรอกชื่อภาษาอังกฤษ'
+                          : 'Enter an English name')
+                    : null,
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -107,8 +108,12 @@ class _SubcategoryManagementScreenState
             SnackBar(
               content: Text(
                 error is StateError
-                    ? (s.isThai ? 'มีหมวดย่อยชื่อนี้อยู่แล้ว' : 'A subcategory with this name already exists.')
-                    : (s.isThai ? 'บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง' : 'Could not save the subcategory. Try again.'),
+                    ? (s.isThai
+                          ? 'มีหมวดย่อยชื่อนี้อยู่แล้ว'
+                          : 'A subcategory with this name already exists.')
+                    : (s.isThai
+                          ? 'บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง'
+                          : 'Could not save the subcategory. Try again.'),
               ),
             ),
           );
@@ -146,7 +151,9 @@ class _SubcategoryManagementScreenState
       ),
     );
     if (confirmed == true && mounted) {
-      await ref.read(appDatabaseProvider).softDeleteActivitySubcategory(item.id);
+      await ref
+          .read(appDatabaseProvider)
+          .softDeleteActivitySubcategory(item.id);
     }
   }
 
@@ -164,12 +171,16 @@ class _SubcategoryManagementScreenState
           child: householdAsync.when(
             loading: () => const Center(child: CircularProgressIndicator()),
             error: (error, _) => Center(
-              child: Text(s.isThai ? 'โหลดข้อมูลไม่สำเร็จ' : 'Could not load household.'),
+              child: Text(
+                s.isThai ? 'โหลดข้อมูลไม่สำเร็จ' : 'Could not load household.',
+              ),
             ),
             data: (householdId) {
-              final itemsAsync =
-                  ref.watch(activitySubcategoriesStreamProvider(_selectedType));
-              final items = itemsAsync.valueOrNull ?? const <ActivitySubcategory>[];
+              final itemsAsync = ref.watch(
+                activitySubcategoriesStreamProvider(_selectedType),
+              );
+              final items =
+                  itemsAsync.valueOrNull ?? const <ActivitySubcategory>[];
               return ListView(
                 padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
                 children: [
@@ -183,7 +194,10 @@ class _SubcategoryManagementScreenState
                         child: Text(
                           s.isThai ? 'จัดการหมวดย่อย' : 'Manage subcategories',
                           textAlign: TextAlign.center,
-                          style: AppTheme.headingStyle(fontSize: 21, color: onSurface),
+                          style: AppTheme.headingStyle(
+                            fontSize: 21,
+                            color: onSurface,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 48),
@@ -198,7 +212,9 @@ class _SubcategoryManagementScreenState
                       children: [
                         Text(
                           s.isThai ? 'ประเภทกิจกรรม' : 'Activity type',
-                          style: theme.textTheme.labelLarge?.copyWith(color: subtext),
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: subtext,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         DropdownButtonFormField<EventType>(
@@ -206,7 +222,10 @@ class _SubcategoryManagementScreenState
                           isExpanded: true,
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
-                            contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
                           ),
                           items: [
                             for (final type in EventType.values)
@@ -216,7 +235,9 @@ class _SubcategoryManagementScreenState
                               ),
                           ],
                           onChanged: (type) {
-                            if (type != null) setState(() => _selectedType = type);
+                            if (type != null) {
+                              setState(() => _selectedType = type);
+                            }
                           },
                         ),
                         const SizedBox(height: 12),
@@ -225,7 +246,9 @@ class _SubcategoryManagementScreenState
                           child: FilledButton.icon(
                             onPressed: () => _editSubcategory(householdId),
                             icon: const Icon(Icons.add_rounded),
-                            label: Text(s.isThai ? 'เพิ่มหมวดย่อย' : 'Add subcategory'),
+                            label: Text(
+                              s.isThai ? 'เพิ่มหมวดย่อย' : 'Add subcategory',
+                            ),
                           ),
                         ),
                       ],
@@ -243,7 +266,9 @@ class _SubcategoryManagementScreenState
                             ? 'ยังไม่มีหมวดย่อยที่กำหนดเองสำหรับประเภทนี้'
                             : 'No custom subcategories for this activity type yet.',
                         textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(color: subtext),
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: subtext,
+                        ),
                       ),
                     )
                   else
@@ -262,10 +287,10 @@ class _SubcategoryManagementScreenState
                                 ),
                               ),
                               subtitle: Text(
-                                s.isThai
-                                    ? items[i].nameEn
-                                    : items[i].nameTh,
-                                style: theme.textTheme.bodySmall?.copyWith(color: subtext),
+                                s.isThai ? items[i].nameEn : items[i].nameTh,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: subtext,
+                                ),
                               ),
                               trailing: Wrap(
                                 spacing: 0,
@@ -276,11 +301,15 @@ class _SubcategoryManagementScreenState
                                       householdId,
                                       existing: items[i],
                                     ),
-                                    icon: const Icon(Icons.edit_outlined, size: 19),
+                                    icon: const Icon(
+                                      Icons.edit_outlined,
+                                      size: 19,
+                                    ),
                                   ),
                                   IconButton(
                                     tooltip: s.delete,
-                                    onPressed: () => _deleteSubcategory(items[i]),
+                                    onPressed: () =>
+                                        _deleteSubcategory(items[i]),
                                     icon: Icon(
                                       Icons.delete_outline_rounded,
                                       size: 19,

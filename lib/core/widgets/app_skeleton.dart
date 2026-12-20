@@ -40,9 +40,10 @@ class _SkeletonBoxState extends State<SkeletonBox>
         : const Color(0xFF463C32).withValues(alpha: 0.10);
 
     return FadeTransition(
-      opacity: Tween<double>(begin: 0.45, end: 0.95).animate(
-        CurvedAnimation(parent: _controller, curve: Curves.easeInOut),
-      ),
+      opacity: Tween<double>(
+        begin: 0.45,
+        end: 0.95,
+      ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOut)),
       child: Container(
         width: widget.width,
         height: widget.height,
@@ -107,25 +108,17 @@ class TodayLoadingSkeleton extends StatelessWidget {
               SizedBox(height: 14),
               Row(
                 children: [
-                  Expanded(
-                    child: SkeletonBox(height: 54, borderRadius: 16),
-                  ),
+                  Expanded(child: SkeletonBox(height: 54, borderRadius: 16)),
                   SizedBox(width: 10),
-                  Expanded(
-                    child: SkeletonBox(height: 54, borderRadius: 16),
-                  ),
+                  Expanded(child: SkeletonBox(height: 54, borderRadius: 16)),
                 ],
               ),
               SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(
-                    child: SkeletonBox(height: 54, borderRadius: 16),
-                  ),
+                  Expanded(child: SkeletonBox(height: 54, borderRadius: 16)),
                   SizedBox(width: 10),
-                  Expanded(
-                    child: SkeletonBox(height: 54, borderRadius: 16),
-                  ),
+                  Expanded(child: SkeletonBox(height: 54, borderRadius: 16)),
                 ],
               ),
             ],

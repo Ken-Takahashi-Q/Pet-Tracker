@@ -223,8 +223,9 @@ class _BreedPickerFieldState extends State<BreedPickerField> {
                       _syncing = true;
                       widget.controller.value = TextEditingValue(
                         text: value,
-                        selection:
-                            TextSelection.collapsed(offset: value.length),
+                        selection: TextSelection.collapsed(
+                          offset: value.length,
+                        ),
                       );
                       _syncing = false;
                     }

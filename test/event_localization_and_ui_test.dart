@@ -59,8 +59,7 @@ void main() {
     await db.close();
   });
 
-  test('canonicalizeEventTitle and localizedEventTitle translate dynamically',
-      () {
+  test('canonicalizeEventTitle and localizedEventTitle translate dynamically', () {
     final en = AppStrings.of(AppLanguage.en);
     final th = AppStrings.of(AppLanguage.th);
 
@@ -94,12 +93,18 @@ void main() {
       title: canonicalWeight,
       value: 5.5,
     );
-    expect(localizedEventTitle(weightEvent, en, weightUnit: 'kg'),
-        'Weight: 5.5 kg');
-    expect(localizedEventTitle(weightEvent, th, weightUnit: 'kg'),
-        'น้ำหนัก: 5.5 kg');
-    expect(localizedEventTitle(weightEvent, en, weightUnit: 'lb'),
-        'Weight: 12.1 lb');
+    expect(
+      localizedEventTitle(weightEvent, en, weightUnit: 'kg'),
+      'Weight: 5.5 kg',
+    );
+    expect(
+      localizedEventTitle(weightEvent, th, weightUnit: 'kg'),
+      'น้ำหนัก: 5.5 kg',
+    );
+    expect(
+      localizedEventTitle(weightEvent, en, weightUnit: 'lb'),
+      'Weight: 12.1 lb',
+    );
 
     // Meal & Water translate in both directions (canonical or legacy title).
     final breakfast = _makeEvent(
@@ -110,10 +115,7 @@ void main() {
     expect(localizedEventTitle(breakfast, en), 'Breakfast');
     expect(localizedEventTitle(breakfast, th), 'มื้อเช้า');
 
-    final legacyWater = _makeEvent(
-      type: EventType.water,
-      title: 'Drink water',
-    );
+    final legacyWater = _makeEvent(type: EventType.water, title: 'Drink water');
     expect(localizedEventTitle(legacyWater, en), 'Drink water');
     expect(localizedEventTitle(legacyWater, th), 'ดื่มน้ำ');
 
@@ -133,324 +135,335 @@ void main() {
     expect(localizedEventTitle(customEvent, th), 'Dr. Somchai Clinic');
   });
 
-  testWidgets('AddEventSheet omits Weight & Photo and shows 6 tiles in 3x2 grid',
-      (tester) async {
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => Center(
-                child: ElevatedButton(
-                  onPressed: () => showAddEventSheet(context),
-                  child: const Text('Open add sheet'),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Open add sheet'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Vet visit'), findsOneWidget);
-    expect(find.text('Vaccine'), findsOneWidget);
-    expect(find.text('Medication'), findsOneWidget);
-    expect(find.text('Expense'), findsOneWidget);
-    expect(find.text('Milestone'), findsOneWidget);
-    expect(find.text('More'), findsOneWidget);
-
-    expect(find.text('Weight'), findsNothing);
-    expect(find.text('Photo'), findsNothing);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
-
   testWidgets(
-      'AddEventFormSheet hides ChoiceChip tick icons and allows unselecting subcategory',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 900);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    late String petId;
-    await tester.runAsync(() async {
-      final hId = await db.ensureLocalHousehold();
-      petId = await db.addPet(householdId: hId, name: 'Mochi', species: 'dog');
-    });
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => Center(
-                child: ElevatedButton(
-                  onPressed: () => showAddEventFormSheet(
-                    context,
-                    type: EventType.vaccine,
-                    initialPetId: petId,
+    'AddEventSheet omits Weight & Photo and shows 6 tiles in 3x2 grid',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showAddEventSheet(context),
+                    child: const Text('Open add sheet'),
                   ),
-                  child: const Text('Open vaccine form'),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Open vaccine form'));
-    await tester.pumpAndSettle();
-
-    // All ChoiceChips must disable the checkmark tick icon.
-    final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
-    expect(chips, isNotEmpty);
-    for (final chip in chips) {
-      expect(chip.showCheckmark, isFalse);
-    }
-
-    // Title field is removed; subcategory selection derives title automatically.
-    expect(find.text('Title'), findsNothing);
-
-    // Select 'Rabies' subcategory chip.
-    await tester.ensureVisible(find.text('Rabies'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Rabies'));
-    await tester.pumpAndSettle();
-
-    var rabiesChip = tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'Rabies'),
-    );
-    expect(rabiesChip.selected, isTrue);
-
-    // Tap 'Rabies' again to unselect it.
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Rabies'));
-    await tester.pumpAndSettle();
-
-    rabiesChip = tester.widget<ChoiceChip>(
-      find.widgetWithText(ChoiceChip, 'Rabies'),
-    );
-    expect(rabiesChip.selected, isFalse);
-
-    // Selecting 'Rabies' in Thai mode and entering a Note stores canonical 'Rabies' + note.
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(TextField).first),
-    );
-    container.read(languageProvider.notifier).setLanguage(AppLanguage.th);
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('วัคซีนพิษสุนัขบ้า'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byType(TextField).last);
-    await tester.enterText(find.byType(TextField).last, 'Right shoulder');
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('บันทึกกิจกรรม'));
-    await tester.pump();
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 50)),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-
-    final saved = await tester.runAsync(() => db.watchTimeline(petId).first);
-    expect(saved?.length, 1);
-    expect(saved?.single.subcategoryId, 'rabies');
-    expect(saved?.single.title, 'Rabies');
-    expect(saved?.single.note, 'Right shoulder');
-  });
-
-  testWidgets('TodayScreen care card fits content cleanly in EN and TH without overflow',
-      (tester) async {
-    await tester.runAsync(() async {
-      final hId = await db.ensureLocalHousehold();
-      await db.addPet(householdId: hId, name: 'Mochi', species: 'dog');
-    });
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: TodayScreen(
-              selectedPetId: null,
-              onAddTask: () {},
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Breakfast'), findsOneWidget);
-    expect(find.text('Drink water'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
-    // Switch to Thai and verify live translation without overflow.
-    final container = ProviderScope.containerOf(
-      tester.element(find.byType(TodayScreen)),
-    );
-    container.read(languageProvider.notifier).setLanguage(AppLanguage.th);
-    await tester.pumpAndSettle();
-
-    expect(find.text('มื้อเช้า'), findsOneWidget);
-    expect(find.text('ดื่มน้ำ'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
-
-  testWidgets(
-      'AddEventFormSheet picking a future date switches to Set reminder and saves one-off reminder',
-      (tester) async {
-    late String hId;
-    late String petId;
-    await tester.runAsync(() async {
-      hId = await db.ensureLocalHousehold();
-      petId = await db.addPet(householdId: hId, name: 'Mochi', species: 'dog');
-    });
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => Center(
-                child: ElevatedButton(
-                  onPressed: () => showAddEventFormSheet(
-                    context,
-                    type: EventType.vaccine,
-                    initialPetId: petId,
-                  ),
-                  child: const Text('Open vaccine form'),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Open vaccine form'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('None'), findsOneWidget);
-    expect(find.text('Daily'), findsOneWidget);
-    expect(find.text('Weekly'), findsOneWidget);
-    expect(find.text('Monthly'), findsOneWidget);
-    expect(find.text('Yearly'), findsOneWidget);
-    expect(find.text('Save event'), findsOneWidget);
-
-    await tester.ensureVisible(find.text('Today'));
-    await tester.tap(find.text('Today'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(CalendarDatePicker), findsOneWidget);
-    final now = DateTime.now();
-    final daysInMonth = DateUtils.getDaysInMonth(now.year, now.month);
-    final nextDayLabel = now.day < daysInMonth ? '${now.day + 1}' : '1';
-    if (now.day >= daysInMonth) {
-      await tester.tap(find.byTooltip('Next month'));
+      );
       await tester.pumpAndSettle();
-    }
-    await tester.tap(
-      find.descendant(
-        of: find.byType(CalendarDatePicker),
-        matching: find.text(nextDayLabel),
-      ),
-    );
-    await tester.tap(find.text('OK'));
-    await tester.pumpAndSettle();
 
-    expect(find.text('Today'), findsNothing);
-    expect(find.text('Set reminder'), findsOneWidget);
+      await tester.tap(find.text('Open add sheet'));
+      await tester.pumpAndSettle();
 
-    await tester.ensureVisible(find.text('Set reminder'));
-    await tester.tap(find.text('Set reminder'));
-    await tester.pumpAndSettle();
+      expect(find.text('Vet visit'), findsOneWidget);
+      expect(find.text('Vaccine'), findsOneWidget);
+      expect(find.text('Medication'), findsOneWidget);
+      expect(find.text('Expense'), findsOneWidget);
+      expect(find.text('Milestone'), findsOneWidget);
+      expect(find.text('More'), findsOneWidget);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
+      expect(find.text('Weight'), findsNothing);
+      expect(find.text('Photo'), findsNothing);
 
-    final reminders = await tester.runAsync(
-      () => db.watchUpcomingReminders(hId).first,
-    );
-    expect(reminders?.length, 1);
-    expect(reminders?.single.repeatEvery, isNull);
-    expect(reminders?.single.repeatUnit, isNull);
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 
   testWidgets(
-      'EditPetSheet shows icon-only re-crop badge at bottom-right of pet photo without text label',
-      (tester) async {
-    final now = DateTime.now();
-    final pet = Pet(
-      id: 'pet-1',
-      householdId: 'hh-1',
-      name: 'Mochi',
-      species: 'dog',
-      breed: null,
-      birthDate: null,
-      adoptionDate: null,
-      sizeClass: 'small',
-      foodPortion: 'medium',
-      microchip: null,
-      photoRef:
-          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC',
-      notes: null,
-      createdBy: null,
-      createdAt: now,
-      updatedAt: now,
-      deletedAt: null,
-    );
+    'AddEventFormSheet hides ChoiceChip tick icons and allows unselecting subcategory',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      late String petId;
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+      });
 
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [appDatabaseProvider.overrideWithValue(db)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Builder(
-              builder: (context) => Center(
-                child: ElevatedButton(
-                  onPressed: () => showEditPetSheet(context, pet: pet),
-                  child: const Text('Open edit'),
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showAddEventFormSheet(
+                      context,
+                      type: EventType.vaccine,
+                      initialPetId: petId,
+                    ),
+                    child: const Text('Open vaccine form'),
+                  ),
                 ),
               ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Open edit'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Open vaccine form'));
+      await tester.pumpAndSettle();
 
-    expect(find.byIcon(Icons.crop_rounded), findsOneWidget);
-    expect(
-      find.ancestor(
-        of: find.byIcon(Icons.crop_rounded),
-        matching: find.byType(Positioned),
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Re-crop'), findsNothing);
-    expect(find.text('Change photo'), findsOneWidget);
-    expect(find.text('Remove photo'), findsOneWidget);
+      // All ChoiceChips must disable the checkmark tick icon.
+      final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
+      expect(chips, isNotEmpty);
+      for (final chip in chips) {
+        expect(chip.showCheckmark, isFalse);
+      }
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
+      // Title field is removed; subcategory selection derives title automatically.
+      expect(find.text('Title'), findsNothing);
+
+      // Select 'Rabies' subcategory chip.
+      await tester.ensureVisible(find.text('Rabies'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rabies'));
+      await tester.pumpAndSettle();
+
+      var rabiesChip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Rabies'),
+      );
+      expect(rabiesChip.selected, isTrue);
+
+      // Tap 'Rabies' again to unselect it.
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Rabies'));
+      await tester.pumpAndSettle();
+
+      rabiesChip = tester.widget<ChoiceChip>(
+        find.widgetWithText(ChoiceChip, 'Rabies'),
+      );
+      expect(rabiesChip.selected, isFalse);
+
+      // Selecting 'Rabies' in Thai mode and entering a Note stores canonical 'Rabies' + note.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TextField).first),
+      );
+      container.read(languageProvider.notifier).setLanguage(AppLanguage.th);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('วัคซีนพิษสุนัขบ้า'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byType(TextField).last);
+      await tester.enterText(find.byType(TextField).last, 'Right shoulder');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('บันทึกกิจกรรม'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+
+      final saved = await tester.runAsync(() => db.watchTimeline(petId).first);
+      expect(saved?.length, 1);
+      expect(saved?.single.subcategoryId, 'rabies');
+      expect(saved?.single.title, 'Rabies');
+      expect(saved?.single.note, 'Right shoulder');
+    },
+  );
+
+  testWidgets(
+    'TodayScreen care card fits content cleanly in EN and TH without overflow',
+    (tester) async {
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        await db.addPet(householdId: hId, name: 'Mochi', species: 'dog');
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TodayScreen(selectedPetId: null, onAddTask: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Breakfast'), findsOneWidget);
+      expect(find.text('Drink water'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      // Switch to Thai and verify live translation without overflow.
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(TodayScreen)),
+      );
+      container.read(languageProvider.notifier).setLanguage(AppLanguage.th);
+      await tester.pumpAndSettle();
+
+      expect(find.text('มื้อเช้า'), findsOneWidget);
+      expect(find.text('ดื่มน้ำ'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'AddEventFormSheet picking a future date switches to Set reminder and saves one-off reminder',
+    (tester) async {
+      late String hId;
+      late String petId;
+      await tester.runAsync(() async {
+        hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showAddEventFormSheet(
+                      context,
+                      type: EventType.vaccine,
+                      initialPetId: petId,
+                    ),
+                    child: const Text('Open vaccine form'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open vaccine form'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('None'), findsOneWidget);
+      expect(find.text('Daily'), findsOneWidget);
+      expect(find.text('Weekly'), findsOneWidget);
+      expect(find.text('Monthly'), findsOneWidget);
+      expect(find.text('Yearly'), findsOneWidget);
+      expect(find.text('Save event'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Today'));
+      await tester.tap(find.text('Today'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(CalendarDatePicker), findsOneWidget);
+      final now = DateTime.now();
+      final daysInMonth = DateUtils.getDaysInMonth(now.year, now.month);
+      final nextDayLabel = now.day < daysInMonth ? '${now.day + 1}' : '1';
+      if (now.day >= daysInMonth) {
+        await tester.tap(find.byTooltip('Next month'));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(
+        find.descendant(
+          of: find.byType(CalendarDatePicker),
+          matching: find.text(nextDayLabel),
+        ),
+      );
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Today'), findsNothing);
+      expect(find.text('Set reminder'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Set reminder'));
+      await tester.tap(find.text('Set reminder'));
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+
+      final reminders = await tester.runAsync(
+        () => db.watchUpcomingReminders(hId).first,
+      );
+      expect(reminders?.length, 1);
+      expect(reminders?.single.repeatEvery, isNull);
+      expect(reminders?.single.repeatUnit, isNull);
+    },
+  );
+
+  testWidgets(
+    'EditPetSheet shows icon-only re-crop badge at bottom-right of pet photo without text label',
+    (tester) async {
+      final now = DateTime.now();
+      final pet = Pet(
+        id: 'pet-1',
+        householdId: 'hh-1',
+        name: 'Mochi',
+        species: 'dog',
+        breed: null,
+        birthDate: null,
+        adoptionDate: null,
+        sizeClass: 'small',
+        foodPortion: 'medium',
+        microchip: null,
+        photoRef: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC',
+        notes: null,
+        createdBy: null,
+        createdAt: now,
+        updatedAt: now,
+        deletedAt: null,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showEditPetSheet(context, pet: pet),
+                    child: const Text('Open edit'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open edit'));
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(Icons.crop_rounded), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: find.byIcon(Icons.crop_rounded),
+          matching: find.byType(Positioned),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Re-crop'), findsNothing);
+      expect(find.text('Change photo'), findsOneWidget);
+      expect(find.text('Remove photo'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 }

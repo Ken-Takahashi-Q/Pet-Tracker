@@ -25,7 +25,10 @@ class _InMemoryRemoteSyncAdapter implements RemoteSyncAdapter {
   }
 
   @override
-  Future<void> pushUserSnapshot(String userId, UserSyncSnapshot snapshot) async {
+  Future<void> pushUserSnapshot(
+    String userId,
+    UserSyncSnapshot snapshot,
+  ) async {
     store[userId] = snapshot;
   }
 }
@@ -35,7 +38,10 @@ class _FailingRemoteSyncAdapter implements RemoteSyncAdapter {
   Future<UserSyncSnapshot?> pullUserSnapshot(String userId) async => null;
 
   @override
-  Future<void> pushUserSnapshot(String userId, UserSyncSnapshot snapshot) async {
+  Future<void> pushUserSnapshot(
+    String userId,
+    UserSyncSnapshot snapshot,
+  ) async {
     throw StateError('push rejected');
   }
 }
@@ -45,8 +51,10 @@ void main() {
     const uid = 'fb-uid-status-ok';
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
-    final coordinator =
-        FirestoreSyncCoordinator(db: db, adapter: _InMemoryRemoteSyncAdapter());
+    final coordinator = FirestoreSyncCoordinator(
+      db: db,
+      adapter: _InMemoryRemoteSyncAdapter(),
+    );
     addTearDown(coordinator.dispose);
 
     db.currentUserId = uid;
@@ -64,8 +72,10 @@ void main() {
     const uid = 'fb-uid-status-fail';
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
-    final coordinator =
-        FirestoreSyncCoordinator(db: db, adapter: _FailingRemoteSyncAdapter());
+    final coordinator = FirestoreSyncCoordinator(
+      db: db,
+      adapter: _FailingRemoteSyncAdapter(),
+    );
     addTearDown(coordinator.dispose);
 
     db.currentUserId = uid;
@@ -78,9 +88,7 @@ void main() {
     expect(coordinator.status.value.lastSyncedAt, isNull);
   });
 
-  test(
-      'Email 1 data stays isolated from Email 2 across logout/login and restores on fresh DB',
-      () async {
+  test('Email 1 data stays isolated from Email 2 across logout/login and restores on fresh DB', () async {
     final remote = _InMemoryRemoteSyncAdapter();
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -122,7 +130,10 @@ void main() {
 
     expect(remote.store[email1]?.pets.length, 1);
     expect(remote.store[email1]?.pets.single.name, 'Mochi');
-    expect(remote.store[email1]?.activitySubcategories.single.id, vaccineCategoryId);
+    expect(
+      remote.store[email1]?.activitySubcategories.single.id,
+      vaccineCategoryId,
+    );
 
     // 2. Email 1 logs out, Email 2 logs in on the same device.
     db.currentUserId = null;
@@ -142,46 +153,53 @@ void main() {
     await db.close();
     final freshDb = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(freshDb.close);
-    final freshCoordinator =
-        FirestoreSyncCoordinator(db: freshDb, adapter: remote);
+    final freshCoordinator = FirestoreSyncCoordinator(
+      db: freshDb,
+      adapter: remote,
+    );
     addTearDown(freshCoordinator.dispose);
 
     freshDb.currentUserId = email1;
     await freshCoordinator.syncForUser(email1);
-    final restoredHousehold =
-        await freshDb.ensureLocalHousehold(ownerUserId: email1);
+    final restoredHousehold = await freshDb.ensureLocalHousehold(
+      ownerUserId: email1,
+    );
     expect(restoredHousehold, h1);
 
     final restoredPets = await freshDb.watchPets(restoredHousehold).first;
     expect(restoredPets.length, 1);
     expect(restoredPets.single.name, 'Mochi');
 
-    final restoredEvents =
-        await freshDb.watchAllTimeline(restoredHousehold).first;
+    final restoredEvents = await freshDb
+        .watchAllTimeline(restoredHousehold)
+        .first;
     expect(restoredEvents.length, 1);
     expect(restoredEvents.single.title, 'Rabies');
 
-    final restoredReminders =
-        await freshDb.watchUpcomingReminders(restoredHousehold).first;
+    final restoredReminders = await freshDb
+        .watchUpcomingReminders(restoredHousehold)
+        .first;
     expect(restoredReminders.length, 1);
     expect(restoredReminders.single.title, 'Booster');
-    final restoredCategories = await freshDb.watchActivitySubcategories(
-      restoredHousehold,
-      type: EventType.vaccine,
-    ).first;
+    final restoredCategories = await freshDb
+        .watchActivitySubcategories(restoredHousehold, type: EventType.vaccine)
+        .first;
     expect(restoredCategories.single.id, vaccineCategoryId);
     expect(restoredCategories.single.nameTh, 'วัคซีนประจำปี');
   });
 
-  test('getAllRecordsForUser strictly excludes foreign and invited household records',
-      () async {
+  test('getAllRecordsForUser strictly excludes foreign and invited household records', () async {
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
 
     // Owner 1 creates a household with a pet, event, and reminder.
     db.currentUserId = 'user-1';
     final h1 = await db.ensureLocalHousehold(ownerUserId: 'user-1');
-    final pet1 = await db.addPet(householdId: h1, name: 'Mochi', species: 'dog');
+    final pet1 = await db.addPet(
+      householdId: h1,
+      name: 'Mochi',
+      species: 'dog',
+    );
     await db.addEvent(
       householdId: h1,
       petId: pet1,
@@ -229,8 +247,7 @@ void main() {
     expect(snap3.isEmpty, isTrue);
   });
 
-  test('signOut clears local DB and user-scoped prefs while preserving device UI settings',
-      () async {
+  test('signOut clears local DB and user-scoped prefs while preserving device UI settings', () async {
     SharedPreferences.setMockInitialValues({
       'app_language': 'th',
       'theme_mode': 'dark',
@@ -287,107 +304,106 @@ void main() {
   });
 
   testWidgets(
-      'localHouseholdIdProvider waits for initial pull before creating home and TodayScreen shows skeleton while loading',
-      (tester) async {
-    GoogleFonts.config.allowRuntimeFetching = false;
-    SharedPreferences.setMockInitialValues({});
-    final pullGate = Completer<void>();
-    final remote = _GatedRemoteSyncAdapter(pullGate);
-    const userId = 'u-returning';
-    final now = DateTime(2026, 5, 1, 10, 0);
-    remote.store[userId] = UserSyncSnapshot(
-      households: [
-        Household(
-          id: 'remote-hh-1',
-          name: 'Remote Paws',
-          createdBy: userId,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      ],
-      pets: [
-        Pet(
-          id: 'remote-pet-1',
-          householdId: 'remote-hh-1',
-          name: 'Mochi',
-          species: 'dog',
-          foodPortion: 'medium',
-          createdBy: userId,
-          createdAt: now,
-          updatedAt: now,
-        ),
-      ],
-      events: const [],
-      reminders: const [],
-    );
-
-    final db = AppDatabase.forTesting(NativeDatabase.memory());
-    addTearDown(db.close);
-
-    const authUser = AuthUser(
-      id: userId,
-      email: 'u@example.com',
-      displayName: 'Ken',
-      provider: 'email',
-    );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          appDatabaseProvider.overrideWithValue(db),
-          remoteSyncAdapterProvider.overrideWithValue(remote),
-          authProvider.overrideWith((_) => _FixedAuthNotifier(authUser)),
-          householdInviteRepositoryProvider.overrideWithValue(
-            HouseholdInviteRepository(
-              remoteMemberHomesFetcher: (_) async => const [],
-            ),
+    'localHouseholdIdProvider waits for initial pull before creating home and TodayScreen shows skeleton while loading',
+    (tester) async {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      SharedPreferences.setMockInitialValues({});
+      final pullGate = Completer<void>();
+      final remote = _GatedRemoteSyncAdapter(pullGate);
+      const userId = 'u-returning';
+      final now = DateTime(2026, 5, 1, 10, 0);
+      remote.store[userId] = UserSyncSnapshot(
+        households: [
+          Household(
+            id: 'remote-hh-1',
+            name: 'Remote Paws',
+            createdBy: userId,
+            createdAt: now,
+            updatedAt: now,
           ),
         ],
-        child: MaterialApp(
-          home: Scaffold(
-            body: TodayScreen(selectedPetId: null, onAddTask: () {}),
+        pets: [
+          Pet(
+            id: 'remote-pet-1',
+            householdId: 'remote-hh-1',
+            name: 'Mochi',
+            species: 'dog',
+            foodPortion: 'medium',
+            createdBy: userId,
+            createdAt: now,
+            updatedAt: now,
+          ),
+        ],
+        events: const [],
+        reminders: const [],
+      );
+
+      final db = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      const authUser = AuthUser(
+        id: userId,
+        email: 'u@example.com',
+        displayName: 'Ken',
+        provider: 'email',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            remoteSyncAdapterProvider.overrideWithValue(remote),
+            authProvider.overrideWith((_) => _FixedAuthNotifier(authUser)),
+            householdInviteRepositoryProvider.overrideWithValue(
+              HouseholdInviteRepository(
+                remoteMemberHomesFetcher: (_) async => const [],
+              ),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TodayScreen(selectedPetId: null, onAddTask: () {}),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.pump();
-
-    // While remote pull has not resolved, skeleton is displayed and no extra
-    // empty household was created locally.
-    expect(find.byType(TodayLoadingSkeleton), findsOneWidget);
-    final rowsBeforePull = await tester.runAsync(
-      () => db.select(db.households).get(),
-    );
-    expect(rowsBeforePull, isEmpty);
-
-    // Complete pull -> remote household + pet load without creating a second home.
-    pullGate.complete();
-    for (var i = 0; i < 30; i++) {
-      await tester.pump(const Duration(milliseconds: 20));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
       );
-      if (find.byType(TodayLoadingSkeleton).evaluate().isEmpty &&
-          find.text('Mochi').evaluate().isNotEmpty) {
-        break;
+      await tester.pump();
+
+      // While remote pull has not resolved, skeleton is displayed and no extra
+      // empty household was created locally.
+      expect(find.byType(TodayLoadingSkeleton), findsOneWidget);
+      final rowsBeforePull = await tester.runAsync(
+        () => db.select(db.households).get(),
+      );
+      expect(rowsBeforePull, isEmpty);
+
+      // Complete pull -> remote household + pet load without creating a second home.
+      pullGate.complete();
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        if (find.byType(TodayLoadingSkeleton).evaluate().isEmpty &&
+            find.text('Mochi').evaluate().isNotEmpty) {
+          break;
+        }
       }
-    }
-    await tester.pumpAndSettle();
+      await tester.pumpAndSettle();
 
-    expect(find.byType(TodayLoadingSkeleton), findsNothing);
-    expect(find.text('Mochi'), findsWidgets);
-    final rowsAfterPull = await tester.runAsync(
-      () => db.select(db.households).get(),
-    );
-    expect(rowsAfterPull?.map((h) => h.id).toList(), ['remote-hh-1']);
+      expect(find.byType(TodayLoadingSkeleton), findsNothing);
+      expect(find.text('Mochi'), findsWidgets);
+      final rowsAfterPull = await tester.runAsync(
+        () => db.select(db.households).get(),
+      );
+      expect(rowsAfterPull?.map((h) => h.id).toList(), ['remote-hh-1']);
 
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-  });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 
-  test(
-      'backupNow claims unclaimed/email records for active user and excludes other Firebase UIDs',
-      () async {
+  test('backupNow claims unclaimed/email records for active user and excludes other Firebase UIDs', () async {
     final remote = _InMemoryRemoteSyncAdapter();
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -424,9 +440,7 @@ void main() {
     expect(pushed.pets.single.createdBy, activeUid);
   });
 
-  test(
-      'pull-before-push preserves newer remote edits from another device when pushing local changes',
-      () async {
+  test('pull-before-push preserves newer remote edits from another device when pushing local changes', () async {
     final remote = _InMemoryRemoteSyncAdapter();
     final db = AppDatabase.forTesting(NativeDatabase.memory());
     addTearDown(db.close);
@@ -508,7 +522,10 @@ class _GatedRemoteSyncAdapter implements RemoteSyncAdapter {
   }
 
   @override
-  Future<void> pushUserSnapshot(String userId, UserSyncSnapshot snapshot) async {
+  Future<void> pushUserSnapshot(
+    String userId,
+    UserSyncSnapshot snapshot,
+  ) async {
     store[userId] = snapshot;
   }
 }

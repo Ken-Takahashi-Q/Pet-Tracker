@@ -11,19 +11,11 @@ import 'firebase_options.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
-    DeviceOrientation.portraitUp,
-  ]);
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
+  await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await RevenueCatConfig.initialize(
     initialUserId: FirebaseAuth.instance.currentUser?.uid,
   );
   await registerHomeWidgetCallback();
-  runApp(
-    const ProviderScope(
-      child: PetTrackerApp(),
-    ),
-  );
+  runApp(const ProviderScope(child: PetTrackerApp()));
 }

@@ -13,9 +13,7 @@ class GoogleLogoMark extends StatelessWidget {
     return SizedBox(
       width: size,
       height: size,
-      child: CustomPaint(
-        painter: _GoogleLogoPainter(),
-      ),
+      child: CustomPaint(painter: _GoogleLogoPainter()),
     );
   }
 }
@@ -90,13 +88,7 @@ class _GoogleLogoPainter extends CustomPainter {
     );
 
     // Blue right-bottom arc + horizontal crossbar
-    canvas.drawArc(
-      arcRect,
-      -0.06,
-      math.pi * 0.24,
-      false,
-      arcPaint(_blue),
-    );
+    canvas.drawArc(arcRect, -0.06, math.pi * 0.24, false, arcPaint(_blue));
 
     final barPaint = Paint()
       ..color = _blue
@@ -107,7 +99,12 @@ class _GoogleLogoPainter extends CustomPainter {
     final barRight = center.dx + s * 0.48;
     canvas.drawRRect(
       RRect.fromRectAndCorners(
-        Rect.fromLTRB(center.dx - s * 0.02, barTop, barRight, barTop + barHeight),
+        Rect.fromLTRB(
+          center.dx - s * 0.02,
+          barTop,
+          barRight,
+          barTop + barHeight,
+        ),
         topRight: Radius.circular(barHeight * 0.35),
         bottomRight: Radius.circular(barHeight * 0.35),
       ),

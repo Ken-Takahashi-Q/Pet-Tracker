@@ -43,10 +43,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       return null;
     },
     routes: [
-      GoRoute(
-        path: '/',
-        builder: (context, state) => const AppShell(),
-      ),
+      GoRoute(path: '/', builder: (context, state) => const AppShell()),
       GoRoute(
         path: AppRoutes.addPet,
         pageBuilder: (context, state) => CustomTransitionPage<String>(
@@ -72,9 +69,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: AppRoutes.petProfile,
-        builder: (context, state) => PetProfileScreen(
-          petId: state.pathParameters['petId']!,
-        ),
+        builder: (context, state) =>
+            PetProfileScreen(petId: state.pathParameters['petId']!),
       ),
       GoRoute(
         path: AppRoutes.reminders,

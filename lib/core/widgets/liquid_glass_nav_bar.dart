@@ -362,11 +362,7 @@ class _GlossyPlusOrb extends StatelessWidget {
           turns: isOpen ? 0.125 : 0.0,
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeOutBack,
-          child: const Icon(
-            Icons.add_rounded,
-            size: 30,
-            color: AppColors.ink,
-          ),
+          child: const Icon(Icons.add_rounded, size: 30, color: AppColors.ink),
         ),
       ),
     );

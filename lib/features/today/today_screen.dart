@@ -35,8 +35,8 @@ const List<EventType> kAvailableTodayExtraTiles = <EventType>[
 
 final todayExtraTilesProvider =
     StateNotifierProvider<TodayExtraTilesNotifier, List<EventType>>((ref) {
-  return TodayExtraTilesNotifier();
-});
+      return TodayExtraTilesNotifier();
+    });
 
 class TodayExtraTilesNotifier extends StateNotifier<List<EventType>> {
   TodayExtraTilesNotifier() : super(const <EventType>[]) {
@@ -69,10 +69,7 @@ class TodayExtraTilesNotifier extends StateNotifier<List<EventType>> {
     }
     state = List<EventType>.unmodifiable(next);
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-      _prefsKey,
-      [for (final t in next) t.name],
-    );
+    await prefs.setStringList(_prefsKey, [for (final t in next) t.name]);
   }
 }
 
@@ -1711,7 +1708,9 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
   List<Event> _mealSlotEvents(List<Event> meals, MealSlot slot) {
     return meals
         .where(
-          (e) => e.subcategoryId == slot.name || e.title.toLowerCase() == slot.name,
+          (e) =>
+              e.subcategoryId == slot.name ||
+              e.title.toLowerCase() == slot.name,
         )
         .toList();
   }

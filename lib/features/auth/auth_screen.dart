@@ -13,6 +13,7 @@ import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/animated_interactions.dart';
 import '../../core/widgets/backup_status_line.dart';
 import '../../core/widgets/glass_surface.dart';
+import '../../core/widgets/apple_logo.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../data/remote/household_invite_service.dart';
@@ -36,6 +37,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
   bool _showEmailForm = false;
   bool _isRegisterMode = true;
   bool _obscurePassword = true;
+  String? _activeSocialProvider;
   String? _emailError;
   String? _passwordError;
   String? _resentMessage;
@@ -374,7 +376,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         PressableScale(
           onTap: auth.isLoading
               ? null
-              : () => ref.read(authProvider.notifier).signInWithGoogle(),
+              : () async {
+                  setState(() => _activeSocialProvider = 'google');
+                  try {
+                    await ref.read(authProvider.notifier).signInWithGoogle();
+                  } finally {
+                    if (mounted) setState(() => _activeSocialProvider = null);
+                  }
+                },
           child: Container(
             height: 52,
             width: double.infinity,
@@ -393,7 +402,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
               ],
             ),
             child: Center(
-              child: auth.isLoading
+              child: auth.isLoading && _activeSocialProvider != 'apple'
                   ? const SizedBox(
                       width: 22,
                       height: 22,
@@ -423,6 +432,10 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
             ),
           ),
         ),
+        if (isAppleSignInPlatform) ...[
+          const SizedBox(height: 12),
+          _buildAppleSignInButton(theme: theme, s: s, auth: auth),
+        ],
         const SizedBox(height: 14),
         Row(
           children: [
@@ -481,6 +494,76 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildAppleSignInButton({
+    required ThemeData theme,
+    required AppStrings s,
+    required AuthState auth,
+  }) {
+    final isDark = theme.brightness == Brightness.dark;
+    final bgColor = isDark ? Colors.white : Colors.black;
+    final fgColor = isDark ? Colors.black : Colors.white;
+    final showSpinner = auth.isLoading && _activeSocialProvider == 'apple';
+
+    return PressableScale(
+      key: const ValueKey('apple_sign_in_button'),
+      onTap: auth.isLoading
+          ? null
+          : () async {
+              setState(() => _activeSocialProvider = 'apple');
+              try {
+                await ref.read(authProvider.notifier).signInWithApple();
+              } finally {
+                if (mounted) setState(() => _activeSocialProvider = null);
+              }
+            },
+      child: Container(
+        height: 52,
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(26),
+          color: bgColor,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: isDark ? 0.16 : 0.22),
+              blurRadius: 14,
+              offset: const Offset(0, 5),
+            ),
+          ],
+        ),
+        child: Center(
+          child: showSpinner
+              ? SizedBox(
+                  width: 22,
+                  height: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.5,
+                    color: fgColor,
+                  ),
+                )
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppleLogoMark(size: 20, color: fgColor),
+                    const SizedBox(width: 10),
+                    Flexible(
+                      child: Text(
+                        s.continueWithApple,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTheme.headingStyle(
+                          fontSize: 16,
+                          color: fgColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ),
     );
   }
 
@@ -813,9 +896,11 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
     required Color onSurface,
     required Color subtextColor,
   }) {
-    final providerBadge = user.provider == 'email'
-        ? s.signedInWithEmail
-        : s.signedInWithGoogle;
+    final providerBadge = switch (user.provider) {
+      'email' => s.signedInWithEmail,
+      'apple' => s.signedInWithApple,
+      _ => s.signedInWithGoogle,
+    };
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
@@ -1113,17 +1198,19 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                   BackupStatusLine(s: s),
                   const SizedBox(height: 12),
                   _BackupCard(enabled: !auth.isLoading, userId: user.id),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 44,
-                    child: OutlinedButton.icon(
-                      onPressed: auth.isLoading
-                          ? null
-                          : () => _confirmUnlinkGoogle(context, ref, s),
-                      icon: const Icon(Icons.link_off_rounded, size: 18),
-                      label: Text(s.unlinkGoogleAccount),
+                  if (user.provider == 'google') ...[
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 44,
+                      child: OutlinedButton.icon(
+                        onPressed: auth.isLoading
+                            ? null
+                            : () => _confirmUnlinkGoogle(context, ref, s),
+                        icon: const Icon(Icons.link_off_rounded, size: 18),
+                        label: Text(s.unlinkGoogleAccount),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),

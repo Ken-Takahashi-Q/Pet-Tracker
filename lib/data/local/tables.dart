@@ -152,7 +152,8 @@ class Reminders extends Table {
   TextColumn get title => text()();
   TextColumn get eventType =>
       textEnum<EventType>()(); // type created on completion
-  TextColumn get subtype => text().nullable()(); // legacy SQL name; stores a stable subcategory ID
+  TextColumn get subtype =>
+      text().nullable()(); // legacy SQL name; stores a stable subcategory ID
   DateTimeColumn get anchor =>
       dateTime()(); // first due date; later dates computed from it
   IntColumn get repeatEvery => integer().nullable()(); // null = one-off

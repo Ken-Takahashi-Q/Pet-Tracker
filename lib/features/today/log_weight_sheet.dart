@@ -146,8 +146,9 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
               color: isDark
                   ? const Color(0xFF221F1C).withValues(alpha: 0.72)
                   : Colors.white.withValues(alpha: 0.68),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(32)),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(32),
+              ),
               border: Border(
                 top: BorderSide(
                   color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
@@ -172,8 +173,9 @@ class _LogWeightSheetState extends ConsumerState<_LogWeightSheet> {
                   const SizedBox(height: 14),
                   GlassSurface(
                     borderRadius: 20,
-                    borderColor:
-                        _weightError != null ? AppColors.overdue : null,
+                    borderColor: _weightError != null
+                        ? AppColors.overdue
+                        : null,
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                     child: TextField(
                       controller: _controller,
