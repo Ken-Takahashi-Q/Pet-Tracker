@@ -12,7 +12,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/auth/auth_provider.dart';
-import '../../core/billing/revenuecat_service.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/theme/theme_provider.dart';
