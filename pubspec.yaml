@@ -44,7 +44,7 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/icon/app-icon.png"
-  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_background: "#FFF9EA"
   adaptive_icon_foreground: "assets/icon/app-icon.png"
   adaptive_icon_foreground_inset: 16
   remove_alpha_ios: true
@@ -53,4 +53,3 @@ flutter:
   uses-material-design: true
   assets:
     - assets/pets/
-
