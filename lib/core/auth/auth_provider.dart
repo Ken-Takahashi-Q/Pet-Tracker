@@ -169,8 +169,11 @@ class GoogleSignInAdapter implements GoogleAuthAdapter {
     defaultValue:
         '837973006192-5aj7m5u5qat1ji140rn1o4snrrmq40l0.apps.googleusercontent.com',
   );
-  static const String _iosClientId =
-      String.fromEnvironment('GOOGLE_IOS_CLIENT_ID');
+  static const String _iosClientId = String.fromEnvironment(
+    'GOOGLE_IOS_CLIENT_ID',
+    defaultValue:
+        '837973006192-k6u1djpotmm3ki6f08h9f7avbsrosn7s.apps.googleusercontent.com',
+  );
 
   GoogleSignIn? _client;
 
