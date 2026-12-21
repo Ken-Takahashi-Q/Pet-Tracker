@@ -992,13 +992,13 @@ class _CategoryChip extends StatelessWidget {
           color: selected
               ? (isDark ? activeColor.withValues(alpha: 0.88) : activeColor)
               : (isDark
-                    ? Colors.white.withValues(alpha: 0.10)
+                    ? Colors.white.withValues(alpha: 0.16)
                     : Colors.white.withValues(alpha: 0.55)),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected
-                ? activeColor
-                : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
+                ? (isDark ? activeColor.withValues(alpha: 0.88) : activeColor)
+                : Colors.white.withValues(alpha: isDark ? 0.24 : 0.85),
           ),
         ),
         alignment: Alignment.center,
