@@ -1094,6 +1094,47 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
+  /// Sends Firebase's password-reset email for an Email/Password account.
+  /// A missing account is treated as success to avoid exposing registered emails.
+  Future<bool> sendPasswordResetEmail({required String email}) async {
+    _userActed = true;
+    await _ready;
+    if (!mounted) return false;
+
+    state = state.copyWith(isLoading: true, clearError: true);
+    try {
+      await FirebaseAuth.instance.sendPasswordResetEmail(
+        email: email.trim().toLowerCase(),
+      );
+      if (!mounted) return false;
+      state = state.copyWith(isLoading: false, clearError: true);
+      return true;
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return false;
+      if (e.code == 'user-not-found') {
+        state = state.copyWith(isLoading: false, clearError: true);
+        return true;
+      }
+      final message = switch (e.code) {
+        'invalid-email' => 'Please enter a valid email address.',
+        'too-many-requests' =>
+          'Too many attempts. Please wait a moment and try again.',
+        'network-request-failed' =>
+          'Network error. Check your connection and try again.',
+        _ => 'Could not send the reset email. Please try again.',
+      };
+      state = state.copyWith(isLoading: false, errorMessage: message);
+      return false;
+    } catch (_) {
+      if (!mounted) return false;
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: 'Could not send the reset email. Please try again.',
+      );
+      return false;
+    }
+  }
+
   Future<bool> resendVerificationEmail() async {
     await _ready;
     if (!mounted) return false;
