@@ -318,7 +318,7 @@ const presets = <Preset>[
   Preset(
     EventType.expense,
     'grooming_bill',
-    'Grooming & spa',
+    'Grooming',
     'อาบน้ำตัดขน',
     ['salon', 'bath'],
     ['อาบน้ำ', 'ตัดขน', 'สปา'],

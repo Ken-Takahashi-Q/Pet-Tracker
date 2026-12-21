@@ -5,10 +5,12 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pet_tracker/core/l10n/app_strings.dart';
 import 'package:pet_tracker/core/theme/theme_provider.dart';
+import 'package:pet_tracker/core/widgets/subcategory_chip_list.dart';
 import 'package:pet_tracker/data/local/app_database.dart';
 import 'package:pet_tracker/data/local/database_providers.dart';
 import 'package:pet_tracker/data/local/tables.dart';
 import 'package:pet_tracker/domain/event_display.dart';
+import 'package:pet_tracker/features/costs/costs_screen.dart';
 import 'package:pet_tracker/features/events/add_event_form_sheet.dart';
 import 'package:pet_tracker/features/events/add_event_sheet.dart';
 import 'package:pet_tracker/features/pets/edit_pet_sheet.dart';
@@ -217,9 +219,11 @@ void main() {
       await tester.tap(find.text('Open vaccine form'));
       await tester.pumpAndSettle();
 
-      // All ChoiceChips must disable the checkmark tick icon.
+      // Shared SubcategoryChipList is rendered for subcategories; any remaining
+      // ChoiceChips must disable the checkmark tick icon.
+      expect(find.byType(SubcategoryChipList), findsOneWidget);
+      expect(find.byType(SubcategoryChip), findsWidgets);
       final chips = tester.widgetList<ChoiceChip>(find.byType(ChoiceChip));
-      expect(chips, isNotEmpty);
       for (final chip in chips) {
         expect(chip.showCheckmark, isFalse);
       }
@@ -233,17 +237,17 @@ void main() {
       await tester.tap(find.text('Rabies'));
       await tester.pumpAndSettle();
 
-      var rabiesChip = tester.widget<ChoiceChip>(
-        find.widgetWithText(ChoiceChip, 'Rabies'),
+      var rabiesChip = tester.widget<SubcategoryChip>(
+        find.widgetWithText(SubcategoryChip, 'Rabies'),
       );
       expect(rabiesChip.selected, isTrue);
 
       // Tap 'Rabies' again to unselect it.
-      await tester.tap(find.widgetWithText(ChoiceChip, 'Rabies'));
+      await tester.tap(find.widgetWithText(SubcategoryChip, 'Rabies'));
       await tester.pumpAndSettle();
 
-      rabiesChip = tester.widget<ChoiceChip>(
-        find.widgetWithText(ChoiceChip, 'Rabies'),
+      rabiesChip = tester.widget<SubcategoryChip>(
+        find.widgetWithText(SubcategoryChip, 'Rabies'),
       );
       expect(rabiesChip.selected, isFalse);
 
@@ -275,6 +279,89 @@ void main() {
       expect(saved?.single.subcategoryId, 'rabies');
       expect(saved?.single.title, 'Rabies');
       expect(saved?.single.note, 'Right shoulder');
+    },
+  );
+
+  testWidgets(
+    'CostsScreen filter sheet uses shared SubcategoryChipList with All toggle',
+    (tester) async {
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        final petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.expense,
+          title: 'Food & treats',
+          subcategoryId: 'food_bag',
+          amountMinor: 50000,
+          currency: 'THB',
+          occurredAt: DateTime.now(),
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: CostsScreen(selectedPetId: null, onAddExpense: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.filter_alt));
+      await tester.pumpAndSettle();
+
+      // Select 'Expense' category to reveal SubcategoryChipList.
+      await tester.tap(find.text('Expense'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SubcategoryChipList), findsOneWidget);
+      var allChip = tester.widget<SubcategoryChip>(
+        find.widgetWithText(SubcategoryChip, 'All'),
+      );
+      expect(allChip.selected, isTrue);
+
+      // Toggle a preset subcategory chip: 'All' becomes unselected.
+      final foodChipFinder = find.widgetWithText(
+        SubcategoryChip,
+        'Food & treats',
+      );
+      await tester.ensureVisible(foodChipFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(foodChipFinder);
+      await tester.pumpAndSettle();
+
+      allChip = tester.widget<SubcategoryChip>(
+        find.widgetWithText(SubcategoryChip, 'All'),
+      );
+      var foodChip = tester.widget<SubcategoryChip>(foodChipFinder);
+      expect(allChip.selected, isFalse);
+      expect(foodChip.selected, isTrue);
+
+      // Tap 'All' to clear the subcategory selection.
+      await tester.tap(find.widgetWithText(SubcategoryChip, 'All'));
+      await tester.pumpAndSettle();
+
+      allChip = tester.widget<SubcategoryChip>(
+        find.widgetWithText(SubcategoryChip, 'All'),
+      );
+      foodChip = tester.widget<SubcategoryChip>(foodChipFinder);
+      expect(allChip.selected, isTrue);
+      expect(foodChip.selected, isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
     },
   );
 

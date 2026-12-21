@@ -12,6 +12,7 @@ import '../../core/widgets/app_skeleton.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/pet_avatar_art.dart';
+import '../../core/widgets/subcategory_chip_list.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
@@ -346,72 +347,23 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                                   ),
                                 )
                               else
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 4,
-                                  children: [
-                                    ChoiceChip(
-                                      label: Text(
-                                        s.isThai ? 'ทั้งหมด' : 'All',
-                                        style: theme.textTheme.labelSmall,
-                                      ),
-                                      selected: draft.isEmpty,
-                                      showCheckmark: false,
-                                      visualDensity: VisualDensity.compact,
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
-                                      selectedColor: eventTypeStyle(
-                                        selectedType,
-                                      ).tile,
-                                      onSelected: (_) =>
-                                          setSheetState(draft.clear),
-                                    ),
-                                    for (final preset in selectedPresets)
-                                      ChoiceChip(
-                                        label: Text(
-                                          preset.displayLabel(isThai: s.isThai),
-                                          style: theme.textTheme.labelSmall,
-                                        ),
-                                        selected: draft.contains(
-                                          preset.subcategoryId,
-                                        ),
-                                        showCheckmark: false,
-                                        visualDensity: VisualDensity.compact,
-                                        materialTapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        selectedColor: eventTypeStyle(
-                                          selectedType,
-                                        ).tile,
-                                        onSelected: (_) => setSheetState(() {
-                                          if (!draft.remove(
-                                            preset.subcategoryId,
-                                          )) {
-                                            draft.add(preset.subcategoryId);
-                                          }
-                                        }),
-                                      ),
-                                    for (final item
-                                        in selectedCustomSubcategories)
-                                      ChoiceChip(
-                                        label: Text(
-                                          item.displayName(isThai: s.isThai),
-                                          style: theme.textTheme.labelSmall,
-                                        ),
-                                        selected: draft.contains(item.id),
-                                        showCheckmark: false,
-                                        visualDensity: VisualDensity.compact,
-                                        materialTapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                        selectedColor: eventTypeStyle(
-                                          selectedType,
-                                        ).tile,
-                                        onSelected: (_) => setSheetState(() {
-                                          if (!draft.remove(item.id)) {
-                                            draft.add(item.id);
-                                          }
-                                        }),
-                                      ),
-                                  ],
+                                SubcategoryChipList(
+                                  presets: selectedPresets,
+                                  customSubcategories:
+                                      selectedCustomSubcategories,
+                                  selectedIds: draft,
+                                  selectedColor: eventTypeStyle(
+                                    selectedType,
+                                  ).tile,
+                                  isThai: s.isThai,
+                                  allLabel: s.isThai ? 'ทั้งหมด' : 'All',
+                                  onSelectAll: () =>
+                                      setSheetState(draft.clear),
+                                  onToggle: (id) => setSheetState(() {
+                                    if (!draft.remove(id)) {
+                                      draft.add(id);
+                                    }
+                                  }),
                                 ),
                             ],
                           ),

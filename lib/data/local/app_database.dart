@@ -696,6 +696,27 @@ class AppDatabase extends _$AppDatabase {
     _notifyLocalChange();
   }
 
+  /// Updates [occurredAt] for [event] (and any siblings sharing its [groupId]).
+  Future<List<String>> setEventGroupOccurredAt(
+    Event event,
+    DateTime occurredAt,
+  ) async {
+    final ids = <String>{event.id};
+    final groupId = event.groupId;
+    if (groupId != null) {
+      ids.addAll((await eventsInGroup(groupId)).map((e) => e.id));
+    }
+    final now = DateTime.now();
+    await (update(events)..where((e) => e.id.isIn(ids))).write(
+      EventsCompanion(
+        occurredAt: Value(occurredAt),
+        updatedAt: Value(now),
+      ),
+    );
+    _notifyLocalChange();
+    return ids.toList();
+  }
+
   /// Non-deleted events logged from the start of today onward, newest first.
   Stream<List<Event>> watchTodayEvents(String householdId) {
     final now = DateTime.now();

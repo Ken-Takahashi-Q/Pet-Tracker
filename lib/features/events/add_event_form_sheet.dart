@@ -23,6 +23,7 @@ import '../../core/widgets/pet_avatar_art.dart';
 import '../../core/widgets/pet_avatar_picker.dart';
 import '../../core/widgets/pet_photo_image.dart';
 import '../../core/widgets/subscription_modal.dart';
+import '../../core/widgets/subcategory_chip_list.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/local/tables.dart';
@@ -1101,47 +1102,14 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                               matchingCustomSubcategories.isNotEmpty) ...[
                             const SizedBox(height: 14),
                             _SheetLabel(s.eventSubcategoryLabel),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 4,
-                              children: [
-                                for (final preset in matchingPresets)
-                                  ChoiceChip(
-                                    label: Text(
-                                      preset.displayLabel(isThai: s.isThai),
-                                    ),
-                                    selected: _selectedSubcategoryIds.contains(
-                                      preset.subcategoryId,
-                                    ),
-                                    showCheckmark: false,
-                                    visualDensity: VisualDensity.compact,
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    selectedColor: typeStyle.tile,
-                                    onSelected: (_) => setState(
-                                      () => _toggleSubcategory(
-                                        preset.subcategoryId,
-                                      ),
-                                    ),
-                                  ),
-                                for (final item in matchingCustomSubcategories)
-                                  ChoiceChip(
-                                    label: Text(
-                                      item.displayName(isThai: s.isThai),
-                                    ),
-                                    selected: _selectedSubcategoryIds.contains(
-                                      item.id,
-                                    ),
-                                    showCheckmark: false,
-                                    visualDensity: VisualDensity.compact,
-                                    materialTapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    selectedColor: typeStyle.tile,
-                                    onSelected: (_) => setState(
-                                      () => _toggleSubcategory(item.id),
-                                    ),
-                                  ),
-                              ],
+                            SubcategoryChipList(
+                              presets: matchingPresets,
+                              customSubcategories: matchingCustomSubcategories,
+                              selectedIds: _selectedSubcategoryIds.toSet(),
+                              selectedColor: typeStyle.tile,
+                              isThai: s.isThai,
+                              onToggle: (id) =>
+                                  setState(() => _toggleSubcategory(id)),
                             ),
                           ],
                           if (_showsWeight) ...[

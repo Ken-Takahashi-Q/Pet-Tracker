@@ -22,6 +22,7 @@ import '../../data/local/tables.dart';
 import '../../domain/event_display.dart';
 import '../../domain/meal.dart';
 import '../events/add_event_form_sheet.dart';
+import '../events/event_detail_sheet.dart';
 import '../reminders/add_reminder_sheet.dart';
 import 'log_weight_sheet.dart';
 
@@ -94,6 +95,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   late DateTime _selectedDate;
   final Set<String> _dismissedAnniversaries = <String>{};
   final Set<String> _dismissedMemorials = <String>{};
+  final Map<String, DateTime> _completedUpcomingEventPrevDates =
+      <String, DateTime>{};
 
   @override
   void initState() {
@@ -233,6 +236,23 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     HapticFeedback.mediumImpact();
   }
 
+  Future<void> _completeUpcomingEvent(Event event) async {
+    _completedUpcomingEventPrevDates[event.id] = event.occurredAt;
+    await ref
+        .read(appDatabaseProvider)
+        .setEventGroupOccurredAt(event, DateTime.now());
+    HapticFeedback.mediumImpact();
+  }
+
+  Future<void> _uncompleteUpcomingEvent(Event event) async {
+    final prevDate = _completedUpcomingEventPrevDates.remove(event.id);
+    if (prevDate == null) return;
+    await ref
+        .read(appDatabaseProvider)
+        .setEventGroupOccurredAt(event, prevDate);
+    HapticFeedback.lightImpact();
+  }
+
   void _openReminderDetail(Reminder reminder, Pet? pet) {
     showReminderDetailSheet(
       context,
@@ -293,13 +313,64 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
         ? _minDateFor(activePet, today)
         : null;
 
-    final filteredReminders = reminders;
+    final petById = <String, Pet>{for (final p in pets) p.id: p};
+    final futureEventsByGroup = <String, List<Event>>{};
+    final upcomingEventEntries = <_ComingUpItem>[];
+    for (final event in allEvents) {
+      if (!event.occurredAt.isAfter(now) || event.reminderId != null) continue;
+      final groupId = event.groupId;
+      if (groupId != null) {
+        futureEventsByGroup.putIfAbsent(groupId, () => <Event>[]).add(event);
+      } else {
+        final pet = petById[event.petId];
+        upcomingEventEntries.add(
+          _ComingUpItem.event(
+            event: event,
+            pets: [?pet],
+            dueAt: event.occurredAt,
+          ),
+        );
+      }
+    }
+    for (final group in futureEventsByGroup.values) {
+      final first = group.first;
+      final seenPetIds = <String>{};
+      final groupPets = <Pet>[];
+      for (final e in group) {
+        if (seenPetIds.add(e.petId)) {
+          final pet = petById[e.petId];
+          if (pet != null) groupPets.add(pet);
+        }
+      }
+      upcomingEventEntries.add(
+        _ComingUpItem.event(
+          event: first,
+          pets: groupPets,
+          dueAt: first.occurredAt,
+        ),
+      );
+    }
+
+    final comingUpItems = <_ComingUpItem>[
+      for (final reminder in reminders)
+        _ComingUpItem.reminder(
+          reminder: reminder,
+          pets: [?petById[reminder.petId]],
+          dueAt: reminder.nextDue,
+        ),
+      ...upcomingEventEntries,
+    ]..sort((a, b) => a.dueAt.compareTo(b.dueAt));
+
     final horizon30 = now.add(const Duration(days: 30));
-    final upcoming30Count = filteredReminders
-        .where((r) => !r.nextDue.isAfter(horizon30))
+    final upcoming30Count = comingUpItems
+        .where((item) => !item.dueAt.isAfter(horizon30))
         .length;
     final completedToday = todayEvents
-        .where((e) => e.reminderId != null && e.note != 'Skipped')
+        .where(
+          (e) =>
+              (e.reminderId != null && e.note != 'Skipped') ||
+              _completedUpcomingEventPrevDates.containsKey(e.id),
+        )
         .toList();
 
     final todaySpecial = anniversaries
@@ -545,18 +616,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                           ),
                           const SizedBox(width: 8),
                           PressableScale(
-                            onTap: () => showAddEventFormSheet(
-                              context,
-                              type: EventType.vetVisit,
-                              initialPetId: activePet?.id,
-                              initialDate: DateTime(
-                                now.year,
-                                now.month,
-                                now.day + 1,
-                                9,
-                                0,
-                              ),
-                            ),
+                            onTap: widget.onAddTask,
                             child: GlassSurface(
                               borderRadius: 14,
                               padding: const EdgeInsets.all(8),
@@ -572,7 +632,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  if (filteredReminders.isEmpty)
+                  if (comingUpItems.isEmpty)
                     GlassSurface(
                       borderRadius: 20,
                       padding: const EdgeInsets.all(14),
@@ -592,69 +652,78 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                               ),
                             ),
                           ),
-                          TextButton(
-                            onPressed: () => showAddEventFormSheet(
-                              context,
-                              type: EventType.vetVisit,
-                              initialPetId: activePet?.id,
-                              initialDate: DateTime(
-                                now.year,
-                                now.month,
-                                now.day + 1,
-                                9,
-                                0,
-                              ),
-                            ),
-                            child: Text(s.add),
-                          ),
                         ],
                       ),
                     )
                   else
-                    for (final reminder in filteredReminders.take(5))
+                    for (final item in comingUpItems)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
-                        child: _ReminderRow(
-                          reminder: reminder,
-                          displayTitle: localizedReminderTitle(reminder, s),
-                          petName:
-                              pets
-                                  .where((p) => p.id == reminder.petId)
-                                  .map((p) => p.name)
-                                  .firstOrNull ??
-                              'Pet',
-                          dueLabel:
-                              '${s.relativeDueLabel(reminder.nextDue)} • ${formatReminderTime(context, reminder.nextDue)}',
-                          isOverdue: reminder.nextDue.isBefore(
-                            DateTime(now.year, now.month, now.day),
-                          ),
-                          onComplete: () => _completeReminder(reminder),
-                          onTap: () => _openReminderDetail(
-                            reminder,
-                            pets
-                                .where((p) => p.id == reminder.petId)
-                                .firstOrNull,
-                          ),
-                        ),
+                        child: item.reminder != null
+                            ? _ComingUpRow(
+                                pet: item.pets.firstOrNull,
+                                displayTitle: localizedReminderTitle(
+                                  item.reminder!,
+                                  s,
+                                ),
+                                petName:
+                                    item.pets.map((p) => p.name).firstOrNull ??
+                                    'Pet',
+                                dueLabel:
+                                    '${s.relativeDueLabel(item.reminder!.nextDue)} • ${formatReminderTime(context, item.reminder!.nextDue)}',
+                                isOverdue: item.reminder!.nextDue.isBefore(
+                                  DateTime(now.year, now.month, now.day),
+                                ),
+                                onComplete: () =>
+                                    _completeReminder(item.reminder!),
+                                onTap: () => _openReminderDetail(
+                                  item.reminder!,
+                                  item.pets.firstOrNull,
+                                ),
+                              )
+                            : _ComingUpRow(
+                                pet: item.pets.firstOrNull,
+                                displayTitle: localizedEventTitle(
+                                  item.event!,
+                                  s,
+                                ),
+                                petName: item.pets.isEmpty
+                                    ? 'Pet'
+                                    : item.pets.map((p) => p.name).join(', '),
+                                dueLabel:
+                                    '${s.relativeDueLabel(item.event!.occurredAt)} • ${formatReminderTime(context, item.event!.occurredAt)}',
+                                isOverdue: false,
+                                onComplete: () =>
+                                    _completeUpcomingEvent(item.event!),
+                                onTap: () => showEventDetailFlow(
+                                  context: context,
+                                  ref: ref,
+                                  event: item.event!,
+                                  petById: petById,
+                                  weightUnit: weightUnit,
+                                  fallbackPet: item.pets.firstOrNull,
+                                ),
+                              ),
                       ),
                   if (completedToday.isNotEmpty) ...[
-                    for (final done in completedToday.take(5))
+                    for (final done in completedToday)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
                         child: _CompletedReminderRow(
                           displayTitle: localizedEventTitle(done, s),
-                          petName:
-                              pets
-                                  .where((p) => p.id == done.petId)
-                                  .map((p) => p.name)
-                                  .firstOrNull ??
-                              'Pet',
+                          petName: petById[done.petId]?.name ?? 'Pet',
                           doneLabel: s.completedLabel,
                           onUncomplete: () async {
-                            await ref
-                                .read(appDatabaseProvider)
-                                .uncompleteReminderEvent(done);
-                            HapticFeedback.lightImpact();
+                            if (_completedUpcomingEventPrevDates.containsKey(
+                              done.id,
+                            )) {
+                              await _uncompleteUpcomingEvent(done);
+                            } else {
+                              await ref
+                                  .read(appDatabaseProvider)
+                                  .uncompleteReminderEvent(done);
+                              HapticFeedback.lightImpact();
+                            }
                           },
                         ),
                       ),
@@ -2190,18 +2259,44 @@ class _QuickStatTile extends StatelessWidget {
   }
 }
 
-class _ReminderRow extends StatelessWidget {
-  const _ReminderRow({
-    required this.reminder,
+class _ComingUpItem {
+  const _ComingUpItem._({
+    this.reminder,
+    this.event,
+    required this.pets,
+    required this.dueAt,
+  });
+
+  const _ComingUpItem.reminder({
+    required Reminder reminder,
+    required List<Pet> pets,
+    required DateTime dueAt,
+  }) : this._(reminder: reminder, pets: pets, dueAt: dueAt);
+
+  const _ComingUpItem.event({
+    required Event event,
+    required List<Pet> pets,
+    required DateTime dueAt,
+  }) : this._(event: event, pets: pets, dueAt: dueAt);
+
+  final Reminder? reminder;
+  final Event? event;
+  final List<Pet> pets;
+  final DateTime dueAt;
+}
+
+class _ComingUpRow extends StatelessWidget {
+  const _ComingUpRow({
     required this.displayTitle,
     required this.petName,
     required this.dueLabel,
     required this.isOverdue,
     required this.onComplete,
+    this.pet,
     this.onTap,
   });
 
-  final Reminder reminder;
+  final Pet? pet;
   final String displayTitle;
   final String petName;
   final String dueLabel;
@@ -2247,15 +2342,34 @@ class _ReminderRow extends StatelessWidget {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(
-                          petName,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant,
-                          ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            if (pet != null) ...[
+                              PetAvatarArt(
+                                species: pet!.species,
+                                photoRef: pet!.photoRef,
+                                size: 18,
+                                borderRadius: 9,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: Text(
+                                petName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     dueLabel,
                     style: theme.textTheme.labelMedium?.copyWith(

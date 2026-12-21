@@ -11,6 +11,7 @@ import 'package:pet_tracker/core/theme/app_theme.dart';
 import 'package:pet_tracker/core/theme/event_type_style.dart';
 import 'package:pet_tracker/core/theme/theme_provider.dart';
 import 'package:pet_tracker/core/widgets/breed_picker_field.dart';
+import 'package:pet_tracker/core/widgets/glass_surface.dart';
 import 'package:pet_tracker/core/widgets/google_logo.dart';
 import 'package:pet_tracker/core/widgets/liquid_glass_nav_bar.dart';
 import 'package:pet_tracker/core/widgets/pet_avatar_art.dart';
@@ -1171,6 +1172,196 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
+
+  testWidgets(
+    'TodayScreen Coming up + button invokes onAddTask and shows Cost and Photo',
+    (tester) async {
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        await db.addPet(householdId: hId, name: 'Mochi', species: 'dog');
+      });
+
+      var addTaskCalls = 0;
+      late BuildContext hostContext;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) {
+                hostContext = context;
+                return Scaffold(
+                  body: TodayScreen(
+                    selectedPetId: null,
+                    onAddTask: () {
+                      addTaskCalls++;
+                      showAddEventFormSheet(
+                        hostContext,
+                        type: EventType.expense,
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -350));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Coming up'), findsOneWidget);
+
+      // Tap the '+' button in Coming up header.
+      final comingUpHeaderRow = find
+          .ancestor(of: find.text('Coming up'), matching: find.byType(Row))
+          .first;
+      final plusIcon = find.descendant(
+        of: comingUpHeaderRow,
+        matching: find.byIcon(Icons.add),
+      );
+      await tester.ensureVisible(plusIcon);
+      await tester.pumpAndSettle();
+      await tester.tap(plusIcon);
+      await tester.pumpAndSettle();
+
+      expect(addTaskCalls, 1);
+      expect(find.text('Amount (THB)'), findsOneWidget);
+      expect(find.byIcon(Icons.add_photo_alternate_outlined), findsOneWidget);
+
+      // Close sheet.
+      Navigator.of(hostContext).pop();
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'TodayScreen Coming up displays all upcoming reminders and future events across all pets',
+    (tester) async {
+      final now = DateTime.now();
+      late String mochiId;
+      late String lunaId;
+      late String futureEventId;
+
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        mochiId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        lunaId = await db.addPet(
+          householdId: hId,
+          name: 'Luna',
+          species: 'cat',
+        );
+
+        for (var i = 1; i <= 6; i++) {
+          await db.addReminder(
+            householdId: hId,
+            petId: i.isOdd ? mochiId : lunaId,
+            title: 'Reminder $i',
+            eventType: EventType.medication,
+            nextDue: DateTime(now.year, now.month, now.day + i, 9, 0),
+          );
+        }
+
+        futureEventId = await db.addEvent(
+          householdId: hId,
+          petId: lunaId,
+          type: EventType.vetVisit,
+          title: 'Luna Future Vet',
+          occurredAt: DateTime(now.year, now.month, now.day + 2, 14, 0),
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TodayScreen(selectedPetId: mochiId, onAddTask: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final listFinder = find.byType(Scrollable).first;
+      for (var i = 1; i <= 6; i++) {
+        await tester.scrollUntilVisible(
+          find.text('Reminder $i'),
+          150,
+          scrollable: listFinder,
+        );
+        expect(find.text('Reminder $i'), findsOneWidget);
+      }
+
+      await tester.scrollUntilVisible(
+        find.text('Luna Future Vet'),
+        150,
+        scrollable: listFinder,
+      );
+      await tester.ensureVisible(find.text('Luna Future Vet'));
+      await tester.pumpAndSettle();
+      expect(find.text('Luna Future Vet'), findsOneWidget);
+
+      // Tapping a future event opens the Delete / Edit / Close detail sheet.
+      await tester.tap(find.text('Luna Future Vet'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete'), findsOneWidget);
+      expect(find.text('Edit'), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
+
+      // Edit opens the form sheet with Save changes.
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      expect(find.text('Save changes'), findsOneWidget);
+
+      Navigator.of(tester.element(find.text('Save changes'))).pop();
+      await tester.pumpAndSettle();
+
+      // The future event row uses the circular checkmark button (no event icon).
+      final eventRow = find
+          .ancestor(
+            of: find.text('Luna Future Vet'),
+            matching: find.byType(GlassSurface),
+          )
+          .first;
+      final checkIcon = find.descendant(
+        of: eventRow,
+        matching: find.byIcon(Icons.check),
+      );
+      expect(checkIcon, findsOneWidget);
+      await tester.tap(checkIcon);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Done'), findsOneWidget);
+      final updatedEvents = await tester.runAsync(
+        () => db.watchTimeline(lunaId).first,
+      );
+      final updated = updatedEvents!.singleWhere((e) => e.id == futureEventId);
+      expect(updated.occurredAt.isAfter(DateTime.now()), isFalse);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 
   testWidgets(
     'WeightInsightsCard displays range chips, healthy-range band in kg/lb, and 10%/30d alert',
