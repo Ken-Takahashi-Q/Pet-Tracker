@@ -615,7 +615,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
       _DailyHeatmapFilter.all => AppColors.secondary,
       _DailyHeatmapFilter.meals => AppColors.peach,
       _DailyHeatmapFilter.water => AppColors.petPalette[2],
-      _DailyHeatmapFilter.snacks => AppColors.butter,
+      _DailyHeatmapFilter.snacks => const Color(0xFFD9A62E),
     };
   }
 
