@@ -245,6 +245,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         if (!didPop && user == null) {
           if (auth.pendingVerificationEmail != null) {
             ref.read(authProvider.notifier).cancelPendingVerification();
+          } else if (_showForgotPassword) {
+            setState(() {
+              _showForgotPassword = false;
+              _resetEmailSent = false;
+              _emailError = null;
+            });
           } else if (_showEmailForm) {
             setState(() {
               _showEmailForm = false;
@@ -903,6 +909,24 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
             height: 1.45,
           ),
         ),
+        if (!_resetEmailSent && auth.errorMessage != null) ...[
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.overdue.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Text(
+              auth.errorMessage!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: AppColors.overdue,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
         if (_resetEmailSent) ...[
           const SizedBox(height: 10),
           Text(
