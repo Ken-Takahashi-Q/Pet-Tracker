@@ -990,7 +990,7 @@ class _CategoryChip extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
           color: selected
-              ? activeColor
+              ? (isDark ? activeColor.withValues(alpha: 0.88) : activeColor)
               : (isDark
                     ? Colors.white.withValues(alpha: 0.10)
                     : Colors.white.withValues(alpha: 0.55)),
