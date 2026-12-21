@@ -43,6 +43,7 @@ enum _CostTab { record, graph }
 class _CostsScreenState extends ConsumerState<CostsScreen> {
   _CostPeriod _period = _CostPeriod.monthly;
   _CostTab _tab = _CostTab.record;
+  bool _showDots = true;
   final Set<String> _selectedSubcategories = <String>{};
   final Set<EventType> _selectedTypes = <EventType>{};
   late DateTime _focusedMonth;
@@ -725,18 +726,30 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                monthly
-                    ? (s.isThai
-                          ? 'สะสมรายวัน เทียบเดือนก่อน'
-                          : 'Daily running total vs last month')
-                    : (s.isThai
-                          ? 'รายเดือน เทียบปีก่อน'
-                          : 'Monthly totals vs last year'),
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: subtextColor,
-                  fontWeight: FontWeight.w800,
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      monthly
+                          ? (s.isThai
+                                ? 'สะสมรายวัน เทียบเดือนก่อน'
+                                : 'Daily running total vs last month')
+                          : (s.isThai
+                                ? 'รายเดือน เทียบปีก่อน'
+                                : 'Monthly totals vs last year'),
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: subtextColor,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  _CostDotsToggleChip(
+                    label: s.weightDotsLabel,
+                    selected: _showDots,
+                    isDark: theme.brightness == Brightness.dark,
+                    onTap: () => setState(() => _showDots = !_showDots),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
               SizedBox(
@@ -789,6 +802,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                         previous: previous,
                         currentMarkerIndices: currentMarkerIndices,
                         previousMarkerIndices: previousMarkerIndices,
+                        showDots: _showDots,
                         xCount: xCount,
                         labelStep: labelStep,
                         xLabel: xLabel,
@@ -1163,10 +1177,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                   ),
                   child: GlassSurface(
                     borderRadius: 20,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
+                    padding: const EdgeInsets.all(10),
                     child: Row(
                       children: [
                         PetAvatarArt(
@@ -1560,6 +1571,60 @@ class _CostShareRow {
   );
 }
 
+class _CostDotsToggleChip extends StatelessWidget {
+  const _CostDotsToggleChip({
+    required this.label,
+    required this.selected,
+    required this.isDark,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final bool isDark;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fg = selected ? AppColors.ink : theme.colorScheme.onSurfaceVariant;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppColors.butter.withValues(alpha: 0.85)
+              : (isDark
+                    ? Colors.white.withValues(alpha: 0.08)
+                    : Colors.white.withValues(alpha: 0.45)),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected
+                ? AppColors.butter
+                : Colors.white.withValues(alpha: isDark ? 0.18 : 0.75),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.scatter_plot_rounded, size: 14, color: fg),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: fg,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _CostLegendDot extends StatelessWidget {
   const _CostLegendDot({required this.color, required this.label});
 
@@ -1735,6 +1800,7 @@ class _CostLineChartPainter extends CustomPainter {
     required this.previous,
     required this.currentMarkerIndices,
     required this.previousMarkerIndices,
+    required this.showDots,
     required this.xCount,
     required this.labelStep,
     required this.xLabel,
@@ -1748,6 +1814,7 @@ class _CostLineChartPainter extends CustomPainter {
   final List<double> previous;
   final List<int> currentMarkerIndices;
   final List<int> previousMarkerIndices;
+  final bool showDots;
   final int xCount;
   final int labelStep;
   final String Function(int) xLabel;
@@ -1885,18 +1952,20 @@ class _CostLineChartPainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round,
       );
-      for (final index in markerIndices) {
-        if (index < 0 || index >= points.length) continue;
-        final point = points[index];
-        canvas.drawCircle(point, 3.2, Paint()..color = color);
-        canvas.drawCircle(
-          point,
-          3.2,
-          Paint()
-            ..color = Colors.white.withValues(alpha: 0.92)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2,
-        );
+      if (showDots) {
+        for (final index in markerIndices) {
+          if (index < 0 || index >= points.length) continue;
+          final point = points[index];
+          canvas.drawCircle(point, 3.2, Paint()..color = color);
+          canvas.drawCircle(
+            point,
+            3.2,
+            Paint()
+              ..color = Colors.white.withValues(alpha: 0.92)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2,
+          );
+        }
       }
     }
 
