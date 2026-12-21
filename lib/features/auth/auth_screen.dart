@@ -35,8 +35,12 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
   final FocusNode _emailFocusNode = FocusNode();
 
   bool _showEmailForm = false;
+  bool _showForgotPassword = false;
+  bool _resetEmailSent = false;
   bool _isRegisterMode = true;
   bool _obscurePassword = true;
+  int _resetEmailCooldown = 0;
+  Timer? _resetEmailCooldownTimer;
   String? _activeSocialProvider;
   String? _emailError;
   String? _passwordError;
@@ -61,6 +65,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
   void dispose() {
     _verificationPollTimer?.cancel();
     _resendCooldownTimer?.cancel();
+    _resetEmailCooldownTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _emailFocusNode.removeListener(_handleEmailFocusChange);
     _emailFocusNode.dispose();
@@ -123,6 +128,55 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
         });
       }
     }
+  }
+
+  void _startResetEmailCooldown() {
+    _resetEmailCooldownTimer?.cancel();
+    setState(() => _resetEmailCooldown = 60);
+    _resetEmailCooldownTimer = Timer.periodic(const Duration(seconds: 1), (
+      timer,
+    ) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resetEmailCooldown <= 1) {
+        timer.cancel();
+        setState(() => _resetEmailCooldown = 0);
+      } else {
+        setState(() => _resetEmailCooldown -= 1);
+      }
+    });
+  }
+
+  Future<void> _submitPasswordReset() async {
+    final s = ref.read(stringsProvider);
+    final email = _emailController.text.trim();
+    if (email.isEmpty) {
+      setState(() => _emailError = s.enterEmailWarning);
+      return;
+    }
+    if (!_emailPattern.hasMatch(email)) {
+      setState(() => _emailError = s.enterValidEmailWarning);
+      return;
+    }
+    setState(() {
+      _emailError = null;
+      _resetEmailSent = false;
+    });
+    final ok = await ref
+        .read(authProvider.notifier)
+        .sendPasswordResetEmail(email: email);
+    if (!mounted) return;
+    if (ok) {
+      setState(() => _resetEmailSent = true);
+      _startResetEmailCooldown();
+    }
+  }
+
+  Future<void> _resendPasswordResetEmail() async {
+    if (_resetEmailCooldown > 0) return;
+    await _submitPasswordReset();
   }
 
   Future<void> _submitEmailAuth() async {
@@ -268,6 +322,14 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                                 s: s,
                                 auth: auth,
                                 email: pendingEmail,
+                                onSurface: onSurface,
+                                subtextColor: subtextColor,
+                              )
+                            : _showForgotPassword
+                            ? _buildForgotPasswordStep(
+                                theme: theme,
+                                s: s,
+                                auth: auth,
                                 onSurface: onSurface,
                                 subtextColor: subtextColor,
                               )
@@ -693,6 +755,31 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
           ),
         ),
         InlineFieldError(message: _passwordError),
+        if (!_isRegisterMode) ...[
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: auth.isLoading
+                  ? null
+                  : () => setState(() {
+                      _showForgotPassword = true;
+                      _resetEmailSent = false;
+                      _emailError = null;
+                    }),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.secondary,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              child: Text(
+                s.forgotPassword,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 18),
         PressableScale(
           onTap: auth.isLoading ? null : _submitEmailAuth,
@@ -734,6 +821,189 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
             ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _buildForgotPasswordStep({
+    required ThemeData theme,
+    required AppStrings s,
+    required AuthState auth,
+    required Color onSurface,
+    required Color subtextColor,
+  }) {
+    return Column(
+      key: const ValueKey('auth_forgot_password_step'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            PressableScale(
+              onTap: () => setState(() {
+                _showForgotPassword = false;
+                _resetEmailSent = false;
+                _emailError = null;
+              }),
+              child: GlassSurface(
+                borderRadius: 18,
+                child: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Center(
+                    child: Icon(Icons.chevron_left, size: 20, color: onSurface),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              child: Text(
+                s.resetPasswordTitle,
+                textAlign: TextAlign.center,
+                style: AppTheme.headingStyle(fontSize: 20, color: onSurface),
+              ),
+            ),
+            const SizedBox(width: 36),
+          ],
+        ),
+        const SizedBox(height: 22),
+        Center(
+          child: Container(
+            width: 68,
+            height: 68,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: AppColors.peach.withValues(alpha: 0.25),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.8),
+                width: 2,
+              ),
+            ),
+            child: Icon(
+              _resetEmailSent
+                  ? Icons.mark_email_read_outlined
+                  : Icons.lock_reset_rounded,
+              size: 30,
+              color: onSurface,
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          _resetEmailSent ? s.resetEmailSentTitle : s.resetPasswordTitle,
+          textAlign: TextAlign.center,
+          style: AppTheme.headingStyle(fontSize: 23, color: onSurface),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _resetEmailSent ? s.resetEmailSentBody : s.resetPasswordSubtitle,
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: subtextColor,
+            height: 1.45,
+          ),
+        ),
+        if (_resetEmailSent) ...[
+          const SizedBox(height: 10),
+          Text(
+            _emailController.text.trim(),
+            textAlign: TextAlign.center,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: onSurface,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            s.checkSpamFolder,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: subtextColor),
+          ),
+        ] else ...[
+          const SizedBox(height: 22),
+          GlassSurface(
+            borderRadius: 16,
+            borderColor: _emailError != null ? AppColors.overdue : null,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: TextField(
+              controller: _emailController,
+              keyboardType: TextInputType.emailAddress,
+              textInputAction: TextInputAction.done,
+              autofillHints: const [AutofillHints.email],
+              onChanged: (_) {
+                if (_emailError != null) setState(() => _emailError = null);
+              },
+              onSubmitted: (_) =>
+                  auth.isLoading ? null : _submitPasswordReset(),
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                labelText: s.emailLabel,
+                hintText: s.emailHint,
+              ),
+            ),
+          ),
+          InlineFieldError(message: _emailError),
+        ],
+        const SizedBox(height: 22),
+        PressableScale(
+          onTap: auth.isLoading
+              ? null
+              : _resetEmailSent
+              ? () => setState(() {
+                  _showForgotPassword = false;
+                  _resetEmailSent = false;
+                  _isRegisterMode = false;
+                })
+              : _submitPasswordReset,
+          child: Container(
+            height: 52,
+            width: double.infinity,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(26),
+              gradient: const LinearGradient(
+                colors: [AppColors.ctaStart, AppColors.ctaEnd],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: const Color(0xFFC86E50).withValues(alpha: 0.24),
+                  blurRadius: 14,
+                  offset: const Offset(0, 5),
+                ),
+              ],
+            ),
+            child: Center(
+              child: auth.isLoading
+                  ? const SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: AppColors.ink,
+                      ),
+                    )
+                  : Text(
+                      _resetEmailSent ? s.backToSignIn : s.sendResetLink,
+                      style: AppTheme.headingStyle(
+                        fontSize: 16,
+                        color: AppColors.ink,
+                      ),
+                    ),
+            ),
+          ),
+        ),
+        if (_resetEmailSent) ...[
+          const SizedBox(height: 10),
+          TextButton(
+            onPressed: auth.isLoading || _resetEmailCooldown > 0
+                ? null
+                : _resendPasswordResetEmail,
+            child: Text(
+              _resetEmailCooldown > 0
+                  ? s.resendResetEmailIn(_resetEmailCooldown)
+                  : s.resendResetEmail,
+            ),
+          ),
+        ],
       ],
     );
   }
