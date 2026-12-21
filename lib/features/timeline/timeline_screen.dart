@@ -340,7 +340,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               child: _CategoryChip(
                 label: s.allMonths,
                 selected: activeMonth == null,
-                selectedColor: AppColors.peach.withValues(alpha: 0.38),
+                selectedColor: AppColors.peach,
                 horizontalPadding: 8,
                 onTap: () => setState(() => _selectedMonth = null),
               ),
@@ -350,7 +350,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               child: _CategoryChip(
                 label: s.thisMonth,
                 selected: isThisMonthSelected,
-                selectedColor: AppColors.peach.withValues(alpha: 0.38),
+                selectedColor: AppColors.peach,
                 horizontalPadding: 8,
                 onTap: () => setState(() => _selectedMonth = currentMonth),
               ),
@@ -362,7 +362,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                     ? '${s.shortMonthName(activeMonth.month)} ${activeMonth.year} ▾'
                     : '${s.selectMonth} ▾',
                 selected: isCustomMonthSelected,
-                selectedColor: AppColors.peach.withValues(alpha: 0.38),
+                selectedColor: AppColors.peach,
                 horizontalPadding: 8,
                 onTap: () => _pickFilterMonth(s, availableMonths),
               ),
@@ -615,7 +615,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
       _DailyHeatmapFilter.all => AppColors.secondary,
       _DailyHeatmapFilter.meals => AppColors.peach,
       _DailyHeatmapFilter.water => AppColors.petPalette[2],
-      _DailyHeatmapFilter.snacks => AppColors.butter,
+      _DailyHeatmapFilter.snacks => const Color(0xFFD9A62E),
     };
   }
 
@@ -668,7 +668,9 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                   child: _CategoryChip(
                     label: item.$2,
                     selected: _filter == item.$1,
-                    selectedColor: _accentForFilter(item.$1),
+                    selectedColor: item.$1 == _DailyHeatmapFilter.snacks && !isDark
+                        ? const Color(0xFFD8B85C)
+                        : _accentForFilter(item.$1),
                     horizontalPadding: 8,
                     onTap: () => setState(() => _filter = item.$1),
                   ),
@@ -982,7 +984,9 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final activeColor = selectedColor ?? AppColors.peach;
+    final activeColor = selectedColor == null
+        ? AppColors.peach
+        : Color.lerp(selectedColor!, Colors.white, isDark ? 0.42 : 0.22)!;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -992,13 +996,13 @@ class _CategoryChip extends StatelessWidget {
           color: selected
               ? activeColor
               : (isDark
-                    ? Colors.white.withValues(alpha: 0.10)
+                    ? Colors.white.withValues(alpha: 0.16)
                     : Colors.white.withValues(alpha: 0.55)),
           borderRadius: BorderRadius.circular(18),
           border: Border.all(
             color: selected
-                ? activeColor
-                : Colors.white.withValues(alpha: isDark ? 0.20 : 0.85),
+                ? (isDark ? activeColor.withValues(alpha: 0.88) : activeColor)
+                : Colors.white.withValues(alpha: isDark ? 0.24 : 0.85),
           ),
         ),
         alignment: Alignment.center,

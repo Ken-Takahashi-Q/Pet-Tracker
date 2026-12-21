@@ -46,6 +46,7 @@ class PetFilterBar extends StatelessWidget {
             return _PetChip(
               label: allPetsLabel,
               selected: selectedPetId == null,
+              horizontalPadding: 14,
               onTap: () => onSelected(null),
             );
           }
@@ -69,39 +70,38 @@ class _PetChip extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.pet,
+    this.horizontalPadding = 14,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Pet? pet;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final chipContent = SizedBox(
-      height: 36,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (pet != null) ...[
-            PetAvatarArt(
-              species: pet!.species,
-              photoRef: pet!.photoRef,
-              size: 20,
-              borderRadius: 10,
-            ),
-            const SizedBox(width: 6),
-          ],
-          Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: selected ? AppColors.ink : theme.colorScheme.onSurface,
-            ),
+    final chipContent = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (pet != null) ...[
+          PetAvatarArt(
+            species: pet!.species,
+            photoRef: pet!.photoRef,
+            size: 20,
+            borderRadius: 10,
           ),
+          const SizedBox(width: 6),
         ],
-      ),
+        Text(
+          label,
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: selected ? AppColors.ink : theme.colorScheme.onSurface,
+          ),
+        ),
+      ],
     );
 
     if (selected) {
@@ -109,7 +109,7 @@ class _PetChip extends StatelessWidget {
         onTap: onTap,
         child: Container(
           height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             gradient: const LinearGradient(
@@ -133,7 +133,7 @@ class _PetChip extends StatelessWidget {
         borderRadius: 18,
         blurSigma: 18,
         showSpecularRim: false,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.all(8),
         child: chipContent,
       ),
     );
