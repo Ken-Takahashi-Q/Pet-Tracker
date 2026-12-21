@@ -46,6 +46,7 @@ class PetFilterBar extends StatelessWidget {
             return _PetChip(
               label: allPetsLabel,
               selected: selectedPetId == null,
+              horizontalPadding: 14,
               onTap: () => onSelected(null),
             );
           }
@@ -69,12 +70,14 @@ class _PetChip extends StatelessWidget {
     required this.selected,
     required this.onTap,
     this.pet,
+    this.horizontalPadding = 14,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
   final Pet? pet;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -109,7 +112,7 @@ class _PetChip extends StatelessWidget {
         onTap: onTap,
         child: Container(
           height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             gradient: const LinearGradient(
