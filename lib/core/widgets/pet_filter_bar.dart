@@ -79,11 +79,9 @@ class _PetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final chipContent = SizedBox(
-      height: 36,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+    final chipContent = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
           if (pet != null) ...[
             PetAvatarArt(
               species: pet!.species,
@@ -100,16 +98,14 @@ class _PetChip extends StatelessWidget {
               color: selected ? AppColors.ink : theme.colorScheme.onSurface,
             ),
           ),
-        ],
-      ),
+      ],
     );
 
     if (selected) {
       return GestureDetector(
         onTap: onTap,
         child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             gradient: const LinearGradient(
@@ -133,7 +129,7 @@ class _PetChip extends StatelessWidget {
         borderRadius: 18,
         blurSigma: 18,
         showSpecularRim: false,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.all(8),
         child: chipContent,
       ),
     );
