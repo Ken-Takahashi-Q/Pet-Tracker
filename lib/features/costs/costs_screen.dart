@@ -758,6 +758,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                   builder: (_, constraints) => GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTapDown: (details) {
+                      if (!_showDots) return;
                       const leftInset = 40.0;
                       const rightInset = 10.0;
                       final plotWidth = constraints.maxWidth;
@@ -1838,13 +1839,14 @@ class _CostLineChartPainter extends CustomPainter {
     return 10 * mag;
   }
 
-  static String _compactBaht(double minor) {
-    final baht = minor / 100;
-    if (baht >= 1000) {
-      final k = baht / 1000;
-      return '${k.toStringAsFixed(k == k.roundToDouble() ? 0 : 1)}k';
+  static String _formatBahtAxis(double minor) {
+    final value = (minor / 100).round().toString();
+    final buffer = StringBuffer();
+    for (var i = 0; i < value.length; i++) {
+      if (i > 0 && (value.length - i) % 3 == 0) buffer.write(',');
+      buffer.write(value[i]);
     }
-    return baht.round().toString();
+    return buffer.toString();
   }
 
   void _text(
@@ -1874,7 +1876,7 @@ class _CostLineChartPainter extends CustomPainter {
     const left = 40.0;
     const right = 10.0;
     const top = 10.0;
-    const bottom = 24.0;
+    const bottom = 48.0;
     final w = size.width - left - right;
     final h = size.height - top - bottom;
     if (w <= 0 || h <= 0 || xCount <= 0) return;
@@ -1896,7 +1898,7 @@ class _CostLineChartPainter extends CustomPainter {
       canvas.drawLine(Offset(left, y), Offset(left + w, y), gridPaint);
       _text(
         canvas,
-        _compactBaht(niceMax * i / 4),
+        _formatBahtAxis(niceMax * i / 4),
         Offset(left - 6, y - 6),
         centered: false,
         rightAligned: true,
@@ -1984,7 +1986,18 @@ class _CostLineChartPainter extends CustomPainter {
     );
 
     for (var i = 0; i < xCount; i += labelStep) {
-      _text(canvas, xLabel(i), Offset(xAt(i), top + h + 6), centered: true);
+      final labelPainter = TextPainter(
+        text: TextSpan(
+          text: xLabel(i),
+          style: TextStyle(color: textColor, fontSize: 10),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      canvas.save();
+      canvas.translate(xAt(i), top + h + 7);
+      canvas.rotate(-0.7853981633974483);
+      labelPainter.paint(canvas, Offset(-labelPainter.width, 0));
+      canvas.restore();
     }
   }
 
