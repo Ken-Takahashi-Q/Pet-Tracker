@@ -668,7 +668,9 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                   child: _CategoryChip(
                     label: item.$2,
                     selected: _filter == item.$1,
-                    selectedColor: _accentForFilter(item.$1),
+                    selectedColor: item.$1 == _DailyHeatmapFilter.snacks && !isDark
+                        ? const Color(0xFFD8B85C)
+                        : _accentForFilter(item.$1),
                     horizontalPadding: 8,
                     onTap: () => setState(() => _filter = item.$1),
                   ),

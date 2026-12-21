@@ -82,29 +82,26 @@ class _PetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final chipContent = SizedBox(
-      height: 36,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (pet != null) ...[
-            PetAvatarArt(
-              species: pet!.species,
-              photoRef: pet!.photoRef,
-              size: 20,
-              borderRadius: 10,
-            ),
-            const SizedBox(width: 6),
-          ],
-          Text(
-            label,
-            style: theme.textTheme.labelLarge?.copyWith(
-              fontWeight: FontWeight.w700,
-              color: selected ? AppColors.ink : theme.colorScheme.onSurface,
-            ),
+    final chipContent = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (pet != null) ...[
+          PetAvatarArt(
+            species: pet!.species,
+            photoRef: pet!.photoRef,
+            size: 20,
+            borderRadius: 10,
           ),
+          const SizedBox(width: 6),
         ],
-      ),
+        Text(
+          label,
+          style: theme.textTheme.labelLarge?.copyWith(
+            fontWeight: FontWeight.w700,
+            color: selected ? AppColors.ink : theme.colorScheme.onSurface,
+          ),
+        ),
+      ],
     );
 
     if (selected) {
@@ -136,7 +133,7 @@ class _PetChip extends StatelessWidget {
         borderRadius: 18,
         blurSigma: 18,
         showSpecularRim: false,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.all(8),
         child: chipContent,
       ),
     );
