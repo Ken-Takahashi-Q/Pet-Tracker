@@ -355,6 +355,29 @@ class AppStrings {
   String get emailHint => 'you@example.com';
   String get passwordLabel => isThai ? 'รหัสผ่าน' : 'Password';
   String get passwordHint => isThai ? 'กรอกรหัสผ่าน' : 'Enter password';
+  String get forgotPassword =>
+      isThai ? 'ลืมรหัสผ่าน?' : 'Forgot password?';
+  String get resetPasswordTitle =>
+      isThai ? 'รีเซ็ตรหัสผ่าน' : 'Reset password';
+  String get resetPasswordSubtitle => isThai
+      ? 'กรอกอีเมลที่ใช้สมัครสมาชิก เราจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ให้คุณ'
+      : 'Enter the email address linked to your account and we’ll send you a link to reset your password.';
+  String get sendResetLink =>
+      isThai ? 'ส่งลิงก์รีเซ็ตรหัสผ่าน' : 'Send reset link';
+  String get resetEmailSentTitle =>
+      isThai ? 'ตรวจสอบอีเมลของคุณ' : 'Check your email';
+  String get resetEmailSentBody => isThai
+      ? 'หากอีเมลนี้มีบัญชีอยู่ ระบบจะส่งลิงก์รีเซ็ตรหัสผ่านไปให้ กรุณาตรวจสอบกล่องข้อความ'
+      : 'If an account exists for this email, a password reset link will be sent. Please check your inbox.';
+  String get checkSpamFolder => isThai
+      ? 'หากไม่พบอีเมล กรุณาตรวจสอบ Spam หรือ Junk'
+      : 'If you don’t see the email, check your Spam or Junk folder.';
+  String get resendResetEmail =>
+      isThai ? 'ส่งอีเมลอีกครั้ง' : 'Resend email';
+  String resendResetEmailIn(int seconds) =>
+      isThai ? 'ส่งอีกครั้งได้ใน $seconds วินาที' : 'Resend in $seconds seconds';
+  String get backToSignIn =>
+      isThai ? 'กลับไปเข้าสู่ระบบ' : 'Back to sign in';
   String get signInWithEmail =>
       isThai ? 'เข้าสู่ระบบด้วยอีเมล' : 'Sign in with Email';
   String get useEmailToRegister =>
