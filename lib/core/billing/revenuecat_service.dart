@@ -12,7 +12,7 @@ import '../auth/auth_provider.dart';
 /// Defaults to `true`; pass `--dart-define=ENABLE_BILLING=false` to disable checkout.
 const bool kBillingPurchaseEnabled = bool.fromEnvironment(
   'ENABLE_BILLING',
-  defaultValue: true,
+  defaultValue: false,
 );
 
 /// RevenueCat entitlement identifier configured in the dashboard.
