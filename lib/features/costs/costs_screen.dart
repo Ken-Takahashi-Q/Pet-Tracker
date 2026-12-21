@@ -804,6 +804,7 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
                         currentMarkerIndices: currentMarkerIndices,
                         previousMarkerIndices: previousMarkerIndices,
                         showDots: _showDots,
+                        rotateXLabels: !monthly,
                         xCount: xCount,
                         labelStep: labelStep,
                         xLabel: xLabel,
@@ -1802,6 +1803,7 @@ class _CostLineChartPainter extends CustomPainter {
     required this.currentMarkerIndices,
     required this.previousMarkerIndices,
     required this.showDots,
+    required this.rotateXLabels,
     required this.xCount,
     required this.labelStep,
     required this.xLabel,
@@ -1816,6 +1818,7 @@ class _CostLineChartPainter extends CustomPainter {
   final List<int> currentMarkerIndices;
   final List<int> previousMarkerIndices;
   final bool showDots;
+  final bool rotateXLabels;
   final int xCount;
   final int labelStep;
   final String Function(int) xLabel;
@@ -1876,7 +1879,7 @@ class _CostLineChartPainter extends CustomPainter {
     const left = 40.0;
     const right = 10.0;
     const top = 10.0;
-    const bottom = 48.0;
+    final bottom = rotateXLabels ? 48.0 : 24.0;
     final w = size.width - left - right;
     final h = size.height - top - bottom;
     if (w <= 0 || h <= 0 || xCount <= 0) return;
@@ -1986,6 +1989,10 @@ class _CostLineChartPainter extends CustomPainter {
     );
 
     for (var i = 0; i < xCount; i += labelStep) {
+      if (!rotateXLabels) {
+        _text(canvas, xLabel(i), Offset(xAt(i), top + h + 6), centered: true);
+        continue;
+      }
       final labelPainter = TextPainter(
         text: TextSpan(
           text: xLabel(i),
