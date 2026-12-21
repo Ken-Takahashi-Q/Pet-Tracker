@@ -340,7 +340,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               child: _CategoryChip(
                 label: s.allMonths,
                 selected: activeMonth == null,
-                selectedColor: AppColors.peach.withValues(alpha: 0.38),
+                selectedColor: AppColors.peach,
                 horizontalPadding: 8,
                 onTap: () => setState(() => _selectedMonth = null),
               ),
@@ -350,7 +350,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
               child: _CategoryChip(
                 label: s.thisMonth,
                 selected: isThisMonthSelected,
-                selectedColor: AppColors.peach.withValues(alpha: 0.38),
+                selectedColor: AppColors.peach,
                 horizontalPadding: 8,
                 onTap: () => setState(() => _selectedMonth = currentMonth),
               ),
@@ -362,7 +362,7 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
                     ? '${s.shortMonthName(activeMonth.month)} ${activeMonth.year} ▾'
                     : '${s.selectMonth} ▾',
                 selected: isCustomMonthSelected,
-                selectedColor: AppColors.peach.withValues(alpha: 0.38),
+                selectedColor: AppColors.peach,
                 horizontalPadding: 8,
                 onTap: () => _pickFilterMonth(s, availableMonths),
               ),
@@ -982,7 +982,9 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    final activeColor = selectedColor ?? AppColors.peach;
+    final activeColor = selectedColor == null
+        ? AppColors.peach
+        : Color.lerp(selectedColor!, Colors.white, isDark ? 0.42 : 0.22)!;
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
@@ -990,7 +992,7 @@ class _CategoryChip extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
         decoration: BoxDecoration(
           color: selected
-              ? (isDark ? activeColor.withValues(alpha: 0.88) : activeColor)
+              ? activeColor
               : (isDark
                     ? Colors.white.withValues(alpha: 0.16)
                     : Colors.white.withValues(alpha: 0.55)),
