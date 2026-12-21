@@ -355,10 +355,8 @@ class AppStrings {
   String get emailHint => 'you@example.com';
   String get passwordLabel => isThai ? 'รหัสผ่าน' : 'Password';
   String get passwordHint => isThai ? 'กรอกรหัสผ่าน' : 'Enter password';
-  String get forgotPassword =>
-      isThai ? 'ลืมรหัสผ่าน?' : 'Forgot password?';
-  String get resetPasswordTitle =>
-      isThai ? 'รีเซ็ตรหัสผ่าน' : 'Reset password';
+  String get forgotPassword => isThai ? 'ลืมรหัสผ่าน?' : 'Forgot password?';
+  String get resetPasswordTitle => isThai ? 'รีเซ็ตรหัสผ่าน' : 'Reset password';
   String get resetPasswordSubtitle => isThai
       ? 'กรอกอีเมลที่ใช้สมัครสมาชิก เราจะส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ให้คุณ'
       : 'Enter the email address linked to your account and we’ll send you a link to reset your password.';
@@ -372,16 +370,15 @@ class AppStrings {
   String get checkSpamFolder => isThai
       ? 'หากไม่พบอีเมล กรุณาตรวจสอบ Spam หรือ Junk'
       : 'If you don’t see the email, check your Spam or Junk folder.';
-  String get resendResetEmail =>
-      isThai ? 'ส่งอีเมลอีกครั้ง' : 'Resend email';
-  String resendResetEmailIn(int seconds) =>
-      isThai ? 'ส่งอีกครั้งได้ใน $seconds วินาที' : 'Resend in $seconds seconds';
-  String get backToSignIn =>
-      isThai ? 'กลับไปเข้าสู่ระบบ' : 'Back to sign in';
+  String get resendResetEmail => isThai ? 'ส่งอีเมลอีกครั้ง' : 'Resend email';
+  String resendResetEmailIn(int seconds) => isThai
+      ? 'ส่งอีกครั้งได้ใน $seconds วินาที'
+      : 'Resend in $seconds seconds';
+  String get backToSignIn => isThai ? 'กลับไปเข้าสู่ระบบ' : 'Back to sign in';
   String get signInWithEmail =>
       isThai ? 'เข้าสู่ระบบด้วยอีเมล' : 'Sign in with Email';
   String get useEmailToRegister =>
-      isThai ? 'เข้าสุ่ระบบด้วยอีเมล' : 'Sign in with Email';
+      isThai ? 'เข้าสู่ระบบด้วยอีเมล' : 'Sign in with Email';
   String get emailSignInTitle =>
       isThai ? 'เข้าสู่ระบบด้วยอีเมล' : 'Sign in with email';
   String get orDivider => isThai ? 'หรือ' : 'or';
@@ -450,7 +447,7 @@ class AppStrings {
   String get verifyEmailTitle =>
       isThai ? 'ยืนยันอีเมลของคุณ' : 'Verify your email';
   String verifyEmailSubtitle(String email) => isThai
-      ? 'เราส่งลิงก์ยืนยันไปที่ $email แล้ว กรุณาคลิกลิงก์ในอีเมลเพื่อเปิดใช้งานและเข้าสู่ระบบอัตโนมัติ'
+      ? 'ส่งลิงก์ยืนยันไปที่ $email แล้ว กรุณาคลิกลิงก์ในอีเมลเพื่อเปิดใช้งานและเข้าสู่ระบบอัตโนมัติ'
       : 'We sent a verification link to $email. Click the link in your email to activate and sign in automatically.';
   String get iveVerifiedButton =>
       isThai ? 'ยืนยันอีเมลแล้ว' : 'I’ve verified my email';

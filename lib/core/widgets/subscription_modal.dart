@@ -228,6 +228,7 @@ class _SubscriptionModalSheetState
                 perks: [
                   (Icons.collections_outlined, s.proFeatureMultiPhotoTitle),
                   (Icons.widgets_outlined, s.proFeatureWidgetTitle),
+                  (Icons.add_home_outlined, s.proFeatureMultiHomeTitle),
                 ],
                 onSurface: onSurface,
                 subtextColor: subtextColor,
