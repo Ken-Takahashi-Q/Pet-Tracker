@@ -890,6 +890,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (user == null) return false;
 
     state = state.copyWith(isLoading: true, clearError: true);
+    // Unsynced changes must reach the server, or a restore would lose them.
+    var backedUp = false;
+    try {
+      final flush = onBeforeSignOut;
+      backedUp =
+          flush == null ||
+          await flush(
+            user.id,
+          ).timeout(const Duration(seconds: 20), onTimeout: () => false);
+    } catch (_) {}
+    if (!mounted) return false;
     try {
       final fbUser = Firebase.apps.isEmpty
           ? null
@@ -949,7 +960,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
       return false;
     }
 
-    await signOut(skipFlush: true, purgeLocalUserData: true);
+    // Keep the local copy if the backup did not finish.
+    await signOut(skipFlush: true, purgeLocalUserData: backedUp);
     return true;
   }
 

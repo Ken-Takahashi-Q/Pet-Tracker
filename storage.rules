@@ -1,0 +1,21 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /users/{userId}/households/{householdId}/media/{file} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == userId;
+      }
+      function isMember() {
+        return request.auth != null && request.auth.uid in firestore.get(
+          /databases/(default)/documents/users/$(userId)/households/$(householdId)
+        ).data.get('memberIds', []);
+      }
+      allow read: if isOwner() || isMember();
+      allow create, update: if (isOwner() || isMember()) &&
+        request.resource.size < 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*');
+      allow delete: if isOwner();
+    }
+  }
+}

@@ -429,8 +429,8 @@ class AppStrings {
   String get deleteAccountConfirmTitle =>
       isThai ? 'ลบบัญชีของคุณ?' : 'Delete your account?';
   String get deleteAccountConfirmBody => isThai
-      ? 'บัญชีของคุณจะถูกปิดและออกจากระบบทันที\n\nคุณมีเวลา 30 วันในการเปลี่ยนใจ เพียงเข้าสู่ระบบด้วยบัญชีเดิมอีกครั้ง ข้อมูลทั้งหมดจะกลับมา\n\nเมื่อครบ 30 วัน บัญชี สัตว์เลี้ยง บันทึก และรูปภาพของคุณจะถูกลบถาวรและไม่สามารถกู้คืนได้'
-      : 'Your account will be closed and you will be signed out.\n\nYou have 30 days to change your mind: sign in again with the same account and everything is restored.\n\nAfter 30 days your account, pets, records and photos are permanently deleted and cannot be recovered.';
+      ? 'บัญชีของคุณจะถูกปิดและออกจากระบบทันที\n\nคุณมีเวลา 30 วันในการเปลี่ยนใจ เพียงเข้าสู่ระบบด้วยบัญชีเดิมอีกครั้ง ข้อมูลทั้งหมดจะกลับมา\n\nเมื่อครบ 30 วัน บัญชี สัตว์เลี้ยง บันทึก และรูปภาพของคุณจะถูกลบถาวรและไม่สามารถกู้คืนได้ บ้านที่คุณเป็นเจ้าของจะถูกลบสำหรับสมาชิกทุกคน'
+      : 'Your account will be closed and you will be signed out.\n\nYou have 30 days to change your mind: sign in again with the same account and everything is restored.\n\nAfter 30 days your account, pets, records and photos are permanently deleted and cannot be recovered. Homes you own are deleted for everyone in them.';
   String get deleteAccountScheduled => isThai
       ? 'ปิดบัญชีแล้ว เข้าสู่ระบบภายใน 30 วันเพื่อกู้คืน'
       : 'Account closed. Sign in within 30 days to restore it.';

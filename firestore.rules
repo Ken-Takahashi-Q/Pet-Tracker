@@ -289,7 +289,8 @@ service cloud.firestore {
                'createdBy',
                'createdAt',
                'updatedAt',
-               'deletedAt'
+               'deletedAt',
+               'syncedAt'
              ]) &&
              isNonEmptyString(data.id, 128) &&
              data.id == householdId &&
@@ -334,7 +335,8 @@ service cloud.firestore {
                'createdBy',
                'createdAt',
                'updatedAt',
-               'deletedAt'
+               'deletedAt',
+               'syncedAt'
              ]) &&
              isNonEmptyString(data.id, 128) &&
              data.id == petId &&
@@ -377,7 +379,8 @@ service cloud.firestore {
                'createdBy',
                'createdAt',
                'updatedAt',
-               'deletedAt'
+               'deletedAt',
+               'syncedAt'
              ]) &&
              isNonEmptyString(data.id, 128) &&
              data.id == subcategoryId &&
@@ -421,7 +424,8 @@ service cloud.firestore {
                'createdBy',
                'createdAt',
                'updatedAt',
-               'deletedAt'
+               'deletedAt',
+               'syncedAt'
              ]) &&
              isNonEmptyString(data.id, 128) &&
              data.id == eventId &&
@@ -482,7 +486,8 @@ service cloud.firestore {
                'createdBy',
                'createdAt',
                'updatedAt',
-               'deletedAt'
+               'deletedAt',
+               'syncedAt'
              ]) &&
              isNonEmptyString(data.id, 128) &&
              data.id == reminderId &&
