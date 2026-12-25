@@ -3,62 +3,131 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-/// Renders a local file or network/data image with [fallback] on error.
+import 'lazy_photo_support.dart';
+import 'photo_crop_ref.dart';
+
+/// Renders a local file, cached `data:` URL, `storage:` lazy ref, or network
+/// image with [fallback] on error. When [applyCrop] is true and [path] carries
+/// a `#crop=` fragment, renders only the cropped window non-destructively.
 Widget buildPetPhotoImage(
   String path, {
   BoxFit fit = BoxFit.cover,
   required double width,
   double? height,
+  bool applyCrop = false,
+  String? eventId,
   required Widget fallback,
 }) {
-  final lower = path.toLowerCase();
+  final basePath = stripPhotoCropFragment(path);
+  final crop = applyCrop ? parsePhotoCropFragment(path) : null;
+  final lower = basePath.toLowerCase();
+
+  if (lower.startsWith('storage:')) {
+    return LazyStoragePhotoImage(
+      storageRef: basePath,
+      eventId: eventId,
+      width: width,
+      height: height,
+      fit: fit,
+      crop: crop,
+      fallback: fallback,
+    );
+  }
+
   if (lower.startsWith('data:')) {
-    try {
-      final bytes = UriData.parse(path).contentAsBytes();
-      return Image.memory(
+    final bytes = decodeCachedDataUrlBytes(basePath);
+    if (bytes == null) return fallback;
+    if (crop != null) {
+      return CroppedPhotoBox(
+        crop: crop,
+        width: width,
+        height: height,
+        child: Image.memory(
+          bytes,
+          fit: BoxFit.fill,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      );
+    }
+    return Builder(
+      builder: (context) => Image.memory(
         bytes,
         width: width,
         height: height,
         fit: fit,
+        cacheWidth: computeDecodeCacheWidth(context, width),
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => fallback,
-      );
-    } catch (_) {
-      return fallback;
-    }
+      ),
+    );
   }
+
   if (lower.startsWith('http://') ||
       lower.startsWith('https://') ||
       lower.startsWith('blob:')) {
+    if (crop != null) {
+      return CroppedPhotoBox(
+        crop: crop,
+        width: width,
+        height: height,
+        child: Image.network(
+          basePath,
+          fit: BoxFit.fill,
+          errorBuilder: (_, _, _) => fallback,
+        ),
+      );
+    }
     return Image.network(
-      path,
+      basePath,
       width: width,
       height: height,
       fit: fit,
       errorBuilder: (_, _, _) => fallback,
     );
   }
-  final file = File(path);
+
+  final file = File(basePath);
   if (!file.existsSync()) return fallback;
-  return Image.file(
-    file,
-    width: width,
-    height: height,
-    fit: fit,
-    errorBuilder: (_, _, _) => fallback,
+  if (crop != null) {
+    return CroppedPhotoBox(
+      crop: crop,
+      width: width,
+      height: height,
+      child: Image.file(
+        file,
+        fit: BoxFit.fill,
+        errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
+  return Builder(
+    builder: (context) => Image.file(
+      file,
+      width: width,
+      height: height,
+      fit: fit,
+      cacheWidth: computeDecodeCacheWidth(context, width),
+      errorBuilder: (_, _, _) => fallback,
+    ),
   );
 }
 
-/// Reads raw image bytes from a local file path or inline `data:` URL.
+/// Reads raw image bytes from a local file path, cached `data:` URL, or
+/// lazily resolved `storage:` reference (stripping any `#crop=` fragment).
 Future<Uint8List?> readPetPhotoBytes(String path) async {
-  final trimmed = path.trim();
+  final trimmed = stripPhotoCropFragment(path).trim();
   if (trimmed.isEmpty) return null;
-  if (trimmed.toLowerCase().startsWith('data:')) {
-    try {
-      return UriData.parse(trimmed).contentAsBytes();
-    } catch (_) {
-      return null;
+  final lower = trimmed.toLowerCase();
+  if (lower.startsWith('data:')) {
+    return decodeCachedDataUrlBytes(trimmed);
+  }
+  if (lower.startsWith('storage:')) {
+    final resolved = await resolveStoragePhoto(trimmed);
+    if (resolved != null && resolved.toLowerCase().startsWith('data:')) {
+      return decodeCachedDataUrlBytes(resolved);
     }
+    return null;
   }
   final file = File(trimmed);
   if (!file.existsSync()) return null;

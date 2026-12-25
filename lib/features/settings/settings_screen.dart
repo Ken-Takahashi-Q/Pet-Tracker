@@ -363,16 +363,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
                         onSurface: onSurface,
                         subtextColor: subtextColor,
                       ),
-                    _SettingsTile(
-                      icon: Icons.workspace_premium_outlined,
-                      title: s.subscription,
-                      subtitle: kBillingPurchaseEnabled
-                          ? s.subscriptionSubtitle
-                          : s.subscriptionComingSoon,
-                      onSurface: onSurface,
-                      subtextColor: subtextColor,
-                      onTap: () => showSubscriptionModal(context),
-                    ),
+                    if (isPremiumUiEnabled)
+                      _SettingsTile(
+                        icon: Icons.workspace_premium_outlined,
+                        title: s.subscription,
+                        subtitle: kBillingPurchaseEnabled
+                            ? s.subscriptionSubtitle
+                            : s.subscriptionComingSoon,
+                        onSurface: onSurface,
+                        subtextColor: subtextColor,
+                        onTap: () => showSubscriptionModal(context),
+                      ),
                   ],
                 ),
               ),

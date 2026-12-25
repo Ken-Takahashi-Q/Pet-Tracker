@@ -475,7 +475,7 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-              if (!isSubscribed) ...[
+              if (isPremiumUiEnabled && !isSubscribed) ...[
                 PressableScale(
                   onTap: () => showSubscriptionModal(context),
                   child: GlassSurface(
@@ -1287,7 +1287,9 @@ class _HouseholdScreenState extends ConsumerState<HouseholdScreen> {
                         child: FilledButton.icon(
                           onPressed: canCreateHome
                               ? () => showCreateHomeDialog(context, ref)
-                              : () => showSubscriptionModal(context),
+                              : (isPremiumUiEnabled
+                                    ? () => showSubscriptionModal(context)
+                                    : null),
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.peach,
                             foregroundColor: AppColors.ink,

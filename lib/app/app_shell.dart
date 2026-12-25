@@ -125,7 +125,9 @@ class _AppShellState extends ConsumerState<AppShell>
 
   void _handleWidgetUri(Uri? uri) {
     if (!mounted || uri == null) return;
-    if (uri.scheme == 'pettracker' && uri.host == 'upgrade') {
+    if (uri.scheme == 'pettracker' &&
+        uri.host == 'upgrade' &&
+        isPremiumUiEnabled) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) showSubscriptionModal(context);
       });

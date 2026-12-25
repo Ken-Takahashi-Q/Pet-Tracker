@@ -5,6 +5,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pet_tracker/core/l10n/app_strings.dart';
 import 'package:pet_tracker/core/theme/theme_provider.dart';
+import 'package:pet_tracker/core/widgets/photo_crop_ref.dart';
+import 'package:pet_tracker/core/widgets/photo_viewer.dart';
 import 'package:pet_tracker/core/widgets/subcategory_chip_list.dart';
 import 'package:pet_tracker/data/local/app_database.dart';
 import 'package:pet_tracker/data/local/database_providers.dart';
@@ -548,6 +550,432 @@ void main() {
       expect(find.text('Re-crop'), findsNothing);
       expect(find.text('Change photo'), findsOneWidget);
       expect(find.text('Remove photo'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'AddEventFormSheet Medication shows Cost and Pill count (1-5) selector and saves both',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      late String petId;
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showAddEventFormSheet(
+                      context,
+                      type: EventType.medication,
+                      initialPetId: petId,
+                    ),
+                    child: const Text('Open medication form'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open medication form'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cost (optional, THB)'), findsOneWidget);
+      expect(find.text('Pills'), findsOneWidget);
+      expect(find.text('Select'), findsOneWidget);
+
+      // Enter cost.
+      final textFields = find.byType(TextField);
+      await tester.ensureVisible(textFields.first);
+      await tester.enterText(textFields.first, '350');
+      await tester.pumpAndSettle();
+
+      // Open pill-count selector (1-5) and pick 3.
+      await tester.ensureVisible(find.text('Select'));
+      await tester.tap(find.text('Select'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Number of pills'), findsOneWidget);
+      for (var i = 1; i <= 5; i++) {
+        expect(find.text('$i'), findsOneWidget);
+      }
+      await tester.tap(find.text('3'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('pills'), findsOneWidget);
+
+      // Enter dose note and save.
+      await tester.ensureVisible(textFields.last);
+      await tester.enterText(textFields.last, 'After meal');
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Save event'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final savedList = await tester.runAsync(
+        () => db.watchTimeline(petId).first,
+      );
+      expect(savedList?.length, 1);
+      final saved = savedList!.single;
+      expect(saved.type, EventType.medication);
+      expect(saved.amountMinor, 35000);
+      expect(saved.currency, 'THB');
+      expect(saved.value, 3.0);
+      expect(saved.note, 'After meal');
+
+      // Reopen in edit mode and confirm values are pre-populated.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showAddEventFormSheet(
+                      context,
+                      type: EventType.medication,
+                      existingEvent: saved,
+                    ),
+                    child: const Text('Edit medication'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Edit medication'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('350.00'), findsOneWidget);
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('pills'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  test('relativeDueLabel marks same-day past time as Overdue', () {
+    final now = DateTime(2026, 12, 25, 13, 30);
+    final past5m = now.subtract(const Duration(minutes: 5));
+    final future5m = now.add(const Duration(minutes: 5));
+
+    final en = AppStrings.of(AppLanguage.en);
+    final th = AppStrings.of(AppLanguage.th);
+
+    expect(en.relativeDueLabel(past5m, now: now), 'Overdue');
+    expect(th.relativeDueLabel(past5m, now: now), 'เลยกำหนด');
+    expect(en.relativeDueLabel(future5m, now: now), 'Today');
+    expect(th.relativeDueLabel(future5m, now: now), 'วันนี้');
+  });
+
+  testWidgets(
+    'AddEventFormSheet note field grows vertically when typing long multiline text',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      late String petId;
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: ElevatedButton(
+                    onPressed: () => showAddEventFormSheet(
+                      context,
+                      type: EventType.medication,
+                      initialPetId: petId,
+                    ),
+                    child: const Text('Open medication form'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open medication form'));
+      await tester.pumpAndSettle();
+
+      final noteField = find.byType(TextField).last;
+      await tester.ensureVisible(noteField);
+      await tester.pumpAndSettle();
+      final heightBefore = tester.getSize(noteField).height;
+
+      await tester.enterText(
+        noteField,
+        'Line 1\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6',
+      );
+      await tester.pumpAndSettle();
+      final heightAfter = tester.getSize(noteField).height;
+
+      expect(heightAfter, greaterThan(heightBefore));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'AddEventFormSheet Milestone shows crop button on photo and saves cropped photo',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const sampleDataUrl =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC';
+
+      late String petId;
+      late Event milestoneEvent;
+      late Event vetEvent;
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        final milestoneId = await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.milestone,
+          title: 'First Walk',
+          mediaRef: sampleDataUrl,
+          occurredAt: DateTime.now(),
+        );
+        final vetId = await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.vetVisit,
+          title: 'Checkup',
+          mediaRef: sampleDataUrl,
+          occurredAt: DateTime.now(),
+        );
+        final all = await db.watchTimeline(petId).first;
+        milestoneEvent = all.singleWhere((e) => e.id == milestoneId);
+        vetEvent = all.singleWhere((e) => e.id == vetId);
+      });
+
+      // 1. Non-milestone event photo must NOT show crop badge.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showAddEventFormSheet(
+                    context,
+                    type: EventType.vetVisit,
+                    existingEvent: vetEvent,
+                  ),
+                  child: const Text('Edit vet'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit vet'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.crop_rounded), findsNothing);
+      Navigator.of(tester.element(find.text('Save changes'))).pop();
+      await tester.pumpAndSettle();
+
+      // 2. Milestone event photo shows crop badge, opens Timeline cropper, saves cropped PNG.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showAddEventFormSheet(
+                    context,
+                    type: EventType.milestone,
+                    existingEvent: milestoneEvent,
+                  ),
+                  child: const Text('Edit milestone'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Edit milestone'));
+      await tester.pumpAndSettle();
+
+      final cropIcon = find.byIcon(Icons.crop_rounded);
+      await tester.ensureVisible(cropIcon);
+      await tester.pumpAndSettle();
+      expect(cropIcon, findsOneWidget);
+
+      await tester.tap(cropIcon);
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Drag or zoom to frame the photo for Timeline'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Use photo'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Save changes'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pumpAndSettle();
+
+      final updated = (await tester.runAsync(
+        () => db.watchTimeline(petId).first,
+      ))!
+          .singleWhere((e) => e.id == milestoneEvent.id);
+      final refs = decodeEventMediaRefs(updated.mediaRef);
+      expect(refs.length, 1);
+      // Full uncropped image is preserved; crop metadata is attached via #crop=.
+      expect(stripPhotoCropFragment(refs.first), sampleDataUrl);
+      expect(parsePhotoCropFragment(refs.first), isNotNull);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'AddEventFormSheet photo delete uses trash icon and asks confirmation before removing',
+    (tester) async {
+      tester.view.physicalSize = const Size(800, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      const sampleDataUrl =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC';
+
+      late Event existing;
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        final petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        final eventId = await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.vetVisit,
+          title: 'Vet Visit',
+          mediaRef: sampleDataUrl,
+          occurredAt: DateTime.now(),
+        );
+        existing = (await db.watchTimeline(petId).first).singleWhere(
+          (e) => e.id == eventId,
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => showAddEventFormSheet(
+                    context,
+                    type: EventType.vetVisit,
+                    existingEvent: existing,
+                  ),
+                  child: const Text('Open event'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Open event'));
+      await tester.pumpAndSettle();
+
+      final trashIcon = find.byIcon(Icons.delete_outline_rounded);
+      await tester.ensureVisible(trashIcon);
+      await tester.pumpAndSettle();
+      expect(trashIcon, findsOneWidget);
+      expect(find.byIcon(Icons.close_rounded), findsNothing);
+
+      // Cancel keeps the photo.
+      await tester.tap(trashIcon);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this photo?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
+
+      // Confirm removes the photo.
+      await tester.tap(trashIcon);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('0/1'), findsOneWidget);
+      expect(find.byIcon(Icons.delete_outline_rounded), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);

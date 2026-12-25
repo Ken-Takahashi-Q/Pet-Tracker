@@ -165,18 +165,19 @@ class AppStrings {
     MealSlot.snack => isThai ? 'ของว่าง' : 'Snack',
   };
 
-  String relativeDueLabel(DateTime due) {
-    final now = DateTime.now();
-    final today = DateTime(now.year, now.month, now.day);
+  String relativeDueLabel(DateTime due, {DateTime? now}) {
+    final reference = now ?? DateTime.now();
+    if (due.isBefore(reference)) {
+      return isThai ? 'เลยกำหนด' : 'Overdue';
+    }
+    final today = DateTime(reference.year, reference.month, reference.day);
     final dueDay = DateTime(due.year, due.month, due.day);
     final diff = dueDay.difference(today).inDays;
     if (isThai) {
-      if (diff < 0) return 'เลยกำหนด';
       if (diff == 0) return 'วันนี้';
       if (diff == 1) return 'พรุ่งนี้';
       return 'อีก $diff วัน';
     }
-    if (diff < 0) return 'Overdue';
     if (diff == 0) return 'Today';
     if (diff == 1) return 'Tomorrow';
     return 'In $diff days';
@@ -474,6 +475,11 @@ class AppStrings {
   // Event photo upload
   String get eventPhotoLabel =>
       isThai ? 'รูปภาพ (ไม่บังคับ)' : 'Photo (optional)';
+  String get deletePhotoConfirmTitle =>
+      isThai ? 'ลบรูปภาพนี้?' : 'Delete this photo?';
+  String get deletePhotoConfirmBody => isThai
+      ? 'คุณต้องการลบรูปภาพนี้ออกจากกิจกรรมหรือไม่?'
+      : 'Are you sure you want to remove this photo from the event?';
   String get addEventPhoto => isThai ? 'เพิ่มรูปภาพ' : 'Add photo';
   String get changeEventPhoto => isThai ? 'เปลี่ยนรูป' : 'Change';
   String get removeEventPhoto => isThai ? 'ลบรูป' : 'Remove';
@@ -481,7 +487,7 @@ class AppStrings {
   String get photoFromCamera => isThai ? 'ถ่ายรูป' : 'Camera';
   String get freePhotoLimitHint => isThai ? 'อัปโหลดได้ 1 รูป' : '1 photo';
   String get proPhotoLimitHint =>
-      isThai ? 'อัปโหลดได้สูงสุด 3 รูป (Pro)' : 'Up to 3 photos (Pro)';
+      isThai ? 'อัปโหลดได้สูงสุด 3 รูป (Premium)' : 'Up to 3 photos (Premium)';
   String get moreDocumentsComingSoon => isThai
       ? 'เอกสารอื่น ๆ จะเพิ่มในเร็ว ๆ นี้'
       : 'More documents will be added soon';
@@ -502,11 +508,18 @@ class AppStrings {
   String get heatmapSnacks => isThai ? 'ขนม' : 'Snacks';
   String get heatmapLess => isThai ? 'น้อย' : 'Less';
   String get heatmapMore => isThai ? 'มาก' : 'More';
+  String heatmapDailyAverage(double avg) {
+    final formatted = avg == avg.roundToDouble()
+        ? avg.toStringAsFixed(0)
+        : avg.toStringAsFixed(1);
+    return isThai ? 'เฉลี่ย $formatted/วัน' : 'Avg $formatted/day';
+  }
+
   String get noImportantEvents =>
       isThai ? 'ยังไม่มีเหตุการณ์สำคัญ' : 'No important events yet';
   String get noDailyLogsYet => isThai
-      ? 'ยังไม่มีบันทึกอาหาร น้ำ หรือขนมในเดือนนี้'
-      : 'No meal, water, or snack logs yet';
+      ? 'ไม่มีบันทึกอาหาร น้ำ หรือขนมในวันนี้'
+      : 'No meal, water, or snack logs';
   String get noWeightLogsYet =>
       isThai ? 'ยังไม่มีบันทึกน้ำหนัก' : 'No weight entries yet';
   String get weightLatest => isThai ? 'ล่าสุด' : 'Latest';
@@ -571,6 +584,9 @@ class AppStrings {
   String get cropPhotoHint => isThai
       ? 'ลากหรือซูมเพื่อจัดตำแหน่งสัตว์เลี้ยง'
       : 'Drag or zoom to frame your pet';
+  String get cropMilestonePhotoHint => isThai
+      ? 'ลากหรือซูมเพื่อจัดกรอบรูปที่จะแสดงในไทม์ไลน์'
+      : 'Drag or zoom to frame the photo for Timeline';
   String get cropPhotoApply => isThai ? 'ใช้รูปนี้' : 'Use photo';
   String get cropPhotoReset => isThai ? 'รีเซ็ต' : 'Reset';
   String get cropPhotoZoom => isThai ? 'ซูม' : 'Zoom';
@@ -583,6 +599,14 @@ class AppStrings {
       isThai ? 'บันทึกเพิ่มเติม (ไม่บังคับ)' : 'Note (optional)';
   String get eventDoseNoteLabel =>
       isThai ? 'ขนาดยาและบันทึก (ไม่บังคับ)' : 'Dose & notes (optional)';
+  String get eventPillsLabel => isThai ? 'จำนวน' : 'Pills';
+  String get selectPillsHint => isThai ? 'เลือก' : 'Select';
+  String get pillCountSelectorTitle => isThai ? 'จำนวน' : 'Number of pills';
+  String get pillCountClearLabel => isThai ? 'ไม่ระบุ' : 'None';
+  String pillUnitLabel(int count) =>
+      isThai ? 'เม็ด' : (count == 1 ? 'pill' : 'pills');
+  String pillCountLabel(int count) =>
+      isThai ? '$count เม็ด' : '$count ${count == 1 ? 'pill' : 'pills'}';
   String get eventNoteHint => isThai ? 'เพิ่มรายละเอียด...' : 'Add details...';
   String get eventTimeLabel => isThai ? 'เวลา' : 'Time';
   String get remindMeLabel => isThai ? 'เตือนฉัน' : 'Remind me';
@@ -617,9 +641,10 @@ class AppStrings {
     _ => isThai ? '1 ปี' : '1 yr',
   };
   String get saveEventButton => isThai ? 'บันทึกกิจกรรม' : 'Save event';
-  String get saveChangesButton => isThai ? 'บันทึกการแก้ไข' : 'Save changes';
+  String get saveChangesButton => isThai ? 'บันทึก' : 'Save changes';
   String get eventDetailDate => isThai ? 'วันที่' : 'Date';
   String get eventDetailWeight => isThai ? 'น้ำหนัก' : 'Weight';
+  String get eventDetailPills => isThai ? 'จำนวนเม็ด' : 'Pills';
   String get eventDetailAmount => isThai ? 'จำนวนเงิน' : 'Amount';
   String get eventDetailSubcategory => isThai ? 'หมวดหมู่ย่อย' : 'Subcategory';
   String get eventDetailNote => isThai ? 'บันทึก' : 'Note';
@@ -862,7 +887,7 @@ class AppStrings {
   String get proManageSubscription =>
       isThai ? 'จัดการการสมัครสมาชิก' : 'Manage subscription';
   String get proOpenPaywallCta =>
-      isThai ? 'ดูหน้ารายละเอียดแพ็กเกจทั้งหมด' : 'Compare all Pro plans';
+      isThai ? 'ดูหน้ารายละเอียดแพ็กเกจทั้งหมด' : 'Compare all Premium plans';
   String get proFeatureWidgetTitle => isThai
       ? 'วิดเจ็ตหน้าจอโฮมแบบกดบันทึกได้ทันที'
       : 'Interactive Home Screen Widget';
@@ -881,24 +906,25 @@ class AppStrings {
       isThai ? 'ยกเลิกได้ทุกเมื่อ' : 'Cancel anytime';
   String get proPlanLifetimeTitle => isThai ? 'ซื้อขาด (ตลอดชีพ)' : 'Lifetime';
   String get proPlanLifetimeSub => isThai
-      ? 'จ่ายครั้งเดียว ใช้ฟีเจอร์ Pro ตลอดไป'
-      : 'One-time purchase · Pro forever';
+      ? 'จ่ายครั้งเดียว ใช้ฟีเจอร์ Premium ตลอดไป'
+      : 'One-time purchase · Premium forever';
   String get proStartTrialCta =>
       isThai ? 'เริ่มทดลองใช้ฟรี 7 วัน' : 'Start 7-day free trial';
   String get proContinueCta =>
-      isThai ? 'สมัคร Pet-Tracker Pro' : 'Upgrade to Pro';
+      isThai ? 'สมัคร Pet-Tracker Premium' : 'Upgrade to Premium';
   String get proUpgradeCta =>
-      isThai ? 'อัปเกรดเป็น Pet-Tracker Pro' : 'Upgrade to Pro';
+      isThai ? 'อัปเกรดเป็น Pet-Tracker Premium' : 'Upgrade to Premium';
   String get proRestorePurchases =>
       isThai ? 'กู้คืนการซื้อ' : 'Restore purchases';
   String get proPurchaseSuccess => isThai
-      ? 'เปิดใช้งาน Pet-Tracker Pro แล้ว'
-      : 'Welcome to Pet-Tracker Pro!';
-  String get proRestoreSuccess =>
-      isThai ? 'กู้คืนสิทธิ์ Pro เรียบร้อยแล้ว' : 'Pro subscription restored.';
+      ? 'เปิดใช้งาน Pet-Tracker Premium แล้ว'
+      : 'Welcome to Pet-Tracker Premium!';
+  String get proRestoreSuccess => isThai
+      ? 'กู้คืนสิทธิ์ Premium เรียบร้อยแล้ว'
+      : 'Premium subscription restored.';
   String get proRestoreNoneFound => isThai
-      ? 'ไม่พบประวัติการสมัคร Pro ในบัญชีนี้'
-      : 'No active Pro purchase found for this account.';
+      ? 'ไม่พบประวัติการสมัคร Premium ในบัญชีนี้'
+      : 'No active Premium purchase found for this account.';
   String get proShortBestBadge => isThai ? 'คุ้มสุด' : 'BEST';
   String get proPeriodMonthly => isThai ? 'ต่อเดือน' : 'per month';
   String get proPeriodYearly => isThai ? 'ต่อปี' : 'per year';
@@ -907,20 +933,21 @@ class AppStrings {
       ? 'ไม่สามารถโหลดข้อมูลแพ็กเกจจาก Store ได้ กรุณาลองใหม่อีกครั้ง'
       : 'Unable to load store plan right now. Please try again.';
   String get todayWidgetsTitle =>
-      isThai ? 'วิดเจ็ตการ์ดวันนี้ (Pro)' : 'Today Card Widgets (Pro)';
+      isThai ? 'วิดเจ็ตการ์ดวันนี้ (Premium)' : 'Today Card Widgets (Premium)';
   String get todayWidgetsSubtitle => isThai
       ? 'เลือกปุ่มบันทึกด่วนเพิ่มเติมบนการ์ดวันนี้'
       : 'Choose extra quick-log tiles to show on your Today card.';
-  String get proBadge => 'PRO';
-  String get proHomeSharingBannerTitle =>
-      isThai ? 'ปลดล็อกการแชร์บ้านด้วย Pro' : 'Unlock home sharing with Pro';
+  String get proBadge => 'PREMIUM';
+  String get proHomeSharingBannerTitle => isThai
+      ? 'ปลดล็อกการแชร์บ้านด้วย Premium'
+      : 'Unlock home sharing with Premium';
   String get proHomeSharingBannerDesc => isThai
       ? 'สมัครสมาชิกเพื่อส่งคำขอเข้าร่วมบ้านและจัดการคำขอที่รออนุมัติ'
       : 'Subscribe to send home invitations and manage pending join requests.';
   String get viewSubscriptionFeatures =>
-      isThai ? 'ดูฟีเจอร์พรีเมียม' : 'View Pro features';
+      isThai ? 'ดูฟีเจอร์พรีเมียม' : 'View Premium features';
   String get subscribeToJoinMoreHomes => isThai
-      ? 'สมัคร Pro เพื่อเข้าร่วมบ้านเพิ่ม'
+      ? 'สมัคร Premium เพื่อเข้าร่วมบ้านเพิ่ม'
       : 'Subscribe to join more homes';
 
   // Localized months & dates
@@ -1101,7 +1128,7 @@ class AppStrings {
   String get anniversaryComingUpHeader =>
       isThai ? 'กำลังจะถึง (ภายใน 7 วัน)' : 'COMING UP (WITHIN 7 DAYS)';
   String turnsYearsToday(String name, int years) =>
-      isThai ? '$name อายุครบ $years ขวบวันนี้' : '$name turns $years today';
+      isThai ? '$name อายุครบ $years ขวบ' : '$name turns $years today';
   String turnsYears(String name, int years) =>
       isThai ? '$name อายุครบ $years ขวบ' : '$name turns $years';
   String yearsTogetherTitle(String name, int years) => isThai

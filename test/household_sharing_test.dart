@@ -1053,16 +1053,16 @@ void main() {
       expect(find.text('Up to 3 photos per activity'), findsOneWidget);
       expect(find.text('Be in 4 homes'), findsNothing);
       expect(find.text('Coming soon'), findsNothing);
-      expect(find.text('Upgrade to Pro'), findsOneWidget);
+      expect(find.text('Upgrade to Premium'), findsOneWidget);
       expect(find.text('Restore purchases'), findsOneWidget);
 
-      Navigator.of(tester.element(find.text('Upgrade to Pro'))).pop();
+      Navigator.of(tester.element(find.text('Upgrade to Premium'))).pop();
       await tester.pumpAndSettle();
     },
   );
 
   testWidgets(
-    'HouseholdScreen shows invite input for 1-home free user and Pro banner when free user has 2+ homes',
+    'HouseholdScreen shows invite input for 1-home free user and Premium banner when free user has 2+ homes',
     (tester) async {
       const ownerUser = AuthUser(
         id: 'owner-free',

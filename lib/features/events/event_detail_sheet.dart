@@ -12,6 +12,7 @@ import '../../core/widgets/pet_photo_image.dart';
 import '../../core/widgets/photo_viewer.dart';
 import '../../data/local/app_database.dart';
 import '../../data/local/database_providers.dart';
+import '../../data/local/tables.dart';
 import '../../domain/currency.dart';
 import '../../domain/event_display.dart';
 import '../../domain/presets.dart';
@@ -245,6 +246,7 @@ class _EventDetailSheet extends ConsumerWidget {
                           mediaRefs.first,
                           width: double.infinity,
                           height: 240,
+                          eventId: event.id,
                           fallback: Container(
                             height: 120,
                             color: onSurface.withValues(alpha: 0.08),
@@ -279,6 +281,7 @@ class _EventDetailSheet extends ConsumerWidget {
                                   mediaRefs[index],
                                   width: 220,
                                   height: 190,
+                                  eventId: event.id,
                                   fallback: Container(
                                     width: 220,
                                     height: 190,
@@ -332,10 +335,16 @@ class _EventDetailSheet extends ConsumerWidget {
                         s.eventDetailDate,
                         '${s.shortDate(event.occurredAt)} ${event.occurredAt.year}',
                       ),
-                      if (event.value != null)
+                      if (event.value != null && event.type == EventType.weight)
                         _DetailLine(
                           s.eventDetailWeight,
                           formatWeightValue(event.value!, weightUnit),
+                        ),
+                      if (event.value != null &&
+                          event.type == EventType.medication)
+                        _DetailLine(
+                          s.eventDetailPills,
+                          s.pillCountLabel(event.value!.round()),
                         ),
                       if (event.amountMinor != null)
                         _DetailLine(

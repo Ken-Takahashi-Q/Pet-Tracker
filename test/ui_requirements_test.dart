@@ -1,11 +1,14 @@
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pet_tracker/app/app.dart';
 import 'package:pet_tracker/app/app_shell.dart';
 import 'package:pet_tracker/core/auth/auth_provider.dart';
+import 'package:pet_tracker/core/billing/revenuecat_service.dart';
 import 'package:pet_tracker/core/notifications/notification_service.dart';
 import 'package:pet_tracker/core/theme/app_theme.dart';
 import 'package:pet_tracker/core/theme/event_type_style.dart';
@@ -16,6 +19,9 @@ import 'package:pet_tracker/core/widgets/google_logo.dart';
 import 'package:pet_tracker/core/widgets/liquid_glass_nav_bar.dart';
 import 'package:pet_tracker/core/widgets/pet_avatar_art.dart';
 import 'package:pet_tracker/core/widgets/pet_filter_bar.dart';
+import 'package:pet_tracker/core/widgets/pet_photo_image.dart';
+import 'package:pet_tracker/core/widgets/photo_crop_ref.dart';
+import 'package:pet_tracker/core/widgets/subscription_modal.dart';
 import 'package:pet_tracker/core/widgets/weight_insights_card.dart';
 import 'package:pet_tracker/data/local/app_database.dart';
 import 'package:pet_tracker/data/local/database_providers.dart';
@@ -24,6 +30,7 @@ import 'package:pet_tracker/features/auth/auth_screen.dart';
 import 'package:pet_tracker/features/costs/costs_screen.dart';
 import 'package:pet_tracker/features/events/add_event_form_sheet.dart';
 import 'package:pet_tracker/features/events/add_event_sheet.dart';
+import 'package:pet_tracker/features/household/household_screen.dart';
 import 'package:pet_tracker/features/pets/create_pet_screen.dart';
 import 'package:pet_tracker/features/pets/pet_profile_screen.dart';
 import 'package:pet_tracker/features/pets/pets_screen.dart';
@@ -1694,6 +1701,582 @@ void main() {
       final signOutY = tester.getTopLeft(find.text('Sign out')).dy;
       final deleteY = tester.getTopLeft(find.text('Delete account')).dy;
       expect(deleteY, greaterThan(signOutY));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  test('dailyHeatmapLevel scales log counts relative to average', () {
+    expect(dailyHeatmapLevel(0, 6), 0);
+    expect(dailyHeatmapLevel(3, 6), 1); // 0.5x avg
+    expect(dailyHeatmapLevel(5, 6), 2); // < 1.0x avg
+    expect(dailyHeatmapLevel(6, 6), 3); // 1.0x avg
+    expect(dailyHeatmapLevel(8, 6), 3); // < 1.5x avg
+    expect(dailyHeatmapLevel(9, 6), 4); // >= 1.5x avg
+    // High-average multi-pet day still differentiates levels.
+    expect(dailyHeatmapLevel(2, 6), 1);
+    expect(dailyHeatmapLevel(10, 6), 4);
+  });
+
+  testWidgets(
+    'TimelineScreen Daily heatmap displays average and scales cell alpha from average',
+    (tester) async {
+      final now = DateTime.now();
+      final day1 = DateTime(now.year, now.month, now.day, 8, 0);
+      final day2 = now.day > 1
+          ? DateTime(now.year, now.month, now.day - 1, 8, 0)
+          : DateTime(now.year, now.month, now.day + 1, 8, 0);
+
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        final petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        // day1: 2 logs, day2: 10 logs -> average = 6 logs/day.
+        for (var i = 0; i < 2; i++) {
+          await db.addEvent(
+            householdId: hId,
+            petId: petId,
+            type: EventType.meal,
+            title: 'Meal A$i',
+            occurredAt: day1.add(Duration(minutes: i)),
+          );
+        }
+        for (var i = 0; i < 10; i++) {
+          await db.addEvent(
+            householdId: hId,
+            petId: petId,
+            type: EventType.water,
+            title: 'Water B$i',
+            occurredAt: day2.add(Duration(minutes: i)),
+          );
+        }
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TimelineScreen(selectedPetId: null, onAddEvent: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Daily'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Avg 6/day'), findsOneWidget);
+
+      // Verify day1 (2 logs, ratio 0.33 -> level 1, alpha 0.26) is lighter than
+      // day2 (10 logs, ratio 1.67 -> level 4, alpha 0.94).
+      Color? cellColorForDay(int dayNumber) {
+        final cellFinder = find
+            .ancestor(
+              of: find.text('$dayNumber'),
+              matching: find.byType(Container),
+            )
+            .first;
+        final container = tester.widget<Container>(cellFinder);
+        return (container.decoration as BoxDecoration?)?.color;
+      }
+
+      final day1Color = cellColorForDay(day1.day);
+      final day2Color = cellColorForDay(day2.day);
+      expect(day1Color?.a, closeTo(0.26, 0.02));
+      expect(day2Color?.a, closeTo(0.94, 0.02));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'TodayScreen tapping selected pet name opens pet profile while unselected pill switches pet',
+    (tester) async {
+      late String mochiId;
+      late String lunaId;
+      final visitedPaths = <String>[];
+
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        mochiId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        lunaId = await db.addPet(
+          householdId: hId,
+          name: 'Luna',
+          species: 'cat',
+        );
+      });
+
+      final router = GoRouter(
+        initialLocation: '/',
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => Scaffold(
+              body: TodayScreen(selectedPetId: mochiId, onAddTask: () {}),
+            ),
+          ),
+          GoRoute(
+            path: '/pets/:petId',
+            builder: (context, state) {
+              final id = state.pathParameters['petId']!;
+              visitedPaths.add('/pets/$id');
+              return Scaffold(
+                body: Center(
+                  child: TextButton(
+                    onPressed: () => context.pop(),
+                    child: Text('Profile $id'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Tap selected pet's name on top cover-flow card -> opens Mochi's profile.
+      final mochiTexts = find.text('Mochi');
+      await tester.tap(mochiTexts.first);
+      await tester.pumpAndSettle();
+      expect(find.text('Profile $mochiId'), findsOneWidget);
+
+      await tester.tap(find.text('Profile $mochiId'));
+      await tester.pumpAndSettle();
+
+      // 2. Tap selected pet's pill in the Today care card -> also opens Mochi's profile.
+      await tester.tap(find.text('Mochi').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Profile $mochiId'), findsOneWidget);
+
+      await tester.tap(find.text('Profile $mochiId'));
+      await tester.pumpAndSettle();
+
+      // 3. Tap unselected pet's pill ('Luna') -> selects Luna without navigating.
+      await tester.tap(find.text('Luna').last);
+      await tester.pumpAndSettle();
+      expect(visitedPaths, ['/pets/$mochiId', '/pets/$mochiId']);
+
+      // 4. Tap now-selected 'Luna' pill -> opens Luna's profile.
+      await tester.tap(find.text('Luna').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Profile $lunaId'), findsOneWidget);
+      expect(visitedPaths, [
+        '/pets/$mochiId',
+        '/pets/$mochiId',
+        '/pets/$lunaId',
+      ]);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'TodayScreen Coming up keeps just-passed unchecked reminders and scheduled events visible as Overdue',
+    (tester) async {
+      final now = DateTime.now();
+      final tenMinsAgo = now.subtract(const Duration(minutes: 10));
+      final oneHourAgo = now.subtract(const Duration(hours: 1));
+      final fiveMinsAgo = now.subtract(const Duration(minutes: 5));
+
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        final petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+
+        await db.addReminder(
+          householdId: hId,
+          petId: petId,
+          title: 'Overdue Reminder',
+          eventType: EventType.medication,
+          nextDue: tenMinsAgo,
+        );
+
+        await db.into(db.events).insert(
+          EventsCompanion.insert(
+            id: 'sched-overdue-evt',
+            householdId: hId,
+            petId: petId,
+            type: EventType.vetVisit,
+            title: 'Overdue Scheduled Vet',
+            occurredAt: tenMinsAgo,
+            createdAt: oneHourAgo,
+            updatedAt: oneHourAgo,
+          ),
+        );
+
+        await db.into(db.events).insert(
+          EventsCompanion.insert(
+            id: 'normal-logged-evt',
+            householdId: hId,
+            petId: petId,
+            type: EventType.expense,
+            title: 'Normal Past Expense',
+            occurredAt: fiveMinsAgo,
+            createdAt: fiveMinsAgo,
+            updatedAt: fiveMinsAgo,
+          ),
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TodayScreen(selectedPetId: null, onAddTask: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final listFinder = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('Overdue Reminder'),
+        150,
+        scrollable: listFinder,
+      );
+      await tester.ensureVisible(find.text('Overdue Reminder'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Overdue Reminder'), findsOneWidget);
+      expect(find.text('Overdue Scheduled Vet'), findsOneWidget);
+      expect(find.text('Normal Past Expense'), findsNothing);
+
+      final overdueTexts = tester
+          .widgetList<Text>(find.textContaining('Overdue •'))
+          .toList();
+      expect(overdueTexts.length, 2);
+      for (final t in overdueTexts) {
+        expect(t.style?.color, AppColors.overdue);
+      }
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'TimelineScreen renders all milestones chronologically as hero cards instead of pinning only the latest',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 1200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.now();
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        final petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.milestone,
+          title: 'Park Adventure',
+          occurredAt: now.subtract(const Duration(days: 10)),
+        );
+        await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.vetVisit,
+          title: 'Vet Clinic Visit',
+          occurredAt: now.subtract(const Duration(days: 5)),
+        );
+        await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.milestone,
+          title: 'Beach Day',
+          occurredAt: now.subtract(const Duration(days: 1)),
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TimelineScreen(selectedPetId: null, onAddEvent: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Milestone'), findsNWidgets(2));
+      expect(find.text('Beach Day'), findsOneWidget);
+      expect(find.text('Vet Clinic Visit'), findsOneWidget);
+      expect(find.text('Park Adventure'), findsOneWidget);
+
+      final swimY = tester.getTopLeft(find.text('Beach Day')).dy;
+      final vetY = tester.getTopLeft(find.text('Vet Clinic Visit')).dy;
+      final walkY = tester.getTopLeft(find.text('Park Adventure')).dy;
+      expect(swimY, lessThan(vetY));
+      expect(vetY, lessThan(walkY));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'TimelineScreen loads storage photos lazily on scroll, caches them, and crops Milestone only in feed',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(resetPhotoImageCachesForTest);
+
+      const sampleDataUrl =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC';
+      final crop = const NormalizedCropRect(
+        left: 0.1,
+        top: 0.1,
+        width: 0.8,
+        height: 0.5,
+      );
+      final croppedSample = withPhotoCropFragment(sampleDataUrl, crop);
+      const farStoragePath = 'users/u1/households/h1/media/far_photo_hash';
+      final requestedPaths = <String>[];
+      configureStoragePhotoResolver((path, {eventId}) async {
+        requestedPaths.add(path);
+        return sampleDataUrl;
+      });
+
+      final now = DateTime.now();
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        final petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        // Top Milestone with non-destructive crop fragment.
+        await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.milestone,
+          title: 'Cropped Hero',
+          mediaRef: croppedSample,
+          occurredAt: now,
+        );
+        // Filler events push the storage: event far below viewport.
+        for (var i = 1; i <= 18; i++) {
+          await db.addEvent(
+            householdId: hId,
+            petId: petId,
+            type: EventType.vetVisit,
+            title: 'Filler Visit $i',
+            occurredAt: now.subtract(Duration(hours: i)),
+          );
+        }
+        await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.vetVisit,
+          title: 'Far Storage Photo',
+          mediaRef: 'storage:$farStoragePath',
+          occurredAt: now.subtract(const Duration(days: 5)),
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TimelineScreen(selectedPetId: null, onAddEvent: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Timeline uses CustomScrollView + SliverList.builder and does NOT fetch off-screen storage photo yet.
+      expect(find.byType(CustomScrollView), findsOneWidget);
+      final builderSlivers = tester
+          .widgetList<SliverList>(find.byType(SliverList))
+          .where((s) => s.delegate is SliverChildBuilderDelegate);
+      expect(builderSlivers.length, 1);
+      expect(requestedPaths, isEmpty);
+
+      // 2. Milestone card applies non-destructive crop; detail sheet shows FULL photo.
+      expect(find.byType(CroppedPhotoBox), findsOneWidget);
+      await tester.tap(find.text('Cropped Hero'));
+      await tester.pumpAndSettle();
+      // Only the feed Milestone card uses CroppedPhotoBox, not the opened detail sheet.
+      expect(find.byType(CroppedPhotoBox), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // 3. Scrolling down to the far event triggers exactly 1 resolver call.
+      final listFinder = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('Far Storage Photo'),
+        300,
+        scrollable: listFinder,
+      );
+      await tester.pumpAndSettle();
+      expect(requestedPaths, [farStoragePath]);
+
+      // 4. Scrolling back up and down again reuses cache (still 1 call total).
+      await tester.scrollUntilVisible(
+        find.text('Cropped Hero'),
+        -300,
+        scrollable: listFinder,
+      );
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Far Storage Photo'),
+        300,
+        scrollable: listFinder,
+      );
+      await tester.pumpAndSettle();
+      expect(requestedPaths.length, 1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  test(
+    'isPremiumUiEnabled is hidden on Apple platforms when billing is disabled',
+    () {
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      expect(isPremiumUiEnabled, isFalse);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      expect(isPremiumUiEnabled, isFalse);
+
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      expect(isPremiumUiEnabled, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Apple devices (iOS) hide all Premium/Subscription/PRO UI across Settings, Household, AddEventFormSheet, and modal',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      const sampleDataUrl =
+          'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP435H2H4QZ0lb9/w/CAGh2C/XZD2jEAAAAAElFTkSuQmCC';
+      late Event existingEvent;
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        final petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        final evtId = await db.addEvent(
+          householdId: hId,
+          petId: petId,
+          type: EventType.vetVisit,
+          title: 'Vet Visit',
+          mediaRef: sampleDataUrl,
+          occurredAt: DateTime.now(),
+        );
+        existingEvent = (await db.watchTimeline(petId).first).singleWhere(
+          (e) => e.id == evtId,
+        );
+      });
+
+      // 1. SettingsScreen hides Subscription tile.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: const MaterialApp(home: SettingsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Subscription'), findsNothing);
+      expect(find.byIcon(Icons.workspace_premium_outlined), findsNothing);
+
+      // 2. HouseholdScreen hides Premium membership card.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: const MaterialApp(home: HouseholdScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Premium membership'), findsNothing);
+      expect(find.byIcon(Icons.workspace_premium_rounded), findsNothing);
+
+      // 3. AddEventFormSheet with 1 photo hides PRO (3) upgrade tile & modal is a no-op.
+      late BuildContext hostContext;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  hostContext = context;
+                  return ElevatedButton(
+                    onPressed: () => showAddEventFormSheet(
+                      context,
+                      type: EventType.vetVisit,
+                      existingEvent: existingEvent,
+                    ),
+                    child: const Text('Open event'),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Open event'));
+      await tester.pumpAndSettle();
+      expect(find.text('PRO (3)'), findsNothing);
+      expect(find.byIcon(Icons.workspace_premium_outlined), findsNothing);
+
+      Navigator.of(hostContext).pop();
+      await tester.pumpAndSettle();
+
+      await showSubscriptionModal(hostContext);
+      await tester.pumpAndSettle();
+      expect(find.text('Subscription'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);

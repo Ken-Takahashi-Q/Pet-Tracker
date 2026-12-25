@@ -90,18 +90,46 @@ class TodayScreen extends ConsumerStatefulWidget {
   ConsumerState<TodayScreen> createState() => _TodayScreenState();
 }
 
-class _TodayScreenState extends ConsumerState<TodayScreen> {
+/// Returns whether [event] is an unchecked scheduled event for Coming up:
+/// still in the future, or originally scheduled ahead of its last save time
+/// (`occurredAt > updatedAt + 5s`) so it remains visible as overdue after
+/// its time passes until checked off.
+bool isPendingScheduledEvent(Event event, DateTime now) {
+  if (event.reminderId != null) return false;
+  if (event.occurredAt.isAfter(now)) return true;
+  return event.occurredAt.isAfter(
+    event.updatedAt.add(const Duration(seconds: 5)),
+  );
+}
+
+class _TodayScreenState extends ConsumerState<TodayScreen>
+    with WidgetsBindingObserver {
   String? _activePetId;
   late DateTime _selectedDate;
   final Set<String> _dismissedAnniversaries = <String>{};
   final Set<String> _dismissedMemorials = <String>{};
   final Map<String, DateTime> _completedUpcomingEventPrevDates =
       <String, DateTime>{};
+  final Set<String> _reopenedUpcomingEventIds = <String>{};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _selectedDate = _dateOnly(DateTime.now());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      setState(() {});
+    }
   }
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
@@ -179,6 +207,10 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     }
   }
 
+  void _openPetProfile(String petId) {
+    context.push('/pets/$petId');
+  }
+
   Future<void> _logQuickEvent({
     required Pet pet,
     required EventType type,
@@ -237,6 +269,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   }
 
   Future<void> _completeUpcomingEvent(Event event) async {
+    _reopenedUpcomingEventIds.remove(event.id);
     _completedUpcomingEventPrevDates[event.id] = event.occurredAt;
     await ref
         .read(appDatabaseProvider)
@@ -247,6 +280,9 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
   Future<void> _uncompleteUpcomingEvent(Event event) async {
     final prevDate = _completedUpcomingEventPrevDates.remove(event.id);
     if (prevDate == null) return;
+    if (!prevDate.isAfter(DateTime.now())) {
+      _reopenedUpcomingEventIds.add(event.id);
+    }
     await ref
         .read(appDatabaseProvider)
         .setEventGroupOccurredAt(event, prevDate);
@@ -317,7 +353,10 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
     final futureEventsByGroup = <String, List<Event>>{};
     final upcomingEventEntries = <_ComingUpItem>[];
     for (final event in allEvents) {
-      if (!event.occurredAt.isAfter(now) || event.reminderId != null) continue;
+      final isPending =
+          isPendingScheduledEvent(event, now) ||
+          _reopenedUpcomingEventIds.contains(event.id);
+      if (!isPending || event.reminderId != null) continue;
       final groupId = event.groupId;
       if (groupId != null) {
         futureEventsByGroup.putIfAbsent(groupId, () => <Event>[]).add(event);
@@ -518,6 +557,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
               pets: activePets,
               activePetId: activePet?.id,
               onSelect: (id) => setState(() => _activePetId = id),
+              onOpenPetProfile: _openPetProfile,
             ),
           ),
           if (activePet != null)
@@ -535,6 +575,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                   selectedDate: effectiveSelectedDate,
                   allEvents: allEvents,
                   onSelectPet: (id) => setState(() => _activePetId = id),
+                  onOpenPetProfile: _openPetProfile,
                   onSelectDate: (d) => _selectDate(d, activePet),
                   onTapDate: () => _pickCareDate(activePet),
                   onToggleMealSlot: (slot, slotEvents) => _toggleMealSlot(
@@ -670,10 +711,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                     item.pets.map((p) => p.name).firstOrNull ??
                                     'Pet',
                                 dueLabel:
-                                    '${s.relativeDueLabel(item.reminder!.nextDue)} • ${formatReminderTime(context, item.reminder!.nextDue)}',
-                                isOverdue: item.reminder!.nextDue.isBefore(
-                                  DateTime(now.year, now.month, now.day),
-                                ),
+                                    '${s.relativeDueLabel(item.reminder!.nextDue, now: now)} • ${formatReminderTime(context, item.reminder!.nextDue)}',
+                                isOverdue: item.reminder!.nextDue.isBefore(now),
                                 onComplete: () =>
                                     _completeReminder(item.reminder!),
                                 onTap: () => _openReminderDetail(
@@ -691,8 +730,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen> {
                                     ? 'Pet'
                                     : item.pets.map((p) => p.name).join(', '),
                                 dueLabel:
-                                    '${s.relativeDueLabel(item.event!.occurredAt)} • ${formatReminderTime(context, item.event!.occurredAt)}',
-                                isOverdue: false,
+                                    '${s.relativeDueLabel(item.event!.occurredAt, now: now)} • ${formatReminderTime(context, item.event!.occurredAt)}',
+                                isOverdue: item.event!.occurredAt.isBefore(now),
                                 onComplete: () =>
                                     _completeUpcomingEvent(item.event!),
                                 onTap: () => showEventDetailFlow(
@@ -1000,32 +1039,6 @@ class _AnniversarySection extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: PressableScale(
-                          onTap: () => onAddPhoto(item.pet),
-                          child: Container(
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.surface.withValues(
-                                alpha: 0.85,
-                              ),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(
-                                color: onSurface.withValues(alpha: 0.12),
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              s.addPhotoAction,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: onSurface,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
                     ],
                   ),
                 ],
@@ -1271,6 +1284,7 @@ class _PetFrame extends StatelessWidget {
     required this.pet,
     required this.isSelected,
     this.showName = true,
+    this.onTapName,
   });
 
   static const double size = 150;
@@ -1279,6 +1293,7 @@ class _PetFrame extends StatelessWidget {
   final Pet pet;
   final bool isSelected;
   final bool showName;
+  final VoidCallback? onTapName;
 
   @override
   Widget build(BuildContext context) {
@@ -1327,17 +1342,21 @@ class _PetFrame extends StatelessWidget {
                 right: 0,
                 bottom: 0,
                 height: captionHeight,
-                child: Container(
-                  color: surface,
-                  alignment: Alignment.center,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  child: Text(
-                    pet.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTheme.headingStyle(
-                      fontSize: 16,
-                      color: theme.colorScheme.onSurface,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTapName,
+                  child: Container(
+                    color: surface,
+                    alignment: Alignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      pet.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTheme.headingStyle(
+                        fontSize: 16,
+                        color: theme.colorScheme.onSurface,
+                      ),
                     ),
                   ),
                 ),
@@ -1354,11 +1373,13 @@ class _PetCoverFlow extends StatefulWidget {
     required this.pets,
     required this.activePetId,
     required this.onSelect,
+    required this.onOpenPetProfile,
   });
 
   final List<Pet> pets;
   final String? activePetId;
   final ValueChanged<String> onSelect;
+  final ValueChanged<String> onOpenPetProfile;
 
   @override
   State<_PetCoverFlow> createState() => _PetCoverFlowState();
@@ -1493,6 +1514,7 @@ class _PetCoverFlowState extends State<_PetCoverFlow>
     final scale = (1 - 0.1 * a).clamp(0.7, 1.0);
     final tilt = (d * 0.05).clamp(-0.1, 0.1);
     final dy = (a < 2 ? a : 2.0) * 6;
+    final isSelected = i == _pos.round();
     return Positioned(
       key: ValueKey(pet.id),
       left: centerX - _cardSize / 2 + _offsetX(d),
@@ -1506,7 +1528,13 @@ class _PetCoverFlowState extends State<_PetCoverFlow>
             child: Transform.scale(
               scale: scale,
               alignment: Alignment.bottomCenter,
-              child: _PetFrame(pet: pet, isSelected: i == _pos.round()),
+              child: _PetFrame(
+                pet: pet,
+                isSelected: isSelected,
+                onTapName: isSelected
+                    ? () => widget.onOpenPetProfile(pet.id)
+                    : null,
+              ),
             ),
           ),
         ),
@@ -1666,6 +1694,7 @@ class _TodayCareCard extends ConsumerStatefulWidget {
     required this.selectedDate,
     required this.allEvents,
     required this.onSelectPet,
+    required this.onOpenPetProfile,
     required this.onSelectDate,
     required this.onTapDate,
     required this.onToggleMealSlot,
@@ -1685,6 +1714,7 @@ class _TodayCareCard extends ConsumerStatefulWidget {
   final DateTime selectedDate;
   final List<Event> allEvents;
   final ValueChanged<String> onSelectPet;
+  final ValueChanged<String> onOpenPetProfile;
   final ValueChanged<DateTime> onSelectDate;
   final VoidCallback onTapDate;
   final void Function(MealSlot slot, List<Event> slotEvents) onToggleMealSlot;
@@ -2080,7 +2110,9 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
                           Padding(
                             padding: const EdgeInsets.only(left: 6),
                             child: GestureDetector(
-                              onTap: () => widget.onSelectPet(pet.id),
+                              onTap: () => pet.id == activePet.id
+                                  ? widget.onOpenPetProfile(pet.id)
+                                  : widget.onSelectPet(pet.id),
                               child: AnimatedContainer(
                                 duration: const Duration(milliseconds: 180),
                                 height: 32,

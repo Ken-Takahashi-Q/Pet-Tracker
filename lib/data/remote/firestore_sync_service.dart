@@ -12,6 +12,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/auth/auth_provider.dart';
 import '../../core/widgets/event_photo_encoder.dart';
+import '../../core/widgets/pet_photo_image.dart';
+import '../../core/widgets/photo_crop_ref.dart';
 import '../../core/widgets/photo_viewer.dart';
 import '../../domain/activity_subcategory.dart';
 import '../local/app_database.dart';
@@ -1190,8 +1192,9 @@ class FirestoreSyncCoordinator {
 
   bool _hydrating = false;
 
-  /// Downloads photos in the background, after records are already on screen.
-  /// Pets first, then the newest events. Failures are retried on the next sync.
+  /// Downloads pet avatar photos in the background after records are on screen.
+  /// Event photos are intentionally NOT downloaded eagerly; they resolve lazily
+  /// via [loadStoragePhotoOnDemand] when Timeline or Detail is opened/scrolled.
   Future<void> _hydratePhotos() async {
     final adapter = _adapter;
     final userId = _activeUserId;
@@ -1226,23 +1229,6 @@ class FirestoreSyncCoordinator {
                   await _db.updatePetPhotoRefSilently(pet.id, full);
                 }
               },
-        for (final event
-            in [for (final s in snapshots) ...s.events]
-              ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt)))
-          if (pending(event.mediaRef))
-            () async {
-              final full = await adapter._media.toLocal(
-                event.mediaRef,
-                const {},
-                download: true,
-              );
-              final now = await (_db.select(
-                _db.events,
-              )..where((e) => e.id.equals(event.id))).getSingleOrNull();
-              if (full != null && now?.mediaRef == event.mediaRef) {
-                await _db.updateEventMediaRefSilently(event.id, full);
-              }
-            },
       ];
       for (var i = 0; i < jobs.length; i += 4) {
         if (_disposed || _activeUserId != userId) return;
@@ -1256,6 +1242,49 @@ class FirestoreSyncCoordinator {
     } finally {
       _hydrating = false;
     }
+  }
+
+  /// Resolves a single `storage:<path>` event photo on demand:
+  /// 1) checks photos already stored on device first,
+  /// 2) falls back to downloading from Firebase Storage,
+  /// 3) persists the downloaded `data:` URL into SQLite (preserving `#crop=`
+  ///    fragments and sibling photos) so future opens load locally.
+  Future<String?> loadStoragePhotoOnDemand(
+    String storagePath, {
+    String? eventId,
+  }) async {
+    final cleanPath = stripPhotoCropFragment(storagePath);
+    final key = cleanPath.split('/').last;
+    final onDevice = MediaStore.index(await _localMediaRefs());
+    var localDataUrl = onDevice[key];
+
+    if (localDataUrl == null) {
+      final adapter = _adapter;
+      if (adapter is CloudFirestoreSyncAdapter) {
+        try {
+          localDataUrl = await adapter._media.downloadSingle(cleanPath);
+        } catch (e) {
+          debugPrint('On-demand photo download failed for $cleanPath: $e');
+          return null;
+        }
+      }
+    }
+
+    if (localDataUrl != null && eventId != null && !_disposed) {
+      final current = await (_db.select(
+        _db.events,
+      )..where((e) => e.id.equals(eventId))).getSingleOrNull();
+      final rawMedia = current?.mediaRef;
+      if (rawMedia != null && rawMedia.contains(MediaStore.scheme)) {
+        final updated = await MediaStore().toLocal(rawMedia, {
+          key: localDataUrl,
+        });
+        if (updated != null && updated != rawMedia) {
+          await _db.updateEventMediaRefSilently(eventId, updated);
+        }
+      }
+    }
+    return localDataUrl;
   }
 
   /// Pulls changes only, unless this device has no pets for the account yet.
@@ -1961,7 +1990,11 @@ final Provider<FirestoreSyncCoordinator> firestoreSyncProvider =
         onEnsureRemoteAuth: (uid) =>
             ref.read(authProvider.notifier).ensureFirebaseSessionForUser(uid),
       );
-      ref.onDispose(coordinator.dispose);
+      configureStoragePhotoResolver(coordinator.loadStoragePhotoOnDemand);
+      ref.onDispose(() {
+        configureStoragePhotoResolver(null);
+        coordinator.dispose();
+      });
 
       final userId = ref.watch(authProvider.select((s) => s.user?.id));
       coordinator.setActiveUser(userId);

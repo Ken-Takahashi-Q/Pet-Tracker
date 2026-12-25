@@ -21,7 +21,9 @@ import '../../core/widgets/photo_viewer.dart';
 import '../../core/widgets/inline_field_error.dart';
 import '../../core/widgets/pet_avatar_art.dart';
 import '../../core/widgets/pet_avatar_picker.dart';
+import '../../core/widgets/pet_photo_cropper.dart';
 import '../../core/widgets/pet_photo_image.dart';
+import '../../core/widgets/photo_crop_ref.dart';
 import '../../core/widgets/subscription_modal.dart';
 import '../../core/widgets/subcategory_chip_list.dart';
 import '../../data/local/app_database.dart';
@@ -115,6 +117,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
   DateTime _occurredAt = DateTime.now();
   String _weightUnit = 'kg';
+  int? _pillCount;
   bool _remindMe = true;
   int _leadMinutes = 0;
   String? _repeatUnit;
@@ -136,6 +139,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   static const int _maxImageBytes = 10 * 1024 * 1024;
 
   static const int _leadOffSentinel = -1;
+  static const int _pillCountClearSentinel = -1;
+  static const List<int> _pillCountOptions = [1, 2, 3, 4, 5];
   static const List<int> _leadOptions = [0, 15, 30, 60, 360, 1440];
   static const List<String?> _repeatOptions = [
     null,
@@ -157,7 +162,14 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
       _selectedSubcategoryId = existing.subcategoryId;
       _occurredAt = existing.occurredAt;
       if (existing.value != null) {
-        _weightController.text = existing.value!.toStringAsFixed(1);
+        if (existing.type == EventType.weight) {
+          _weightController.text = existing.value!.toStringAsFixed(1);
+        } else if (existing.type == EventType.medication) {
+          final pills = existing.value!.round();
+          if (pills >= 1 && pills <= 5) {
+            _pillCount = pills;
+          }
+        }
       }
       if (existing.amountMinor != null) {
         _costController.text = (existing.amountMinor! / 100.0).toStringAsFixed(
@@ -224,9 +236,13 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
   bool get _showsWeight => _type == EventType.weight && !_isFutureReminder;
 
+  bool get _showsPillCount =>
+      _type == EventType.medication && !_isFutureReminder;
+
   bool get _showsCost =>
       !_isFutureReminder &&
       (_type == EventType.expense ||
+          _type == EventType.medication ||
           _type == EventType.vetVisit ||
           _type == EventType.vaccine);
 
@@ -361,7 +377,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
       final accepted = <String>[];
       var rejectedOversized = false;
-      for (final file in pickedFiles.take(remaining)) {
+      final selectedFiles = pickedFiles.take(remaining).toList();
+      for (var i = 0; i < selectedFiles.length; i++) {
+        final file = selectedFiles[i];
         final sizeBytes = await file.length();
         if (!mounted) return;
         if (sizeBytes > _maxImageBytes) {
@@ -370,11 +388,27 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         }
         final bytes = await file.readAsBytes();
         if (!mounted) return;
-        final dataUrl = await encodeEventPhotoDataUrl(bytes);
+        final encoded = await encodeEventPhotoDataUrl(bytes);
         if (!mounted) return;
-        if (dataUrl == null) {
+        if (encoded == null) {
           rejectedOversized = true;
           continue;
+        }
+        final shouldCropForMilestone =
+            _type == EventType.milestone &&
+            (replaceIndex != null || (_mediaRefs.isEmpty && i == 0));
+        final String dataUrl;
+        if (shouldCropForMilestone) {
+          final crop = await showMilestoneCropSelector(
+            context,
+            imageBytes: bytes,
+            hintText: ref.read(stringsProvider).cropMilestonePhotoHint,
+          );
+          if (!mounted) return;
+          if (crop == null) continue;
+          dataUrl = withPhotoCropFragment(encoded, crop);
+        } else {
+          dataUrl = encoded;
         }
         accepted.add(dataUrl);
       }
@@ -419,6 +453,70 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
 
   Future<void> _chooseImageSource({int? replaceIndex}) async {
     await _pickEventImages(replaceIndex: replaceIndex);
+  }
+
+  Future<void> _recropMilestonePhoto(int index) async {
+    if (index < 0 || index >= _mediaRefs.length) return;
+    final refPath = _mediaRefs[index];
+    final bytes = await readPetPhotoBytes(refPath);
+    if (bytes == null || !mounted) return;
+    final s = ref.read(stringsProvider);
+    final crop = await showMilestoneCropSelector(
+      context,
+      imageBytes: bytes,
+      initialCrop: parsePhotoCropFragment(refPath),
+      hintText: s.cropMilestonePhotoHint,
+    );
+    if (crop == null || !mounted) return;
+
+    final updatedRef = withPhotoCropFragment(refPath, crop);
+    final candidateRefs = List<String>.from(_mediaRefs)..[index] = updatedRef;
+    final totalEncodedLen = encodeEventMediaRefs(candidateRefs)?.length ?? 0;
+    if (totalEncodedLen > kMaxTotalInlineMediaChars) {
+      setState(() {
+        _mediaError = s.imageTooLargeWarning;
+      });
+      return;
+    }
+
+    setState(() {
+      _mediaRefs = candidateRefs;
+      _mediaChanged = true;
+      _mediaError = null;
+    });
+  }
+
+  Future<void> _confirmRemovePhoto(int index) async {
+    if (index < 0 || index >= _mediaRefs.length) return;
+    final s = ref.read(stringsProvider);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(s.deletePhotoConfirmTitle),
+        content: Text(s.deletePhotoConfirmBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(s.cancel),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(
+              s.delete,
+              style: const TextStyle(color: AppColors.overdue),
+            ),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted || index < 0 || index >= _mediaRefs.length) {
+      return;
+    }
+    setState(() {
+      _mediaRefs.removeAt(index);
+      _mediaChanged = true;
+      _mediaError = null;
+    });
   }
 
   Future<void> _showReminderLeadSelector() async {
@@ -520,6 +618,163 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         _remindMe = true;
         _leadMinutes = selected;
       }
+    });
+  }
+
+  Future<void> _showPillCountSelector() async {
+    final s = ref.read(stringsProvider);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final onSurface = theme.colorScheme.onSurface;
+    final selected = await showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      barrierColor: AppColors.ink.withValues(alpha: 0.35),
+      builder: (sheetCtx) => ClipRRect(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(
+            sigmaX: 18,
+            sigmaY: 18,
+            tileMode: TileMode.clamp,
+          ),
+          child: Container(
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF221F1C).withValues(alpha: 0.86)
+                  : Colors.white.withValues(alpha: 0.86),
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
+              border: Border(
+                top: BorderSide(
+                  color: Colors.white.withValues(alpha: isDark ? 0.18 : 0.78),
+                ),
+              ),
+            ),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+            child: SafeArea(
+              top: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: onSurface.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        s.pillCountSelectorTitle,
+                        style: AppTheme.headingStyle(
+                          fontSize: 20,
+                          color: onSurface,
+                        ),
+                      ),
+                      if (_pillCount != null)
+                        TextButton(
+                          onPressed: () =>
+                              Navigator.of(sheetCtx)
+                                  .pop(_pillCountClearSentinel),
+                          child: Text(s.pillCountClearLabel),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      for (var i = 0; i < _pillCountOptions.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: Builder(
+                            builder: (_) {
+                              final count = _pillCountOptions[i];
+                              final isSelected = _pillCount == count;
+                              return PressableScale(
+                                onTap: () => Navigator.of(sheetCtx).pop(count),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isSelected
+                                        ? AppColors.tileMedication
+                                        : (isDark
+                                              ? Colors.white.withValues(
+                                                  alpha: 0.10,
+                                                )
+                                              : Colors.white.withValues(
+                                                  alpha: 0.6,
+                                                )),
+                                    borderRadius: BorderRadius.circular(14),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? AppColors.ink.withValues(
+                                              alpha: 0.35,
+                                            )
+                                          : Colors.white.withValues(
+                                              alpha: isDark ? 0.20 : 0.85,
+                                            ),
+                                      width: isSelected ? 1.5 : 1,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '$count',
+                                        style: AppTheme.headingStyle(
+                                          fontSize: 20,
+                                          color: isSelected
+                                              ? AppColors.ink
+                                              : onSurface,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        s.pillUnitLabel(count),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              color: isSelected
+                                                  ? AppColors.ink
+                                                  : theme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (selected == null || !mounted) return;
+    setState(() {
+      _pillCount = selected < 0 ? null : selected;
     });
   }
 
@@ -708,6 +963,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             : null;
         final shares = _splitMinor(amountMinor, targetPets.length);
         String? keptId;
+        final double? eventValue = _showsWeight
+            ? weightKg
+            : (_showsPillCount && _pillCount != null
+                  ? _pillCount!.toDouble()
+                  : null);
         final encodedMediaRef = encodeEventMediaRefs(_mediaRefs);
         for (var i = 0; i < targetPets.length; i++) {
           final pet = targetPets[i];
@@ -721,7 +981,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               occurredAt: _occurredAt,
               subcategoryId: _selectedSubcategoryId,
               note: note.isEmpty ? null : note,
-              value: weightKg,
+              value: eventValue,
               amountMinor: shares[i],
               currency: currency,
               mediaRef: encodedMediaRef,
@@ -739,7 +999,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
               occurredAt: _occurredAt,
               title: storedTitle,
               note: note.isEmpty ? null : note,
-              value: weightKg,
+              value: eventValue,
               amountMinor: shares[i],
               currency: currency,
               mediaRef: encodedMediaRef,
@@ -787,6 +1047,11 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             ? amountMinor % petCount
             : 0;
 
+        final double? eventValue = _showsWeight
+            ? weightKg
+            : (_showsPillCount && _pillCount != null
+                  ? _pillCount!.toDouble()
+                  : null);
         final encodedMediaRef = encodeEventMediaRefs(_mediaRefs);
         for (var i = 0; i < petCount; i++) {
           final pet = targetPets[i];
@@ -801,7 +1066,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
             occurredAt: _occurredAt,
             title: storedTitle,
             note: note.isEmpty ? null : note,
-            value: weightKg,
+            value: eventValue,
             amountMinor: petAmountMinor,
             currency: currency,
             mediaRef: encodedMediaRef,
@@ -1250,24 +1515,131 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                             ],
                           ],
                           const SizedBox(height: 14),
-                          _SheetLabel(
-                            _type == EventType.medication
-                                ? s.eventDoseNoteLabel
-                                : s.eventNoteLabel,
-                          ),
-                          GlassSurface(
-                            borderRadius: 16,
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: TextField(
-                              controller: _noteController,
-                              maxLines: 2,
-                              textCapitalization: TextCapitalization.sentences,
-                              decoration: InputDecoration(
-                                border: InputBorder.none,
-                                hintText: s.eventNoteHint,
+                          if (_showsPillCount) ...[
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: _SheetLabel(s.eventDoseNoteLabel),
+                                ),
+                                const SizedBox(width: 6),
+                                SizedBox(
+                                  width: 72,
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: _SheetLabel(s.eventPillsLabel),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            IntrinsicHeight(
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Expanded(
+                                    child: GlassSurface(
+                                      borderRadius: 16,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                      ),
+                                      child: TextField(
+                                        controller: _noteController,
+                                        minLines: 2,
+                                        maxLines: null,
+                                        textCapitalization:
+                                            TextCapitalization.sentences,
+                                        decoration: InputDecoration(
+                                          border: InputBorder.none,
+                                          hintText: s.eventNoteHint,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: 72,
+                                    child: PressableScale(
+                                      onTap: _showPillCountSelector,
+                                      child: GlassSurface(
+                                        borderRadius: 16,
+                                        borderColor: _pillCount != null
+                                            ? AppColors.secondary.withValues(
+                                                alpha: 0.7,
+                                              )
+                                            : null,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 8,
+                                        ),
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              _pillCount != null
+                                                  ? '$_pillCount'
+                                                  : '—',
+                                              style: AppTheme.headingStyle(
+                                                fontSize: 20,
+                                                color: _pillCount != null
+                                                    ? onSurface
+                                                    : subtextColor,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 1),
+                                            FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                _pillCount != null
+                                                    ? s.pillUnitLabel(
+                                                        _pillCount!,
+                                                      )
+                                                    : s.selectPillsHint,
+                                                maxLines: 1,
+                                                style: theme
+                                                    .textTheme
+                                                    .labelSmall
+                                                    ?.copyWith(
+                                                      fontWeight:
+                                                          FontWeight.w700,
+                                                      color: _pillCount != null
+                                                          ? AppColors.secondary
+                                                          : subtextColor,
+                                                    ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ),
+                          ] else ...[
+                            _SheetLabel(
+                              _type == EventType.medication
+                                  ? s.eventDoseNoteLabel
+                                  : s.eventNoteLabel,
+                            ),
+                            GlassSurface(
+                              borderRadius: 16,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: TextField(
+                                controller: _noteController,
+                                minLines: 2,
+                                maxLines: null,
+                                textCapitalization:
+                                    TextCapitalization.sentences,
+                                decoration: InputDecoration(
+                                  border: InputBorder.none,
+                                  hintText: s.eventNoteHint,
+                                ),
+                              ),
+                            ),
+                          ],
                           if (activeIds.length > 1)
                             Padding(
                               padding: const EdgeInsets.only(top: 8),
@@ -1384,7 +1756,9 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                     Axis.horizontal,
                                                 itemCount:
                                                     _mediaRefs.length +
-                                                    (canAddMore || !isPro
+                                                    (canAddMore ||
+                                                            (!isPro &&
+                                                                isPremiumUiEnabled)
                                                         ? 1
                                                         : 0),
                                                 separatorBuilder: (_, _) =>
@@ -1463,6 +1837,13 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                   }
                                                   final refPath =
                                                       _mediaRefs[index];
+                                                  final isMilestone =
+                                                      _type ==
+                                                      EventType.milestone;
+                                                  final thumbWidth =
+                                                      isMilestone && index == 0
+                                                      ? 175.0
+                                                      : 110.0;
                                                   return Stack(
                                                     children: [
                                                       GestureDetector(
@@ -1480,10 +1861,16 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                               ),
                                                           child: buildPetPhotoImage(
                                                             refPath,
-                                                            width: 110,
+                                                            width: thumbWidth,
                                                             height: 110,
+                                                            applyCrop:
+                                                                isMilestone &&
+                                                                index == 0,
+                                                            eventId: widget
+                                                                .existingEvent
+                                                                ?.id,
                                                             fallback: Container(
-                                                              width: 110,
+                                                              width: thumbWidth,
                                                               height: 110,
                                                               color: onSurface
                                                                   .withValues(
@@ -1505,41 +1892,73 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
                                                       Positioned(
                                                         top: 4,
                                                         right: 4,
-                                                        child: GestureDetector(
-                                                          onTap: () {
-                                                            setState(() {
-                                                              _mediaRefs
-                                                                  .removeAt(
+                                                        child: Tooltip(
+                                                          message:
+                                                              s.removePhoto,
+                                                          child: GestureDetector(
+                                                            onTap: () =>
+                                                                _confirmRemovePhoto(
+                                                                  index,
+                                                                ),
+                                                            child: Container(
+                                                              width: 26,
+                                                              height: 26,
+                                                              decoration:
+                                                                  const BoxDecoration(
+                                                                    shape: BoxShape
+                                                                        .circle,
+                                                                    color: Colors
+                                                                        .black54,
+                                                                  ),
+                                                              alignment:
+                                                                  Alignment
+                                                                      .center,
+                                                              child: const Icon(
+                                                                Icons
+                                                                    .delete_outline_rounded,
+                                                                size: 15,
+                                                                color: Colors
+                                                                    .white,
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      if (isMilestone)
+                                                        Positioned(
+                                                          bottom: 4,
+                                                          right: 4,
+                                                          child: Tooltip(
+                                                            message:
+                                                                s.recropPhoto,
+                                                            child: GestureDetector(
+                                                              onTap: () =>
+                                                                  _recropMilestonePhoto(
                                                                     index,
-                                                                  );
-                                                              _mediaChanged =
-                                                                  true;
-                                                              _mediaError =
-                                                                  null;
-                                                            });
-                                                          },
-                                                          child: Container(
-                                                            width: 24,
-                                                            height: 24,
-                                                            decoration:
-                                                                const BoxDecoration(
+                                                                  ),
+                                                              child: Container(
+                                                                width: 26,
+                                                                height: 26,
+                                                                decoration: const BoxDecoration(
                                                                   shape: BoxShape
                                                                       .circle,
                                                                   color: Colors
                                                                       .black54,
                                                                 ),
-                                                            alignment: Alignment
-                                                                .center,
-                                                            child: const Icon(
-                                                              Icons
-                                                                  .close_rounded,
-                                                              size: 15,
-                                                              color:
-                                                                  Colors.white,
+                                                                alignment:
+                                                                    Alignment
+                                                                        .center,
+                                                                child: const Icon(
+                                                                  Icons
+                                                                      .crop_rounded,
+                                                                  size: 14,
+                                                                  color: Colors
+                                                                      .white,
+                                                                ),
+                                                              ),
                                                             ),
                                                           ),
                                                         ),
-                                                      ),
                                                     ],
                                                   );
                                                 },

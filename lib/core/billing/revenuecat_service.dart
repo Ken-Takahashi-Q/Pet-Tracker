@@ -15,6 +15,18 @@ const bool kBillingPurchaseEnabled = bool.fromEnvironment(
   defaultValue: false,
 );
 
+/// Whether Premium / subscription UI is visible on the current platform.
+/// Hidden on Apple devices (iOS & macOS) for the initial v1 App Store release
+/// until billing launches in v2 (`ENABLE_BILLING=true`).
+bool get isPremiumUiEnabled {
+  if (kBillingPurchaseEnabled) return true;
+  final isApple =
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.macOS);
+  return !isApple;
+}
+
 /// RevenueCat entitlement identifier configured in the dashboard.
 const String kPetTrackerPremiumEntitlement = 'pet_tracker_premium';
 
@@ -51,7 +63,12 @@ class RevenueCatConfig {
 
   /// Initializes RevenueCat once at startup after `Firebase.initializeApp()`.
   static Future<void> initialize({String? initialUserId}) async {
-    if (_initialized || kIsWeb || !kBillingPurchaseEnabled) return;
+    if (_initialized ||
+        kIsWeb ||
+        !kBillingPurchaseEnabled ||
+        !isPremiumUiEnabled) {
+      return;
+    }
     final key = _apiKey;
     if (key.isEmpty || (!kDebugMode && key.startsWith('test_'))) {
       debugPrint(

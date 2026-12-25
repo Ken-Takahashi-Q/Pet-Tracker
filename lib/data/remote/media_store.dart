@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 
+import '../../core/widgets/photo_crop_ref.dart';
 import '../../core/widgets/photo_viewer.dart';
 
 /// Keeps photos as data URLs locally (offline, UI unchanged) and as
-/// `storage:<path>` references in Firestore.
+/// `storage:<path>` references in Firestore. Preserves `#crop=...` fragments
+/// non-destructively across uploads and downloads.
 class MediaStore {
   static const String scheme = 'storage:';
   static const int _maxBytes = 1024 * 1024;
@@ -15,22 +17,30 @@ class MediaStore {
   final Set<String> _uploaded = <String>{};
 
   static String _hash(String dataUrl) =>
-      sha1.convert(utf8.encode(dataUrl)).toString();
+      sha1.convert(utf8.encode(stripPhotoCropFragment(dataUrl))).toString();
 
-  Future<String?> toRemote(String? raw, String ownerId, String householdId) async {
+  Future<String?> toRemote(
+    String? raw,
+    String ownerId,
+    String householdId,
+  ) async {
     if (raw == null) return null;
     final refs = decodeEventMediaRefs(raw);
-    if (!refs.any((r) => r.startsWith('data:'))) return raw;
+    if (!refs.any((r) => stripPhotoCropFragment(r).startsWith('data:'))) {
+      return raw;
+    }
     final result = <String>[];
     for (final ref in refs) {
-      if (!ref.startsWith('data:')) {
+      final base = stripPhotoCropFragment(ref);
+      final cropFragment = extractRawPhotoCropFragment(ref) ?? '';
+      if (!base.startsWith('data:')) {
         result.add(ref);
         continue;
       }
       final path =
-          'users/$ownerId/households/$householdId/media/${_hash(ref)}';
+          'users/$ownerId/households/$householdId/media/${_hash(base)}';
       if (!_uploaded.contains(path)) {
-        final data = UriData.parse(ref);
+        final data = UriData.parse(base);
         await FirebaseStorage.instance
             .ref(path)
             .putData(
@@ -40,34 +50,58 @@ class MediaStore {
             .timeout(_timeout);
         _uploaded.add(path);
       }
-      result.add('$scheme$path');
+      result.add('$scheme$path$cropFragment');
     }
     return encodeEventMediaRefs(result);
   }
 
-  /// Index of photos already on this device, so they are not downloaded again.
+  /// Index of photos already on this device (stripped of `#crop=`), so they are
+  /// not downloaded again.
   static Map<String, String> index(Iterable<String?> localRefs) => {
     for (final raw in localRefs)
       for (final ref in decodeEventMediaRefs(raw))
-        if (ref.startsWith('data:')) _hash(ref): ref,
+        if (stripPhotoCropFragment(ref).startsWith('data:'))
+          _hash(ref): stripPhotoCropFragment(ref),
   };
 
-  /// Same value for a data URL and its stored reference, so downloading a
-  /// photo later does not look like a local edit.
+  /// Same value for a data URL and its stored reference (plus crop metadata),
+  /// so downloading a photo later does not look like a local edit while crop
+  /// adjustments still trigger sync.
   static String canonical(String raw) {
     final refs = decodeEventMediaRefs(raw);
-    if (!refs.any((r) => r.startsWith('data:') || r.startsWith(scheme))) {
+    if (!refs.any((r) {
+      final b = stripPhotoCropFragment(r);
+      return b.startsWith('data:') || b.startsWith(scheme);
+    })) {
       return raw;
     }
     return [
       for (final r in refs)
-        if (r.startsWith('data:'))
-          _hash(r)
-        else if (r.startsWith(scheme))
-          r.split('/').last
-        else
-          r,
+        () {
+          final base = stripPhotoCropFragment(r);
+          final crop = extractRawPhotoCropFragment(r) ?? '';
+          if (base.startsWith('data:')) return '${_hash(base)}$crop';
+          if (base.startsWith(scheme)) return '${base.split('/').last}$crop';
+          return r;
+        }(),
     ].join('|');
+  }
+
+  /// Downloads a single `storage:<path>` object (without scheme) on demand.
+  Future<String?> downloadSingle(String storagePath) async {
+    final path = storagePath.startsWith(scheme)
+        ? storagePath.substring(scheme.length)
+        : storagePath;
+    try {
+      final object = FirebaseStorage.instance.ref(path);
+      final meta = await object.getMetadata().timeout(_timeout);
+      final bytes = await object.getData(_maxBytes).timeout(_timeout);
+      if (bytes == null) return null;
+      return 'data:${meta.contentType ?? 'image/jpeg'};base64,${base64Encode(bytes)}';
+    } on FirebaseException catch (e) {
+      if (e.code != 'object-not-found') rethrow;
+      return null;
+    }
   }
 
   Future<String?> toLocal(
@@ -77,29 +111,23 @@ class MediaStore {
   }) async {
     if (raw == null) return null;
     final refs = decodeEventMediaRefs(raw);
-    if (!refs.any((r) => r.startsWith(scheme))) return raw;
+    if (!refs.any((r) => stripPhotoCropFragment(r).startsWith(scheme))) {
+      return raw;
+    }
     final result = <String>[];
     for (final ref in refs) {
-      if (!ref.startsWith(scheme)) {
+      final base = stripPhotoCropFragment(ref);
+      final cropFragment = extractRawPhotoCropFragment(ref) ?? '';
+      if (!base.startsWith(scheme)) {
         result.add(ref);
         continue;
       }
-      final path = ref.substring(scheme.length);
+      final path = base.substring(scheme.length);
       var local = onDevice[path.split('/').last];
       if (local == null && download) {
-        try {
-          final object = FirebaseStorage.instance.ref(path);
-          final meta = await object.getMetadata().timeout(_timeout);
-          final bytes = await object.getData(_maxBytes).timeout(_timeout);
-          if (bytes != null) {
-            local =
-                'data:${meta.contentType ?? 'image/jpeg'};base64,${base64Encode(bytes)}';
-          }
-        } on FirebaseException catch (e) {
-          if (e.code != 'object-not-found') rethrow;
-        }
+        local = await downloadSingle(path);
       }
-      result.add(local ?? ref);
+      result.add(local != null ? '$local$cropFragment' : ref);
     }
     return encodeEventMediaRefs(result);
   }

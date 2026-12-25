@@ -12,6 +12,7 @@ enum _PlanChoice { monthly, yearly, lifetime }
 /// Opens the compact Liquid Glass Subscription modal with Monthly / Yearly /
 /// Lifetime in a single row and direct RevenueCat checkout on Upgrade.
 Future<void> showSubscriptionModal(BuildContext context) {
+  if (!isPremiumUiEnabled) return Future<void>.value();
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: Colors.transparent,

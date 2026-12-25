@@ -114,114 +114,159 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     final headerTitle = s.storyTitle(selectedPet?.name);
     final headerSubtitle = _buildSubtitle(s, selectedPet, events.length);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 112),
-      children: [
-        FadeSlideIn(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                headerTitle,
-                style: AppTheme.headingStyle(
-                  fontSize: 30,
-                  color: theme.colorScheme.onSurface,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                headerSubtitle,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  fontSize: 15,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        SizedBox(
-          height: 36,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: [
-              _CategoryChip(
-                label: s.timelineImportant,
-                selected: _mode == _TimelineMode.important,
-                onTap: () => setState(() => _mode = _TimelineMode.important),
-              ),
-              const SizedBox(width: 8),
-              _CategoryChip(
-                label: s.timelineDaily,
-                selected: _mode == _TimelineMode.daily,
-                onTap: () => setState(() => _mode = _TimelineMode.daily),
-              ),
-              const SizedBox(width: 8),
-              _CategoryChip(
-                label: s.timelineWeight,
-                selected: _mode == _TimelineMode.weight,
-                onTap: () {
-                  setState(() => _mode = _TimelineMode.weight);
-                  if (widget.selectedPetId == null && pets.isNotEmpty) {
-                    widget.onSelectPet?.call(pets.first.id);
-                  }
-                },
-              ),
-              for (final (mode, category) in const [
-                (_TimelineMode.health, EventCategory.health),
-                (_TimelineMode.money, EventCategory.money),
-                (_TimelineMode.memories, EventCategory.memories),
-                (_TimelineMode.records, EventCategory.records),
-              ]) ...[
-                const SizedBox(width: 8),
-                _CategoryChip(
-                  label: s.categoryLabel(category),
-                  selected: _mode == mode,
-                  onTap: () => setState(() => _mode = mode),
-                ),
-              ],
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        if (_mode == _TimelineMode.daily)
-          _DailyHeatmapSection(
-            events: events,
-            petById: petById,
-            weightUnit: weightUnit,
-            onOpenEvent: (event, pet) =>
-                _openEventDetail(event, pet, petById, weightUnit),
-          )
-        else if (_mode == _TimelineMode.weight)
-          _WeightTrendSection(
-            events: weightEvents,
-            selectedPet: effectiveWeightPet,
-            petById: petById,
-            weightUnit: weightUnit,
-            onAddWeight: widget.onAddEvent,
-            onOpenEvent: (event, pet) =>
-                _openEventDetail(event, pet, petById, weightUnit),
-          )
-        else
-          ..._buildEventFeed(
+    final eventFeedData =
+        (_mode == _TimelineMode.daily || _mode == _TimelineMode.weight)
+        ? null
+        : _buildEventFeedData(
             context: context,
             s: s,
             allEvents: events,
             petById: petById,
             weightUnit: weightUnit,
+          );
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+          sliver: SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                FadeSlideIn(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        headerTitle,
+                        style: AppTheme.headingStyle(
+                          fontSize: 30,
+                          color: theme.colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        headerSubtitle,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 15,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  height: 36,
+                  child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    children: [
+                      _CategoryChip(
+                        label: s.timelineImportant,
+                        selected: _mode == _TimelineMode.important,
+                        onTap: () =>
+                            setState(() => _mode = _TimelineMode.important),
+                      ),
+                      const SizedBox(width: 8),
+                      _CategoryChip(
+                        label: s.timelineDaily,
+                        selected: _mode == _TimelineMode.daily,
+                        onTap: () =>
+                            setState(() => _mode = _TimelineMode.daily),
+                      ),
+                      const SizedBox(width: 8),
+                      _CategoryChip(
+                        label: s.timelineWeight,
+                        selected: _mode == _TimelineMode.weight,
+                        onTap: () {
+                          setState(() => _mode = _TimelineMode.weight);
+                          if (widget.selectedPetId == null && pets.isNotEmpty) {
+                            widget.onSelectPet?.call(pets.first.id);
+                          }
+                        },
+                      ),
+                      for (final (mode, category) in const [
+                        (_TimelineMode.health, EventCategory.health),
+                        (_TimelineMode.money, EventCategory.money),
+                        (_TimelineMode.memories, EventCategory.memories),
+                        (_TimelineMode.records, EventCategory.records),
+                      ]) ...[
+                        const SizedBox(width: 8),
+                        _CategoryChip(
+                          label: s.categoryLabel(category),
+                          selected: _mode == mode,
+                          onTap: () => setState(() => _mode = mode),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+              ],
+            ),
           ),
+        ),
+        if (_mode == _TimelineMode.daily)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 112),
+            sliver: SliverToBoxAdapter(
+              child: _DailyHeatmapSection(
+                events: events,
+                petById: petById,
+                weightUnit: weightUnit,
+                onOpenEvent: (event, pet) =>
+                    _openEventDetail(event, pet, petById, weightUnit),
+              ),
+            ),
+          )
+        else if (_mode == _TimelineMode.weight)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 112),
+            sliver: SliverToBoxAdapter(
+              child: _WeightTrendSection(
+                events: weightEvents,
+                selectedPet: effectiveWeightPet,
+                petById: petById,
+                weightUnit: weightUnit,
+                onAddWeight: widget.onAddEvent,
+                onOpenEvent: (event, pet) =>
+                    _openEventDetail(event, pet, petById, weightUnit),
+              ),
+            ),
+          )
+        else if (eventFeedData != null) ...[
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: SliverToBoxAdapter(child: eventFeedData.header),
+          ),
+          if (eventFeedData.items.isNotEmpty)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 112),
+              sliver: SliverList.builder(
+                itemCount: eventFeedData.items.length,
+                itemBuilder: (context, index) => eventFeedData.items[index].build(
+                  context,
+                  theme: theme,
+                  petById: petById,
+                  weightUnit: weightUnit,
+                  onOpenEvent: _openEventDetail,
+                ),
+              ),
+            )
+          else
+            const SliverToBoxAdapter(child: SizedBox(height: 112)),
+        ],
       ],
     );
   }
 
-  List<Widget> _buildEventFeed({
+  ({Widget header, List<_TimelineFeedItem> items}) _buildEventFeedData({
     required BuildContext context,
     required AppStrings s,
     required List<Event> allEvents,
     required Map<String, Pet> petById,
     required String weightUnit,
   }) {
-    final theme = Theme.of(context);
     final modeFiltered = allEvents.where((e) {
       return switch (_mode) {
         _TimelineMode.important =>
@@ -309,26 +354,31 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     if (filtered.isEmpty) {
       final isImportant = _mode == _TimelineMode.important;
       final hasMonthFilter = activeMonth != null;
-      return [
-        monthFilterBar,
-        EmptyState(
-          icon: Icons.auto_stories_outlined,
-          message: allEvents.isEmpty
-              ? s.timelineStartsHere
-              : (isImportant && !hasMonthFilter
-                    ? s.noImportantEvents
-                    : s.noMatchingMoments),
-          actionLabel: allEvents.isEmpty || (isImportant && !hasMonthFilter)
-              ? s.addFirstEvent
-              : s.clearFilters,
-          onAction: allEvents.isEmpty || (isImportant && !hasMonthFilter)
-              ? widget.onAddEvent
-              : () => setState(() {
-                  _mode = _TimelineMode.important;
-                  _selectedMonth = null;
-                }),
+      return (
+        header: Column(
+          children: [
+            monthFilterBar,
+            EmptyState(
+              icon: Icons.auto_stories_outlined,
+              message: allEvents.isEmpty
+                  ? s.timelineStartsHere
+                  : (isImportant && !hasMonthFilter
+                        ? s.noImportantEvents
+                        : s.noMatchingMoments),
+              actionLabel: allEvents.isEmpty || (isImportant && !hasMonthFilter)
+                  ? s.addFirstEvent
+                  : s.clearFilters,
+              onAction: allEvents.isEmpty || (isImportant && !hasMonthFilter)
+                  ? widget.onAddEvent
+                  : () => setState(() {
+                      _mode = _TimelineMode.important;
+                      _selectedMonth = null;
+                    }),
+            ),
+          ],
         ),
-      ];
+        items: const <_TimelineFeedItem>[],
+      );
     }
 
     // Collapse events that share the same groupId (multi-pet activities) into
@@ -370,63 +420,20 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
       }
     }
 
-    final featuredMilestone = _mode == _TimelineMode.important
-        ? deduped.where((e) => e.type == EventType.milestone).firstOrNull
-        : null;
-    final feedEvents = featuredMilestone == null
-        ? deduped
-        : deduped.where((e) => e.id != featuredMilestone.id).toList();
-    final grouped = _groupByMonth(feedEvents, s);
-
-    return [
-      monthFilterBar,
-      if (featuredMilestone != null) ...[
-        FadeSlideIn(
-          delay: const Duration(milliseconds: 50),
-          child: _MilestoneHeroCard(
-            event: featuredMilestone,
-            pets: petsByEventId[featuredMilestone.id] ?? const <Pet>[],
-            onTap: () => _openEventDetail(
-              featuredMilestone,
-              petById[featuredMilestone.petId],
-              petById,
-              weightUnit,
-            ),
-          ),
-        ),
-        const SizedBox(height: 14),
-      ],
+    final grouped = _groupByMonth(deduped, s);
+    final items = <_TimelineFeedItem>[
       for (final entry in grouped.entries) ...[
-        Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 8),
-          child: Text(
-            entry.key,
-            style: theme.textTheme.labelMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.8,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
+        _TimelineFeedItem.header(entry.key),
         for (final event in entry.value)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: _TimelineEventRow(
-              event: event,
-              pet: petById[event.petId],
-              pets: petsByEventId[event.id],
-              overrideAmountMinor: totalAmountByEventId[event.id],
-              weightUnit: weightUnit,
-              onTap: () => _openEventDetail(
-                event,
-                petById[event.petId],
-                petById,
-                weightUnit,
-              ),
-            ),
+          _TimelineFeedItem.event(
+            event: event,
+            pets: petsByEventId[event.id] ?? const <Pet>[],
+            overrideAmountMinor: totalAmountByEventId[event.id],
           ),
       ],
     ];
+
+    return (header: monthFilterBar, items: items);
   }
 
   String _buildSubtitle(AppStrings s, Pet? pet, int eventCount) {
@@ -453,6 +460,76 @@ class _TimelineScreenState extends ConsumerState<TimelineScreen> {
     }
     return map;
   }
+}
+
+class _TimelineFeedItem {
+  const _TimelineFeedItem.header(this.headerTitle)
+    : event = null,
+      pets = const <Pet>[],
+      overrideAmountMinor = null;
+
+  const _TimelineFeedItem.event({
+    required Event this.event,
+    required this.pets,
+    this.overrideAmountMinor,
+  }) : headerTitle = null;
+
+  final String? headerTitle;
+  final Event? event;
+  final List<Pet> pets;
+  final int? overrideAmountMinor;
+
+  Widget build(
+    BuildContext context, {
+    required ThemeData theme,
+    required Map<String, Pet> petById,
+    required String weightUnit,
+    required void Function(Event, Pet?, Map<String, Pet>, String) onOpenEvent,
+  }) {
+    if (headerTitle != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: Text(
+          headerTitle!,
+          style: theme.textTheme.labelMedium?.copyWith(
+            fontWeight: FontWeight.w800,
+            letterSpacing: 0.8,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    final e = event!;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: e.type == EventType.milestone
+          ? _MilestoneHeroCard(
+              event: e,
+              pets: pets,
+              onTap: () => onOpenEvent(e, petById[e.petId], petById, weightUnit),
+            )
+          : _TimelineEventRow(
+              event: e,
+              pet: petById[e.petId],
+              pets: pets,
+              overrideAmountMinor: overrideAmountMinor,
+              weightUnit: weightUnit,
+              onTap: () => onOpenEvent(e, petById[e.petId], petById, weightUnit),
+            ),
+    );
+  }
+}
+
+/// Maps a day's log [count] to a 0–4 heatmap intensity level relative to the
+/// [average] daily count across logged days.
+int dailyHeatmapLevel(int count, double average) {
+  if (count <= 0) return 0;
+  if (average <= 0) return 2;
+  final ratio = count / average;
+  if (ratio <= 0.5) return 1;
+  if (ratio < 1.0) return 2;
+  if (ratio < 1.5) return 3;
+  return 4;
 }
 
 class _DailyHeatmapSection extends ConsumerStatefulWidget {
@@ -574,6 +651,10 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
       );
       countsByDay[key] = (countsByDay[key] ?? 0) + 1;
     }
+    final totalLogs = countsByDay.values.fold<int>(0, (a, b) => a + b);
+    final dailyAverage = countsByDay.isEmpty
+        ? 0.0
+        : totalLogs / countsByDay.length;
 
     final selectedDayEvents = matching
         .where(
@@ -709,15 +790,19 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                               dayNumber,
                             );
                             final count = countsByDay[date] ?? 0;
+                            final level = dailyHeatmapLevel(
+                              count,
+                              dailyAverage,
+                            );
                             final isSelected = date == _selectedDay;
-                            final fillAlpha = switch (count) {
+                            final fillAlpha = switch (level) {
                               0 => isDark ? 0.06 : 0.22,
-                              1 => 0.30,
-                              2 => 0.52,
-                              3 => 0.74,
+                              1 => 0.26,
+                              2 => 0.48,
+                              3 => 0.72,
                               _ => 0.94,
                             };
-                            final cellColor = count == 0
+                            final cellColor = level == 0
                                 ? Colors.white.withValues(alpha: fillAlpha)
                                 : accent.withValues(alpha: fillAlpha);
 
@@ -741,7 +826,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                                             fontWeight: count > 0 || isSelected
                                                 ? FontWeight.w800
                                                 : FontWeight.w600,
-                                            color: count >= 3
+                                            color: level >= 3
                                                 ? AppColors.ink
                                                 : onSurface,
                                           ),
@@ -753,7 +838,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                                             ?.copyWith(
                                               fontSize: 9,
                                               fontWeight: FontWeight.w800,
-                                              color: count >= 3
+                                              color: level >= 3
                                                   ? AppColors.ink.withValues(
                                                       alpha: 0.85,
                                                     )
@@ -773,8 +858,22 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
               ),
               const SizedBox(height: 10),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  if (dailyAverage > 0)
+                    Expanded(
+                      child: Text(
+                        s.heatmapDailyAverage(dailyAverage),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: subtextColor,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  const SizedBox(width: 8),
                   Text(
                     s.heatmapLess,
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -782,7 +881,7 @@ class _DailyHeatmapSectionState extends ConsumerState<_DailyHeatmapSection> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  for (final alpha in const [0.18, 0.36, 0.62, 0.92])
+                  for (final alpha in const [0.26, 0.48, 0.72, 0.94])
                     Container(
                       width: 12,
                       height: 12,
@@ -1011,6 +1110,8 @@ class _MilestoneHeroCard extends ConsumerWidget {
                       mediaRefs.first,
                       width: double.infinity,
                       height: 200,
+                      applyCrop: true,
+                      eventId: event.id,
                       fallback: fallback,
                     );
                   },
@@ -1181,6 +1282,8 @@ class _TimelineEventRow extends ConsumerWidget {
       if (subtypeLabel != null &&
           subtypeLabel.toLowerCase() != baseTitle.toLowerCase())
         subtypeLabel,
+      if (event.type == EventType.medication && event.value != null)
+        s.pillCountLabel(event.value!.round()),
       if (petNames.isNotEmpty) petNames,
       if (hasNote && !noteInTitle) localizedNote,
     ];
@@ -1211,6 +1314,7 @@ class _TimelineEventRow extends ConsumerWidget {
                         mediaRefs.first,
                         width: 48,
                         height: 48,
+                        eventId: event.id,
                         fallback: avatarFallback,
                       ),
                     ),
