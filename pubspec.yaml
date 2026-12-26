@@ -1,7 +1,7 @@
 name: pet_tracker
 description: "A new Flutter project."
 publish_to: "none"
-version: 0.1.0+13
+version: 0.1.0+14
 
 environment:
   sdk: ^3.14.2
@@ -31,6 +31,7 @@ dependencies:
   crypto: ^3.0.6
   flutter_3d_controller: ^2.3.0
   home_widget: ^0.7.0
+  url_launcher: ^6.3.1
   purchases_flutter: ^12.3.0
   purchases_ui_flutter: ^12.3.0
 

@@ -415,6 +415,7 @@ void main() {
 
     expect(find.text('Notifications'), findsOneWidget);
     expect(find.text('Data & export'), findsNothing);
+    expect(find.text('Privacy Policy'), findsNothing);
   });
 
   testWidgets('AppShell swipes left/right between tabs skipping plus button', (
@@ -1696,11 +1697,14 @@ void main() {
 
       await tester.drag(find.byType(ListView), const Offset(0, -400));
       await tester.pumpAndSettle();
+      expect(find.text('Privacy Policy'), findsOneWidget);
       expect(find.text('Delete account'), findsOneWidget);
 
       final signOutY = tester.getTopLeft(find.text('Sign out')).dy;
+      final privacyY = tester.getTopLeft(find.text('Privacy Policy')).dy;
       final deleteY = tester.getTopLeft(find.text('Delete account')).dy;
-      expect(deleteY, greaterThan(signOutY));
+      expect(privacyY, greaterThan(signOutY));
+      expect(deleteY, greaterThan(privacyY));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);
@@ -2277,6 +2281,123 @@ void main() {
       await showSubscriptionModal(hostContext);
       await tester.pumpAndSettle();
       expect(find.text('Subscription'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'TodayScreen birthday and adoption cards share birthday design with small bottom-right Log milestone text',
+    (tester) async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      DateTime yearsAgo(int years) {
+        final year = today.year - years;
+        final maxDay = DateTime(year, today.month + 1, 0).day;
+        final day = today.day > maxDay ? maxDay : today.day;
+        return DateTime(year, today.month, day);
+      }
+
+      late String petId;
+      await tester.runAsync(() async {
+        final hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+          birthDate: yearsAgo(2),
+          adoptionDate: yearsAgo(1),
+        );
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [appDatabaseProvider.overrideWithValue(db)],
+          child: MaterialApp(
+            home: Scaffold(
+              body: TodayScreen(selectedPetId: petId, onAddTask: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final bdayKey = ValueKey('anniversary-card-bday:$petId:${today.year}');
+      final gotchaKey = ValueKey(
+        'anniversary-card-gotcha:$petId:${today.year}',
+      );
+      final bdayCardFinder = find.byKey(bdayKey);
+      final gotchaCardFinder = find.byKey(gotchaKey);
+
+      expect(bdayCardFinder, findsOneWidget);
+      expect(gotchaCardFinder, findsOneWidget);
+      expect(find.text('Add memory'), findsNothing);
+      expect(find.byIcon(Icons.close_rounded), findsNWidgets(2));
+
+      for (final entry in [
+        (
+          finder: bdayCardFinder,
+          bgColor: AppColors.peach.withValues(alpha: 0.18),
+          accentColor: AppColors.ctaEnd,
+        ),
+        (
+          finder: gotchaCardFinder,
+          bgColor: AppColors.secondary.withValues(alpha: 0.12),
+          accentColor: AppColors.secondary,
+        ),
+      ]) {
+        final cardFinder = entry.finder;
+        final cardContainer = tester.widget<Container>(cardFinder);
+        final decoration = cardContainer.decoration! as BoxDecoration;
+        expect(decoration.borderRadius, BorderRadius.circular(24));
+        expect(decoration.color, entry.bgColor);
+
+        final avatar = tester.widget<PetAvatarArt>(
+          find.descendant(of: cardFinder, matching: find.byType(PetAvatarArt)),
+        );
+        expect(avatar.size, 58);
+
+        final milestoneFinder = find.descendant(
+          of: cardFinder,
+          matching: find.text('Log milestone'),
+        );
+        expect(milestoneFinder, findsOneWidget);
+        final milestoneText = tester.widget<Text>(milestoneFinder);
+        expect(milestoneText.style?.fontSize, 12);
+        expect(milestoneText.style?.color, entry.accentColor);
+
+        final alignFinder = find.descendant(
+          of: cardFinder,
+          matching: find.ancestor(
+            of: milestoneFinder,
+            matching: find.byType(Align),
+          ),
+        );
+        expect(alignFinder, findsOneWidget);
+        final alignWidget = tester.widget<Align>(alignFinder);
+        expect(alignWidget.alignment, Alignment.centerRight);
+
+        final cardRect = tester.getRect(cardFinder);
+        final textRect = tester.getRect(milestoneFinder);
+        expect(textRect.center.dx, greaterThan(cardRect.center.dx));
+        expect(textRect.center.dy, greaterThan(cardRect.center.dy));
+      }
+
+      // Dismissing adoption card removes only that card.
+      await tester.tap(
+        find.descendant(
+          of: gotchaCardFinder,
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(gotchaCardFinder, findsNothing);
+      expect(bdayCardFinder, findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);

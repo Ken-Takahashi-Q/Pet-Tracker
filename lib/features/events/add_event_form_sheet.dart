@@ -120,6 +120,7 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
   int? _pillCount;
   bool _remindMe = true;
   int _leadMinutes = 0;
+  bool _userChangedLead = false;
   String? _repeatUnit;
   List<String> _mediaRefs = <String>[];
   bool _mediaChanged = false;
@@ -180,6 +181,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
         _noteController.text = existing.note!;
       }
       _mediaRefs = List<String>.from(decodeEventMediaRefs(existing.mediaRef));
+      _applyLeadMinutes(ref.read(lastReminderLeadMinutesProvider));
+      _syncSavedLeadMinutes();
       _loadGroup(existing);
     } else if (existingRem != null) {
       _type = existingRem.eventType;
@@ -220,10 +223,29 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     } else {
       _selectedSubcategoryId = widget.presetSubcategoryId;
       _weightUnit = ref.read(weightUnitProvider);
+      _applyLeadMinutes(ref.read(lastReminderLeadMinutesProvider));
+      _syncSavedLeadMinutes();
       if (widget.initialDate != null) {
         _occurredAt = widget.initialDate!;
       }
     }
+  }
+
+  void _applyLeadMinutes(int value) {
+    if (value < 0) {
+      _remindMe = false;
+    } else {
+      _remindMe = true;
+      _leadMinutes = value;
+    }
+  }
+
+  Future<void> _syncSavedLeadMinutes() async {
+    final saved = await ref
+        .read(lastReminderLeadMinutesProvider.notifier)
+        .ensureLoaded();
+    if (!mounted || _userChangedLead) return;
+    setState(() => _applyLeadMinutes(saved));
   }
 
   @override
@@ -612,12 +634,8 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
     );
     if (selected == null || !mounted) return;
     setState(() {
-      if (selected < 0) {
-        _remindMe = false;
-      } else {
-        _remindMe = true;
-        _leadMinutes = selected;
-      }
+      _userChangedLead = true;
+      _applyLeadMinutes(selected);
     });
   }
 
@@ -1098,6 +1116,12 @@ class _AddEventFormSheetState extends ConsumerState<_AddEventFormSheet> {
           }
         }
         eventId = firstCreatedId;
+      }
+
+      if (widget.existingReminder == null || _userChangedLead) {
+        await ref
+            .read(lastReminderLeadMinutesProvider.notifier)
+            .setLeadMinutes(_remindMe ? _leadMinutes : _leadOffSentinel);
       }
 
       if ((_isEditingReminder || _isFutureReminder || _repeatUnit != null) &&

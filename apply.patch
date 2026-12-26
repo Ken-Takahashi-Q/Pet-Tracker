@@ -1,56 +1,291 @@
-From a2675755560b66ed22329a6c504b9f85a8af66d1 Mon Sep 17 00:00:00 2001
-From: Claude <c@x>
-Date: Sun, 20 Dec 2026 12:54:04 +0000
-Subject: [PATCH] build(android): enable R8 minify and resource shrinking with
- Room/WorkManager keep rules
-
----
- android/app/build.gradle.kts   | 10 +++++-----
- android/app/proguard-rules.pro |  7 +++++++
- 2 files changed, 12 insertions(+), 5 deletions(-)
-
-diff --git a/android/app/build.gradle.kts b/android/app/build.gradle.kts
-index 6ba222b..427896a 100644
---- a/android/app/build.gradle.kts
-+++ b/android/app/build.gradle.kts
-@@ -66,11 +66,11 @@ android {
-             } else {
-                 signingConfigs.getByName("debug")
-             }
--            // Keep release startup reliable while diagnosing the WorkManager
--            // Room database reflection crash. Re-enable shrinking only after
--            // verifying the generated WorkDatabase implementation is retained.
--            isMinifyEnabled = false
--            isShrinkResources = false
-+            // R8 shrinking/obfuscation. WorkManager's Room database is loaded by
-+            // reflection, so proguard-rules.pro keeps it. After changing rules,
-+            // smoke-test a release build (check mapping.txt for WorkDatabase_Impl).
-+            isMinifyEnabled = true
-+            isShrinkResources = true
-             proguardFiles(
-                 getDefaultProguardFile("proguard-android-optimize.txt"),
-                 "proguard-rules.pro"
-diff --git a/android/app/proguard-rules.pro b/android/app/proguard-rules.pro
-index faeb12f..d8aca6c 100644
---- a/android/app/proguard-rules.pro
-+++ b/android/app/proguard-rules.pro
-@@ -5,6 +5,10 @@
- -keep class androidx.work.impl.model.** { *; }
- -keep class androidx.room.** { *; }
- -keep class androidx.sqlite.** { *; }
-+# Room instantiates generated *_Impl databases by name via reflection.
-+-keep class * extends androidx.room.RoomDatabase { <init>(...); }
-+-keep @androidx.room.Database class * { *; }
-+-dontwarn androidx.room.paging.**
- 
- # AndroidX Startup discovers Initializer implementations from manifest metadata.
- -keep class * extends androidx.startup.Initializer { *; }
-@@ -24,3 +28,6 @@
- 
- # Home screen widget provider.
- -keep class work.highbridge.pettracker.PetTrackerWidgetProvider { *; }
+diff --git a/.github/workflows/purge-accounts.yml b/.github/workflows/purge-accounts.yml
+new file mode 100644
+index 0000000..87c7021
+--- /dev/null
++++ b/.github/workflows/purge-accounts.yml
+@@ -0,0 +1,34 @@
++name: Purge deleted accounts
 +
-+# Flutter's optional Play Core (deferred components) classes are not bundled.
-+-dontwarn com.google.android.play.core.**
--- 
-2.43.0
++on:
++  schedule:
++    - cron: "17 19 * * *" # 02:17 Bangkok
++  workflow_dispatch:
++    inputs:
++      apply:
++        description: Actually delete (unchecked = dry run)
++        type: boolean
++        default: false
++
++permissions:
++  contents: read
++
++jobs:
++  purge:
++    runs-on: ubuntu-latest
++    steps:
++      - uses: actions/checkout@v4
++      - uses: actions/setup-python@v5
++        with:
++          python-version: "3.12"
++      - run: pip install firebase-admin==6.*
++      - name: Purge
++        env:
++          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
++          APPLY: ${{ github.event_name == 'schedule' || inputs.apply }}
++        run: |
++          printf '%s' "$SA_JSON" > "$RUNNER_TEMP/sa.json"
++          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
++          flag=""
++          if [ "$APPLY" = "true" ]; then flag="--apply"; fi
++          python scripts/purge_deleted_accounts.py $flag
+diff --git a/lib/core/l10n/app_strings.dart b/lib/core/l10n/app_strings.dart
+index b744926..f8467c1 100644
+--- a/lib/core/l10n/app_strings.dart
++++ b/lib/core/l10n/app_strings.dart
+@@ -409,6 +409,8 @@ class AppStrings {
+       : 'All pets, events, and reminders saved on this device will stay intact. If you signed in with Email earlier, your Email session will be restored.';
+   String get unlinkAction => isThai ? 'ยกเลิกการเชื่อมต่อ' : 'Unlink';
+   String get deleteAccount => isThai ? 'ลบบัญชี' : 'Delete account';
++  String get privacyPolicy =>
++      isThai ? 'นโยบายความเป็นส่วนตัว' : 'Privacy Policy';
+   String get backupComplete =>
+       isThai ? 'สำรองข้อมูลเสร็จแล้ว' : 'Backup complete';
+   String get backupIncompleteWarning => isThai
+diff --git a/lib/core/widgets/privacy_policy_link.dart b/lib/core/widgets/privacy_policy_link.dart
+new file mode 100644
+index 0000000..a62e455
+--- /dev/null
++++ b/lib/core/widgets/privacy_policy_link.dart
+@@ -0,0 +1,39 @@
++import 'package:material_ui/material_ui.dart';
++import 'package:flutter_riverpod/flutter_riverpod.dart';
++import 'package:url_launcher/url_launcher.dart';
++
++import '../l10n/app_strings.dart';
++
++const String kPrivacyPolicyUrl = 'https://pettracker.highbridge.work/privacy/';
++
++/// Opens the privacy policy in the system browser.
++class PrivacyPolicyLink extends ConsumerWidget {
++  const PrivacyPolicyLink({super.key});
++
++  @override
++  Widget build(BuildContext context, WidgetRef ref) {
++    final s = ref.watch(stringsProvider);
++    return Center(
++      child: TextButton(
++        onPressed: () async {
++          final messenger = ScaffoldMessenger.maybeOf(context);
++          var opened = false;
++          try {
++            opened = await launchUrl(
++              Uri.parse(kPrivacyPolicyUrl),
++              mode: LaunchMode.externalApplication,
++            );
++          } catch (_) {
++            opened = false;
++          }
++          if (!opened) {
++            messenger?.showSnackBar(
++              const SnackBar(content: Text(kPrivacyPolicyUrl)),
++            );
++          }
++        },
++        child: Text(s.privacyPolicy),
++      ),
++    );
++  }
++}
+diff --git a/lib/features/auth/auth_screen.dart b/lib/features/auth/auth_screen.dart
+index 5330ec6..182aa54 100644
+--- a/lib/features/auth/auth_screen.dart
++++ b/lib/features/auth/auth_screen.dart
+@@ -16,6 +16,7 @@ import '../../core/widgets/glass_surface.dart';
+ import '../../core/widgets/apple_logo.dart';
+ import '../../core/widgets/google_logo.dart';
+ import '../../core/widgets/inline_field_error.dart';
++import '../../core/widgets/privacy_policy_link.dart';
+ import '../../data/remote/household_invite_service.dart';
+ import '../../data/remote/firestore_sync_service.dart';
+ import 'delete_account_flow.dart';
+@@ -347,12 +348,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
+                                 onSurface: onSurface,
+                                 subtextColor: subtextColor,
+                               )
+-                            : _buildChoiceStep(
+-                                theme: theme,
+-                                s: s,
+-                                auth: auth,
+-                                onSurface: onSurface,
+-                                subtextColor: subtextColor,
++                            : Column(
++                                key: const ValueKey('auth_choice_with_privacy'),
++                                mainAxisSize: MainAxisSize.min,
++                                crossAxisAlignment: CrossAxisAlignment.stretch,
++                                children: [
++                                  _buildChoiceStep(
++                                    theme: theme,
++                                    s: s,
++                                    auth: auth,
++                                    onSurface: onSurface,
++                                    subtextColor: subtextColor,
++                                  ),
++                                  const SizedBox(height: 8),
++                                  const PrivacyPolicyLink(),
++                                ],
+                               ),
+                       ),
+                     ),
+@@ -1541,6 +1551,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
+             child: Text(s.deleteAccount),
+           ),
+         ),
++        const PrivacyPolicyLink(),
+       ],
+     );
+   }
+diff --git a/lib/features/settings/settings_screen.dart b/lib/features/settings/settings_screen.dart
+index 69895fa..a691f88 100644
+--- a/lib/features/settings/settings_screen.dart
++++ b/lib/features/settings/settings_screen.dart
+@@ -14,6 +14,7 @@ import '../../core/widgets/animated_interactions.dart';
+ import '../../core/widgets/glass_surface.dart';
+ import '../../core/widgets/subscription_modal.dart';
+ import '../../data/local/database_providers.dart';
++import '../../core/widgets/privacy_policy_link.dart';
+ import '../../data/remote/firestore_sync_service.dart';
+ import '../../data/remote/sync_status.dart';
+ 
+@@ -374,6 +375,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen>
+                         subtextColor: subtextColor,
+                         onTap: () => showSubscriptionModal(context),
+                       ),
++                    const PrivacyPolicyLink(),
+                   ],
+                 ),
+               ),
+diff --git a/pubspec.yaml b/pubspec.yaml
+index 20c8de2..7fcb8b2 100644
+--- a/pubspec.yaml
++++ b/pubspec.yaml
+@@ -1,7 +1,7 @@
+ name: pet_tracker
+ description: "A new Flutter project."
+ publish_to: "none"
+-version: 0.1.0+13
++version: 0.1.0+14
+ 
+ environment:
+   sdk: ^3.14.2
+@@ -31,6 +31,7 @@ dependencies:
+   crypto: ^3.0.6
+   flutter_3d_controller: ^2.3.0
+   home_widget: ^0.7.0
++  url_launcher: ^6.3.1
+   purchases_flutter: ^12.3.0
+   purchases_ui_flutter: ^12.3.0
+ 
+diff --git a/scripts/purge_deleted_accounts.py b/scripts/purge_deleted_accounts.py
+new file mode 100644
+index 0000000..2f6f24b
+--- /dev/null
++++ b/scripts/purge_deleted_accounts.py
+@@ -0,0 +1,98 @@
++"""Erase accounts whose 30-day deletion grace period has passed.
++
++Dry run by default; pass --apply to delete.
++Credentials: GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
++The repo is public, so never print UIDs, emails or exception messages.
++"""
++
++import argparse
++import sys
++from datetime import datetime, timedelta, timezone
++
++import firebase_admin
++from firebase_admin import auth, firestore
++from google.cloud.firestore_v1 import DELETE_FIELD, ArrayRemove
++
++GRACE_DAYS = 30  # keep in sync with deletionGraceDays in auth_provider.dart
++
++
++def signed_in_after(uid, requested_at):
++    try:
++        user = auth.get_user(uid)
++    except auth.UserNotFoundError:
++        return False
++    last_ms = user.user_metadata.last_sign_in_timestamp
++    return bool(last_ms) and last_ms / 1000 > requested_at.timestamp()
++
++
++def purge(db, uid):
++    for invite in db.collection("householdInvites").stream():
++        data = invite.to_dict() or {}
++        owner = data.get("ownerUserId")
++        if owner == uid:
++            db.recursive_delete(invite.reference)
++            continue
++        invite.reference.collection("requests").document(uid).delete()
++        if uid not in data.get("memberIds", []):
++            continue
++        invite.reference.update({
++            "memberIds": ArrayRemove([uid]),
++            db.field_path("memberNames", uid): DELETE_FIELD,
++            "updatedAt": firestore.SERVER_TIMESTAMP,
++        })
++        household = (
++            db.collection("users").document(owner)
++            .collection("households").document(data.get("householdId"))
++        )
++        if household.get().exists:
++            household.update({
++                "memberIds": ArrayRemove([uid]),
++                "updatedAt": firestore.SERVER_TIMESTAMP,
++            })
++
++    # Households, pets, events, reminders, preferences and inline photos.
++    db.recursive_delete(db.collection("users").document(uid))
++    try:
++        auth.delete_user(uid)
++    except auth.UserNotFoundError:
++        pass
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--apply", action="store_true")
++    args = parser.parse_args()
++
++    firebase_admin.initialize_app()
++    db = firestore.client()
++    cutoff = datetime.now(timezone.utc) - timedelta(days=GRACE_DAYS)
++
++    due = done = skipped = failed = 0
++    for marker in db.collection("accountDeletions").stream():
++        requested_at = (marker.to_dict() or {}).get("requestedAt")
++        if requested_at is None or requested_at > cutoff:
++            continue
++        due += 1
++        try:
++            # Re-check right before erasing: the user may have cancelled.
++            if not marker.reference.get().exists:
++                skipped += 1
++                continue
++            if signed_in_after(marker.id, requested_at):
++                skipped += 1
++                continue
++            if args.apply:
++                purge(db, marker.id)
++                marker.reference.delete()  # last, so a failure is retried
++                done += 1
++        except Exception as error:  # continue with the other accounts
++            failed += 1
++            print(f"purge failed: {type(error).__name__}")
++
++    mode = "apply" if args.apply else "dry-run"
++    print(f"{mode}: due={due} deleted={done} skipped={skipped} failed={failed}")
++    sys.exit(1 if failed else 0)
++
++
++if __name__ == "__main__":
++    main()

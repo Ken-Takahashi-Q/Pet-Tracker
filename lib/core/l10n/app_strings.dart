@@ -409,6 +409,8 @@ class AppStrings {
       : 'All pets, events, and reminders saved on this device will stay intact. If you signed in with Email earlier, your Email session will be restored.';
   String get unlinkAction => isThai ? 'ยกเลิกการเชื่อมต่อ' : 'Unlink';
   String get deleteAccount => isThai ? 'ลบบัญชี' : 'Delete account';
+  String get privacyPolicy =>
+      isThai ? 'นโยบายความเป็นส่วนตัว' : 'Privacy Policy';
   String get backupComplete =>
       isThai ? 'สำรองข้อมูลเสร็จแล้ว' : 'Backup complete';
   String get backupIncompleteWarning => isThai
@@ -1132,8 +1134,8 @@ class AppStrings {
   String turnsYears(String name, int years) =>
       isThai ? '$name อายุครบ $years ขวบ' : '$name turns $years';
   String yearsTogetherTitle(String name, int years) => isThai
-      ? '$name: อยู่ด้วยกันมา $years ปี'
-      : '$name: $years ${years == 1 ? 'year' : 'years'} together';
+      ? '$name อยู่ด้วยกันมา $years ปี'
+      : '$name $years ${years == 1 ? 'year' : 'years'} together';
   String daysTogetherTitle(String name, int days) =>
       isThai ? '$name: อยู่ด้วยกันมา $days วัน' : '$name: $days days together';
   String bornOn(String date) => isThai ? 'เกิด $date' : 'Born $date';

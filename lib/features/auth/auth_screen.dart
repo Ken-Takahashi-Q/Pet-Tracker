@@ -16,6 +16,7 @@ import '../../core/widgets/glass_surface.dart';
 import '../../core/widgets/apple_logo.dart';
 import '../../core/widgets/google_logo.dart';
 import '../../core/widgets/inline_field_error.dart';
+import '../../core/widgets/privacy_policy_link.dart';
 import '../../data/remote/household_invite_service.dart';
 import '../../data/remote/firestore_sync_service.dart';
 import 'delete_account_flow.dart';
@@ -347,12 +348,21 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
                                 onSurface: onSurface,
                                 subtextColor: subtextColor,
                               )
-                            : _buildChoiceStep(
-                                theme: theme,
-                                s: s,
-                                auth: auth,
-                                onSurface: onSurface,
-                                subtextColor: subtextColor,
+                            : Column(
+                                key: const ValueKey('auth_choice_with_privacy'),
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  _buildChoiceStep(
+                                    theme: theme,
+                                    s: s,
+                                    auth: auth,
+                                    onSurface: onSurface,
+                                    subtextColor: subtextColor,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  const PrivacyPolicyLink(),
+                                ],
                               ),
                       ),
                     ),
@@ -1531,7 +1541,9 @@ class _AuthScreenState extends ConsumerState<AuthScreen>
             ),
           ),
         ),
-        const SizedBox(height: 36),
+        const SizedBox(height: 24),
+        const PrivacyPolicyLink(),
+        const SizedBox(height: 4),
         Center(
           child: TextButton(
             onPressed: auth.isLoading

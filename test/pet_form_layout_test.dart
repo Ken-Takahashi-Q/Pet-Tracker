@@ -401,4 +401,169 @@ void main() {
       await tester.pump(Duration.zero);
     },
   );
+
+  testWidgets(
+    'AddEventFormSheet remembers last selected notification lead time across new entries and restarts',
+    (tester) async {
+      late String hId;
+      late String petId;
+      late String existingRemId;
+      final futureDue = DateTime.now().add(const Duration(days: 7));
+
+      await tester.runAsync(() async {
+        hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        existingRemId = await db.addReminder(
+          householdId: hId,
+          petId: petId,
+          title: 'Heartworm pill',
+          eventType: EventType.medication,
+          nextDue: futureDue,
+          leadMinutes: 30,
+        );
+      });
+
+      Future<void> openSheet({
+        Key? scopeKey,
+        Reminder? existingReminder,
+      }) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            key: scopeKey,
+            overrides: [appDatabaseProvider.overrideWithValue(db)],
+            child: MaterialApp(
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => ElevatedButton(
+                    onPressed: () => showAddEventFormSheet(
+                      context,
+                      type: existingReminder?.eventType ?? EventType.vaccine,
+                      initialPetId: petId,
+                      initialDate: futureDue,
+                      existingReminder: existingReminder,
+                    ),
+                    child: const Text('Open form'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Open form'));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      Future<List<Reminder>> fetchReminders() async {
+        return (await tester.runAsync(
+          () => db.watchUpcomingReminders(hId).first,
+        ))!;
+      }
+
+      // 1. New entry defaults to On time; pick 15 min and save.
+      final scope1 = UniqueKey();
+      await openSheet(scopeKey: scope1);
+      expect(find.byIcon(Icons.notifications_active_rounded), findsOneWidget);
+      expect(find.text('On time'), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.notifications_active_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15 min'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Set reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      var prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('last_reminder_lead_minutes'), 15);
+      final saved1 = (await fetchReminders())
+          .where((r) => r.id != existingRemId)
+          .toList();
+      expect(saved1.length, 1);
+      expect(saved1.first.leadMinutes, 15);
+
+      // 2. Second new entry pre-selects 15 min and saves 15 without tapping bell.
+      await openSheet(scopeKey: scope1);
+      expect(find.byIcon(Icons.notifications_active_rounded), findsOneWidget);
+      expect(find.text('15 min'), findsOneWidget);
+      await tester.tap(find.text('Set reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final saved2 = (await fetchReminders())
+          .where((r) => r.id != existingRemId && r.id != saved1.first.id)
+          .toList();
+      expect(saved2.length, 1);
+      expect(saved2.first.leadMinutes, 15);
+
+      // 3. Change to Off and save -> persists -1. Fresh ProviderScope loads Off.
+      await openSheet(scopeKey: scope1);
+      await tester.tap(find.byIcon(Icons.notifications_active_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Off'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+      await tester.tap(find.text('Set reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('last_reminder_lead_minutes'), -1);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+
+      final scope2 = UniqueKey();
+      await openSheet(scopeKey: scope2);
+      expect(find.byIcon(Icons.notifications_none_rounded), findsOneWidget);
+      await tester.tap(find.text('Set reminder'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      final afterRestart = (await fetchReminders())
+          .where((r) => r.id != existingRemId)
+          .toList();
+      expect(afterRestart.where((r) => r.leadMinutes == -1).length, 2);
+
+      // 4. Existing reminder (30 min) keeps 30 min; saving without changing bell keeps saved pref as Off (-1).
+      final existingReminder = (await fetchReminders()).singleWhere(
+        (r) => r.id == existingRemId,
+      );
+      await openSheet(scopeKey: scope2, existingReminder: existingReminder);
+      expect(find.byIcon(Icons.notifications_active_rounded), findsOneWidget);
+      expect(find.text('30 min'), findsOneWidget);
+      await tester.tap(find.text('Save changes'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+
+      prefs = await SharedPreferences.getInstance();
+      expect(prefs.getInt('last_reminder_lead_minutes'), -1);
+      final unchangedExisting = (await fetchReminders()).singleWhere(
+        (r) => r.id == existingRemId,
+      );
+      expect(unchangedExisting.leadMinutes, 30);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
 }

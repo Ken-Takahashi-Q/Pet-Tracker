@@ -465,11 +465,6 @@ class _TodayScreenState extends ConsumerState<TodayScreen>
                 type: EventType.milestone,
                 initialPetId: pet.id,
               ),
-              onAddPhoto: (pet) => showAddEventFormSheet(
-                context,
-                type: EventType.photo,
-                initialPetId: pet.id,
-              ),
             ),
           ),
         for (final memPet in recentMemorialPets)
@@ -908,14 +903,12 @@ class _AnniversarySection extends StatelessWidget {
     required this.s,
     required this.onDismiss,
     required this.onLogMilestone,
-    required this.onAddPhoto,
   });
 
   final List<_AnniversaryItem> items;
   final AppStrings s;
   final ValueChanged<String> onDismiss;
   final ValueChanged<Pet> onLogMilestone;
-  final ValueChanged<Pet> onAddPhoto;
 
   String _fullDate(DateTime d) =>
       '${d.day} ${s.shortMonthName(d.month)} ${d.year}';
@@ -934,197 +927,147 @@ class _AnniversarySection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final item in todayItems) ...[
-          if (item.kind == _AnniversaryKind.birthday)
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: AppColors.peach.withValues(alpha: isDark ? 0.22 : 0.18),
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: AppColors.peach.withValues(alpha: 0.45),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.peach,
-                            width: 2.2,
-                          ),
-                        ),
-                        child: PetAvatarArt(
-                          species: item.pet.species,
-                          photoRef: item.pet.photoRef,
-                          size: 58,
-                          borderRadius: 29,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              s.anniversaryBirthdayBadge,
-                              style: theme.textTheme.labelSmall?.copyWith(
-                                color: AppColors.ctaEnd,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.7,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              s.turnsYearsToday(item.pet.name, item.countValue),
-                              style: AppTheme.headingStyle(
-                                fontSize: 20,
-                                color: onSurface,
-                              ),
-                            ),
-                            Text(
-                              s.bornOn(_fullDate(item.originDate)),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: subtextColor,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => onDismiss(item.key),
-                        child: Container(
-                          width: 28,
-                          height: 28,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: theme.colorScheme.surface.withValues(
-                              alpha: 0.75,
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.close_rounded,
-                            size: 16,
-                            color: onSurface,
-                          ),
-                        ),
-                      ),
-                    ],
+          Builder(
+            builder: (context) {
+              final badgeText = switch (item.kind) {
+                _AnniversaryKind.birthday => s.anniversaryBirthdayBadge,
+                _AnniversaryKind.gotcha => s.anniversaryGotchaBadge,
+                _AnniversaryKind.hundredDays => s.anniversary100DaysBadge,
+              };
+              final titleText = switch (item.kind) {
+                _AnniversaryKind.birthday =>
+                  s.turnsYearsToday(item.pet.name, item.countValue),
+                _AnniversaryKind.gotcha =>
+                  s.yearsTogetherTitle(item.pet.name, item.countValue),
+                _AnniversaryKind.hundredDays =>
+                  s.daysTogetherTitle(item.pet.name, item.countValue),
+              };
+              final subtitleText = switch (item.kind) {
+                _AnniversaryKind.birthday => s.bornOn(_fullDate(item.originDate)),
+                _AnniversaryKind.gotcha =>
+                  s.adoptedOn(_fullDate(item.originDate)),
+                _AnniversaryKind.hundredDays => _fullDate(item.targetDate),
+              };
+              final isBirthday = item.kind == _AnniversaryKind.birthday;
+              final cardBgColor = isBirthday
+                  ? AppColors.peach.withValues(alpha: isDark ? 0.22 : 0.18)
+                  : AppColors.secondary.withValues(alpha: isDark ? 0.22 : 0.12);
+              final cardBorderColor = isBirthday
+                  ? AppColors.peach.withValues(alpha: 0.45)
+                  : AppColors.secondary.withValues(alpha: 0.35);
+              final avatarBorderColor =
+                  isBirthday ? AppColors.peach : AppColors.secondary;
+              final accentColor =
+                  isBirthday ? AppColors.ctaEnd : AppColors.secondary;
+
+              return Container(
+                key: ValueKey('anniversary-card-${item.key}'),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+                decoration: BoxDecoration(
+                  color: cardBgColor,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: cardBorderColor,
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: PressableScale(
-                          onTap: () => onLogMilestone(item.pet),
-                          child: Container(
-                            height: 40,
-                            decoration: BoxDecoration(
-                              color: AppColors.ctaEnd,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              s.logMilestoneAction,
-                              style: theme.textTheme.labelLarge?.copyWith(
-                                color: AppColors.ink,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            )
-          else
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: AppColors.secondary.withValues(
-                  alpha: isDark ? 0.22 : 0.12,
                 ),
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(
-                  color: AppColors.secondary.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.secondary, width: 2),
-                    ),
-                    child: PetAvatarArt(
-                      species: item.pet.species,
-                      photoRef: item.pet.photoRef,
-                      size: 48,
-                      borderRadius: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
+                child: Column(
+                  children: [
+                    Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          item.kind == _AnniversaryKind.gotcha
-                              ? s.anniversaryGotchaBadge
-                              : s.anniversary100DaysBadge,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: AppColors.secondary,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.6,
+                        Container(
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: avatarBorderColor,
+                              width: 2.2,
+                            ),
+                          ),
+                          child: PetAvatarArt(
+                            species: item.pet.species,
+                            photoRef: item.pet.photoRef,
+                            size: 58,
+                            borderRadius: 29,
                           ),
                         ),
-                        Text(
-                          item.kind == _AnniversaryKind.gotcha
-                              ? s.yearsTogetherTitle(
-                                  item.pet.name,
-                                  item.countValue,
-                                )
-                              : s.daysTogetherTitle(
-                                  item.pet.name,
-                                  item.countValue,
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                badgeText,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: accentColor,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.7,
                                 ),
-                          style: AppTheme.headingStyle(
-                            fontSize: 17,
-                            color: onSurface,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                titleText,
+                                style: AppTheme.headingStyle(
+                                  fontSize: 20,
+                                  color: onSurface,
+                                ),
+                              ),
+                              Text(
+                                subtitleText,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: subtextColor,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                        Text(
-                          item.kind == _AnniversaryKind.gotcha
-                              ? s.adoptedOn(_fullDate(item.originDate))
-                              : _fullDate(item.targetDate),
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: subtextColor,
+                        GestureDetector(
+                          onTap: () => onDismiss(item.key),
+                          child: Container(
+                            width: 28,
+                            height: 28,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: theme.colorScheme.surface.withValues(
+                                alpha: 0.75,
+                              ),
+                            ),
+                            child: Icon(
+                              Icons.close_rounded,
+                              size: 16,
+                              color: onSurface,
+                            ),
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  TextButton(
-                    onPressed: () => onLogMilestone(item.pet),
-                    child: Text(
-                      s.addMemoryAction,
-                      style: const TextStyle(
-                        color: AppColors.secondary,
-                        fontWeight: FontWeight.w800,
+                    const SizedBox(height: 6),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: PressableScale(
+                        onTap: () => onLogMilestone(item.pet),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            s.logMilestoneAction,
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              fontSize: 12,
+                              color: accentColor,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ),
+                  ],
+                ),
+              );
+            },
+          ),
           const SizedBox(height: 10),
         ],
         if (upcomingItems.isNotEmpty) ...[

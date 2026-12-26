@@ -216,5 +216,54 @@ class Use24HourFormatNotifier extends StateNotifier<bool> {
   }
 }
 
+/// Persists the last selected reminder notification lead time in minutes.
+/// `-1` means Off, `0` means On time, positive values are minutes before due.
+final lastReminderLeadMinutesProvider =
+    StateNotifierProvider<LastReminderLeadMinutesNotifier, int>((ref) {
+      return LastReminderLeadMinutesNotifier();
+    });
+
+class LastReminderLeadMinutesNotifier extends StateNotifier<int> {
+  LastReminderLeadMinutesNotifier() : super(0) {
+    _loadFuture = _load();
+  }
+
+  static const _key = 'last_reminder_lead_minutes';
+  static const List<int> validOptions = [-1, 0, 15, 30, 60, 360, 1440];
+
+  bool _userChanged = false;
+  int _latestValue = 0;
+  late final Future<void> _loadFuture;
+
+  Future<void> _load() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (_userChanged) return;
+    final stored = prefs.getInt(_key);
+    if (stored != null && (stored < 0 || validOptions.contains(stored))) {
+      final normalized = stored < 0 ? -1 : stored;
+      _latestValue = normalized;
+      if (mounted) {
+        state = normalized;
+      }
+    }
+  }
+
+  Future<int> ensureLoaded() async {
+    await _loadFuture;
+    return _latestValue;
+  }
+
+  Future<void> setLeadMinutes(int leadMinutes) async {
+    final normalized = leadMinutes < 0 ? -1 : leadMinutes;
+    _userChanged = true;
+    _latestValue = normalized;
+    if (mounted) {
+      state = normalized;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt(_key, normalized);
+  }
+}
+
 /// Whether the active user holds an active Pro subscription.
 final isSubscribedProvider = StateProvider<bool>((ref) => false);
