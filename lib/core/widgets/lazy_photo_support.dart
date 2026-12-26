@@ -26,6 +26,13 @@ void configureStoragePhotoResolver(StoragePhotoResolver? resolver) {
   _storagePhotoResolver = resolver;
 }
 
+/// Clears decoded photo memory caches on sign-out without detaching the
+/// active storage resolver or cancelling in-flight downloads.
+void clearDecodedPhotoMemoryCaches() {
+  _decodedDataUrlCache.clear();
+  _resolvedStorageDataUrlCache.clear();
+}
+
 /// Clears in-memory photo caches (useful in tests and on sign-out).
 void resetPhotoImageCachesForTest() {
   _decodedDataUrlCache.clear();
@@ -97,10 +104,19 @@ Future<String?> resolveStoragePhoto(String storageRef, {String? eventId}) {
 }
 
 /// Computes a bounded pixel decode width for [Image.memory]/[Image.file].
-int? computeDecodeCacheWidth(BuildContext context, double logicalWidth) {
+/// When [crop] is provided, scales the target width so the cropped sub-region
+/// still renders sharply without decoding the entire source at excessive size.
+int? computeDecodeCacheWidth(
+  BuildContext context,
+  double logicalWidth, {
+  NormalizedCropRect? crop,
+}) {
   if (!logicalWidth.isFinite || logicalWidth <= 0) return null;
   final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 2.0;
-  final px = (logicalWidth * dpr).round();
+  final effectiveLogical = (crop != null && crop.width > 0.05)
+      ? logicalWidth / crop.width
+      : logicalWidth;
+  final px = (effectiveLogical * dpr).round();
   return px.clamp(64, 1600);
 }
 
@@ -154,6 +170,7 @@ class LazyStoragePhotoImage extends StatefulWidget {
     required this.fit,
     this.crop,
     required this.fallback,
+    this.nonDataUrlBuilder,
   });
 
   final String storageRef;
@@ -163,6 +180,8 @@ class LazyStoragePhotoImage extends StatefulWidget {
   final BoxFit fit;
   final NormalizedCropRect? crop;
   final Widget fallback;
+  final Widget Function(BuildContext context, String resolvedRef)?
+  nonDataUrlBuilder;
 
   @override
   State<LazyStoragePhotoImage> createState() => _LazyStoragePhotoImageState();
@@ -204,6 +223,12 @@ class _LazyStoragePhotoImageState extends State<LazyStoragePhotoImage> {
     final url = _resolvedDataUrl ?? getCachedStorageDataUrl(widget.storageRef);
     if (url == null || url.isEmpty) return widget.fallback;
 
+    if (!url.toLowerCase().startsWith('data:')) {
+      final builder = widget.nonDataUrlBuilder;
+      if (builder != null) return builder(context, url);
+      return widget.fallback;
+    }
+
     final bytes = decodeCachedDataUrlBytes(url);
     if (bytes == null) return widget.fallback;
 
@@ -216,6 +241,11 @@ class _LazyStoragePhotoImageState extends State<LazyStoragePhotoImage> {
         child: Image.memory(
           bytes,
           fit: BoxFit.fill,
+          cacheWidth: computeDecodeCacheWidth(
+            context,
+            widget.width,
+            crop: crop,
+          ),
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => widget.fallback,
         ),

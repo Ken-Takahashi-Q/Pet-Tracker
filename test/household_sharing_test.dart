@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pet_tracker/app/app_shell.dart';
 import 'package:pet_tracker/core/auth/auth_provider.dart';
+import 'package:pet_tracker/core/billing/revenuecat_service.dart';
 import 'package:pet_tracker/core/l10n/app_strings.dart';
 import 'package:pet_tracker/core/notifications/notification_service.dart';
 import 'package:pet_tracker/core/theme/theme_provider.dart';
@@ -1051,12 +1052,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Up to 3 photos per activity'), findsOneWidget);
-      expect(find.text('Be in 4 homes'), findsNothing);
-      expect(find.text('Coming soon'), findsNothing);
-      expect(find.text('Upgrade to Premium'), findsOneWidget);
-      expect(find.text('Restore purchases'), findsOneWidget);
-
-      Navigator.of(tester.element(find.text('Upgrade to Premium'))).pop();
+      expect(find.text('Be in 4 homes'), findsOneWidget);
+      if (kBillingPurchaseEnabled) {
+        expect(find.text('Coming soon'), findsNothing);
+        expect(find.text('Upgrade to Premium'), findsOneWidget);
+        expect(find.text('Restore purchases'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Upgrade to Premium'))).pop();
+      } else {
+        expect(find.text('Coming soon'), findsWidgets);
+        Navigator.of(
+          tester.element(find.text('Up to 3 photos per activity')),
+        ).pop();
+      }
       await tester.pumpAndSettle();
     },
   );

@@ -282,9 +282,8 @@ class _MemorialPetCard extends ConsumerWidget {
     final isDark = theme.brightness == Brightness.dark;
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
-    final events =
-        ref.watch(timelineStreamProvider(pet.id)).valueOrNull ??
-        const <Event>[];
+    final eventCount =
+        ref.watch(petEventCountStreamProvider(pet.id)).valueOrNull ?? 0;
     final passed = pet.passedAwayAt!;
     final startDate = pet.birthDate ?? pet.adoptionDate;
     final spanText = startDate != null
@@ -292,7 +291,7 @@ class _MemorialPetCard extends ConsumerWidget {
         : _formatDate(passed, s);
     final summaryParts = <String>[
       if (startDate != null) _durationLabel(startDate, passed, s),
-      s.memoriesCountLabel(events.length),
+      s.memoriesCountLabel(eventCount),
     ];
 
     return Container(

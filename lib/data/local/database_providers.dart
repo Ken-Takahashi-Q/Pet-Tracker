@@ -30,26 +30,38 @@ final selectedHouseholdIdProvider =
 
 class SelectedHouseholdNotifier extends StateNotifier<String?> {
   SelectedHouseholdNotifier(this._userId, {String? initialId})
-    : super(initialId) {
+    : _latestId = initialId,
+      super(initialId) {
     if (initialId == null) {
-      _load();
+      _loadFuture = _load();
     } else {
       _userChanged = true;
+      _loadFuture = Future<void>.value();
     }
   }
 
   final String? _userId;
   bool _userChanged = false;
+  String? _latestId;
+  late final Future<void> _loadFuture;
 
   String get _prefsKey => 'selected_household_${_userId ?? 'guest'}';
 
   Future<void> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    if (_userChanged || !mounted) return;
+    if (_userChanged) return;
     final stored = prefs.getString(_prefsKey);
     if (stored != null && stored.isNotEmpty) {
-      state = stored;
+      _latestId = stored;
+      if (mounted) {
+        state = stored;
+      }
     }
+  }
+
+  Future<String?> ensureLoaded() async {
+    await _loadFuture;
+    return _latestId;
   }
 
   Future<void> reloadFromPrefs() async {
@@ -58,12 +70,16 @@ class SelectedHouseholdNotifier extends StateNotifier<String?> {
     if (!mounted) return;
     final stored = prefs.getString(_prefsKey);
     if (stored != null && stored.isNotEmpty && stored != state) {
+      _latestId = stored;
       state = stored;
     }
   }
 
   Future<void> selectHousehold(String? householdId) async {
     _userChanged = true;
+    _latestId = (householdId == null || householdId.isEmpty)
+        ? null
+        : householdId;
     state = householdId;
     final prefs = await SharedPreferences.getInstance();
     if (householdId == null || householdId.isEmpty) {
@@ -82,10 +98,11 @@ final FutureProvider<String> localHouseholdIdProvider = FutureProvider<String>((
   ref,
 ) async {
   final db = ref.watch(appDatabaseProvider);
-  final authUser = ref.watch(authProvider.select((s) => s.user));
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
   final signedOut = ref.watch(authProvider.select((s) => s.signedOut));
-  final userId = authUser?.id;
-  final selectedId = ref.watch(selectedHouseholdIdProvider);
+  final selectedId =
+      ref.watch(selectedHouseholdIdProvider) ??
+      await ref.read(selectedHouseholdIdProvider.notifier).ensureLoaded();
 
   // After explicit sign-out, do not create a stray guest household while
   // navigating back to the sign-in screen.
@@ -131,6 +148,7 @@ final FutureProvider<String> localHouseholdIdProvider = FutureProvider<String>((
     }
 
     // Also pull invited (and owned) homes from /householdInvites.
+    final authUser = ref.read(authProvider).user;
     final remoteHomes = await inviteRepo.syncUserHouseholdsFromRemote(
       userId,
       currentUserName: authUser?.displayName,
@@ -171,9 +189,25 @@ final FutureProvider<String> localHouseholdIdProvider = FutureProvider<String>((
   return db.ensureLocalHousehold(ownerUserId: userId);
 });
 
+/// Stable active household ID that only notifies dependents when the
+/// resolved household ID actually changes (or on explicit sign-out).
+final activeHouseholdIdProvider = Provider<String?>((ref) {
+  final isSignedOut = ref.watch(
+    authProvider.select((s) => s.signedOut && s.user == null),
+  );
+  if (isSignedOut) return null;
+  return ref.watch(
+    localHouseholdIdProvider.select((async) => async.valueOrNull),
+  );
+});
+
 /// Live stream of the currently active household record.
 final activeHouseholdStreamProvider = StreamProvider<Household?>((ref) async* {
-  final householdId = await ref.watch(localHouseholdIdProvider.future);
+  final householdId = ref.watch(activeHouseholdIdProvider);
+  if (householdId == null) {
+    await Completer<void>().future;
+    return;
+  }
   final db = ref.watch(appDatabaseProvider);
   yield* db.watchHousehold(householdId);
 });
@@ -183,9 +217,7 @@ final activeHouseholdStreamProvider = StreamProvider<Household?>((ref) async* {
 final petOrderProvider = StateNotifierProvider<PetOrderNotifier, List<String>>((
   ref,
 ) {
-  final householdId = ref.watch(
-    localHouseholdIdProvider.select((async) => async.valueOrNull),
-  );
+  final householdId = ref.watch(activeHouseholdIdProvider);
   final db = ref.watch(appDatabaseProvider);
   return PetOrderNotifier(householdId, db);
 });
@@ -388,7 +420,11 @@ List<Pet> applyPetOrder(List<Pet> pets, List<String> order) {
 }
 
 final _rawPetsStreamProvider = StreamProvider<List<Pet>>((ref) async* {
-  final householdId = await ref.watch(localHouseholdIdProvider.future);
+  final householdId = ref.watch(activeHouseholdIdProvider);
+  if (householdId == null) {
+    await Completer<void>().future;
+    return;
+  }
   final db = ref.watch(appDatabaseProvider);
   yield* db.watchPets(householdId);
 });
@@ -398,6 +434,24 @@ final _rawPetsStreamProvider = StreamProvider<List<Pet>>((ref) async* {
 final petsStreamProvider = Provider<AsyncValue<List<Pet>>>((ref) {
   final rawPetsAsync = ref.watch(_rawPetsStreamProvider);
   final order = ref.watch(petOrderProvider);
+  if (rawPetsAsync.hasValue) {
+    final data = AsyncData<List<Pet>>(
+      applyPetOrder(rawPetsAsync.requireValue, order),
+    );
+    if (rawPetsAsync.isLoading) {
+      return const AsyncLoading<List<Pet>>().copyWithPrevious(
+        data,
+        isRefresh: rawPetsAsync.isRefreshing,
+      );
+    }
+    if (rawPetsAsync.hasError) {
+      return AsyncError<List<Pet>>(
+        rawPetsAsync.error!,
+        rawPetsAsync.stackTrace!,
+      ).copyWithPrevious(data);
+    }
+    return data;
+  }
   return rawPetsAsync.whenData((pets) => applyPetOrder(pets, order));
 });
 
@@ -407,7 +461,11 @@ final activitySubcategoriesStreamProvider =
       ref,
       type,
     ) async* {
-      final householdId = await ref.watch(localHouseholdIdProvider.future);
+      final householdId = ref.watch(activeHouseholdIdProvider);
+      if (householdId == null) {
+        await Completer<void>().future;
+        return;
+      }
       final db = ref.watch(appDatabaseProvider);
       yield* db.watchActivitySubcategories(householdId, type: type);
     });
@@ -417,18 +475,26 @@ final timelineStreamProvider = StreamProvider.family<List<Event>, String?>((
   ref,
   petId,
 ) async* {
-  final householdId = await ref.watch(localHouseholdIdProvider.future);
   final db = ref.watch(appDatabaseProvider);
-  if (petId == null) {
-    yield* db.watchAllTimeline(householdId);
-  } else {
+  if (petId != null) {
     yield* db.watchTimeline(petId);
+    return;
   }
+  final householdId = ref.watch(activeHouseholdIdProvider);
+  if (householdId == null) {
+    await Completer<void>().future;
+    return;
+  }
+  yield* db.watchAllTimeline(householdId);
 });
 
 /// Live stream of events logged today across the local household.
 final todayEventsStreamProvider = StreamProvider<List<Event>>((ref) async* {
-  final householdId = await ref.watch(localHouseholdIdProvider.future);
+  final householdId = ref.watch(activeHouseholdIdProvider);
+  if (householdId == null) {
+    await Completer<void>().future;
+    return;
+  }
   final db = ref.watch(appDatabaseProvider);
   yield* db.watchTodayEvents(householdId);
 });
@@ -437,7 +503,11 @@ final todayEventsStreamProvider = StreamProvider<List<Event>>((ref) async* {
 final upcomingRemindersStreamProvider = StreamProvider<List<Reminder>>((
   ref,
 ) async* {
-  final householdId = await ref.watch(localHouseholdIdProvider.future);
+  final householdId = ref.watch(activeHouseholdIdProvider);
+  if (householdId == null) {
+    await Completer<void>().future;
+    return;
+  }
   final db = ref.watch(appDatabaseProvider);
   yield* db.watchUpcomingReminders(householdId);
 });
@@ -456,3 +526,67 @@ final petByIdStreamProvider = StreamProvider.family<Pet?, String>((ref, petId) {
   final db = ref.watch(appDatabaseProvider);
   return db.watchPet(petId);
 });
+
+/// Live count of non-deleted events for a single pet (`SELECT COUNT(*)`).
+final petEventCountStreamProvider = StreamProvider.family<int, String>((
+  ref,
+  petId,
+) {
+  final db = ref.watch(appDatabaseProvider);
+  return db.watchPetEventCount(petId);
+});
+
+/// Live stream of expense events (`amountMinor > 0`), optionally filtered by pet.
+final expenseEventsStreamProvider = StreamProvider.family<List<Event>, String?>(
+  (ref, petId) async* {
+    final householdId = ref.watch(activeHouseholdIdProvider);
+    if (householdId == null) {
+      await Completer<void>().future;
+      return;
+    }
+    final db = ref.watch(appDatabaseProvider);
+    yield* db.watchExpenseEvents(householdId: householdId, petId: petId);
+  },
+);
+
+/// Live stream of pending scheduled events (future, overdue, or updated today).
+final pendingScheduledEventsStreamProvider = StreamProvider<List<Event>>((
+  ref,
+) async* {
+  final householdId = ref.watch(activeHouseholdIdProvider);
+  if (householdId == null) {
+    await Completer<void>().future;
+    return;
+  }
+  final db = ref.watch(appDatabaseProvider);
+  yield* db.watchPendingScheduledEvents(householdId);
+});
+
+/// Live stream of weight events across the active household.
+final householdWeightEventsStreamProvider = StreamProvider<List<Event>>((
+  ref,
+) async* {
+  final householdId = ref.watch(activeHouseholdIdProvider);
+  if (householdId == null) {
+    await Completer<void>().future;
+    return;
+  }
+  final db = ref.watch(appDatabaseProvider);
+  yield* db.watchHouseholdWeightEvents(householdId);
+});
+
+/// Live stream of events within a bounded window (`-7d .. +2d`) around
+/// [anchorDate] (normalized to date-only for stable family caching).
+final careWindowEventsStreamProvider =
+    StreamProvider.family<List<Event>, DateTime>((ref, anchorDate) async* {
+      final householdId = ref.watch(activeHouseholdIdProvider);
+      if (householdId == null) {
+        await Completer<void>().future;
+        return;
+      }
+      final db = ref.watch(appDatabaseProvider);
+      yield* db.watchCareWindowEvents(
+        householdId: householdId,
+        anchorDate: anchorDate,
+      );
+    });

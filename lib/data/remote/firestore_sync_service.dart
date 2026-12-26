@@ -18,6 +18,7 @@ import '../../core/widgets/photo_viewer.dart';
 import '../../domain/activity_subcategory.dart';
 import '../local/app_database.dart';
 import '../local/database_providers.dart';
+import '../local/local_media_cache.dart';
 import '../local/tables.dart';
 import 'media_store.dart';
 import 'pull_cursor.dart';
@@ -52,14 +53,28 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
   /// Per-document digest cache keyed by Firestore document path to avoid
   /// redundantly overwriting unchanged remote documents during sync pushes.
   final Map<String, String> _lastSyncedDocDigest = <String, String>{};
+  final Map<String, int> _lastCheckedUpdatedAtMicros = <String, int>{};
+  final Map<String, DateTime> _userPushWatermarks = <String, DateTime>{};
+  final Map<String, DateTime> _sharedPushWatermarks = <String, DateTime>{};
 
   static const String _digestKey = 'sync.digests';
   final MediaStore _media = MediaStore();
   final Expando<List<PullCursor>> _cursors = Expando<List<PullCursor>>();
   bool _digestsLoaded = false;
+  bool _digestsDirty = false;
 
   /// Photo refs already stored on this device; set by the coordinator.
   Future<Iterable<String?>> Function()? localMediaRefs;
+
+  DateTime? pushWatermarkForUser(String userId) {
+    final at = _userPushWatermarks[userId];
+    return at?.subtract(const Duration(seconds: 5));
+  }
+
+  DateTime? pushWatermarkForShared(String ownerUserId, String householdId) {
+    final at = _sharedPushWatermarks['$ownerUserId|$householdId'];
+    return at?.subtract(const Duration(seconds: 5));
+  }
 
   // Digests must survive restarts: an incremental pull no longer re-reads
   // every document, so without them the first push would rewrite everything.
@@ -74,8 +89,10 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
   }
 
   Future<void> _saveDigests() async {
+    if (!_digestsDirty) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_digestKey, jsonEncode(_lastSyncedDocDigest));
+    _digestsDirty = false;
   }
 
   static String _scope(String ownerId, [String householdId = '']) =>
@@ -83,10 +100,20 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
 
   Future<void> resetCursor(String ownerId, [String householdId = '']) async {
     if (Firebase.apps.isEmpty) return;
+    if (householdId.isEmpty) {
+      _userPushWatermarks.remove(ownerId);
+    } else {
+      _sharedPushWatermarks.remove('$ownerId|$householdId');
+    }
     await PullCursor.clear(_scope(ownerId, householdId));
   }
 
-  Future<void> resetAllCursors() => PullCursor.clearAll();
+  Future<void> resetAllCursors() {
+    _userPushWatermarks.clear();
+    _sharedPushWatermarks.clear();
+    _lastCheckedUpdatedAtMicros.clear();
+    return PullCursor.clearAll();
+  }
 
   /// Advances cursors once [snapshot] has been saved to the local database.
   Future<void> commitPull(UserSyncSnapshot snapshot) async {
@@ -129,6 +156,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         Map<String, dynamic> data,
         bool merge,
         String digest,
+        int updatedAtMicros,
       })
     >
     writes,
@@ -182,9 +210,17 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
 
   void _recordPulledDigest(
     DocumentReference<Map<String, dynamic>> ref,
-    Map<String, dynamic> normalizedMap,
-  ) {
-    _lastSyncedDocDigest[ref.path] = _digestMap(normalizedMap);
+    Map<String, dynamic> normalizedMap, {
+    int? updatedAtMicros,
+  }) {
+    final digest = _digestMap(normalizedMap);
+    if (_lastSyncedDocDigest[ref.path] != digest) {
+      _lastSyncedDocDigest[ref.path] = digest;
+      _digestsDirty = true;
+    }
+    if (updatedAtMicros != null) {
+      _lastCheckedUpdatedAtMicros[ref.path] = updatedAtMicros;
+    }
   }
 
   FirebaseFirestore? _resolveFirestore(String userId) {
@@ -515,17 +551,34 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
               Map<String, dynamic> data,
               bool merge,
               String digest,
+              int updatedAtMicros,
             })
           >[];
 
       void maybeAddWrite(
         DocumentReference<Map<String, dynamic>> ref,
-        Map<String, dynamic> data, {
+        Map<String, dynamic> Function() buildData, {
         required bool merge,
+        required int updatedAtMicros,
       }) {
+        if (!forceFullPush &&
+            _lastCheckedUpdatedAtMicros[ref.path] == updatedAtMicros &&
+            _lastSyncedDocDigest.containsKey(ref.path)) {
+          return;
+        }
+        final data = buildData();
         final digest = _digestMap(data);
-        if (!forceFullPush && _lastSyncedDocDigest[ref.path] == digest) return;
-        writes.add((ref: ref, data: data, merge: merge, digest: digest));
+        if (!forceFullPush && _lastSyncedDocDigest[ref.path] == digest) {
+          _lastCheckedUpdatedAtMicros[ref.path] = updatedAtMicros;
+          return;
+        }
+        writes.add((
+          ref: ref,
+          data: data,
+          merge: merge,
+          digest: digest,
+          updatedAtMicros: updatedAtMicros,
+        ));
       }
 
       final sharedPets = snapshot.pets
@@ -537,8 +590,9 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         final oversizedPhoto = _isOversizedInlineMedia(p.photoRef);
         maybeAddWrite(
           ownerRef.collection('pets').doc(p.id),
-          _petToMap(p, actingUserId, omitPhotoRef: oversizedPhoto),
+          () => _petToMap(p, actingUserId, omitPhotoRef: oversizedPhoto),
           merge: oversizedPhoto,
+          updatedAtMicros: p.updatedAt.microsecondsSinceEpoch,
         );
       }
       for (final e in snapshot.events) {
@@ -548,16 +602,18 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         final oversizedMedia = _isOversizedInlineMedia(e.mediaRef);
         maybeAddWrite(
           ownerRef.collection('events').doc(e.id),
-          _eventToMap(e, actingUserId, omitMediaRef: oversizedMedia),
+          () => _eventToMap(e, actingUserId, omitMediaRef: oversizedMedia),
           merge: oversizedMedia,
+          updatedAtMicros: e.updatedAt.microsecondsSinceEpoch,
         );
       }
       for (final subcategory in snapshot.activitySubcategories) {
         if (subcategory.householdId != householdId) continue;
         maybeAddWrite(
           ownerRef.collection('activitySubcategories').doc(subcategory.id),
-          _activitySubcategoryToMap(subcategory, actingUserId),
+          () => _activitySubcategoryToMap(subcategory, actingUserId),
           merge: false,
+          updatedAtMicros: subcategory.updatedAt.microsecondsSinceEpoch,
         );
       }
       for (final r in snapshot.reminders) {
@@ -566,11 +622,15 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         }
         maybeAddWrite(
           ownerRef.collection('reminders').doc(r.id),
-          _reminderToMap(r, actingUserId),
+          () => _reminderToMap(r, actingUserId),
           merge: false,
+          updatedAtMicros: r.updatedAt.microsecondsSinceEpoch,
         );
       }
-      if (writes.isEmpty) return;
+      if (writes.isEmpty) {
+        _sharedPushWatermarks['$ownerUserId|$householdId'] = DateTime.now();
+        return;
+      }
       final mediaError = await _uploadMedia(writes);
 
       for (var i = 0; i < writes.length; i += _batchLimit) {
@@ -596,10 +656,15 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));
       }
       for (final w in writes) {
-        _lastSyncedDocDigest[w.ref.path] = w.digest;
+        if (_lastSyncedDocDigest[w.ref.path] != w.digest) {
+          _lastSyncedDocDigest[w.ref.path] = w.digest;
+          _digestsDirty = true;
+        }
+        _lastCheckedUpdatedAtMicros[w.ref.path] = w.updatedAtMicros;
       }
       await _saveDigests();
       if (mediaError != null) throw mediaError;
+      _sharedPushWatermarks['$ownerUserId|$householdId'] = DateTime.now();
     } catch (e) {
       debugPrint(
         'Firestore shared household push failed ($ownerUserId/$householdId): $e',
@@ -629,14 +694,52 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
     try {
       final userRef = fs.collection('users').doc(userId);
       await _loadDigests();
-      final candidates =
+      final writes =
           <
             ({
               DocumentReference<Map<String, dynamic>> ref,
               Map<String, dynamic> data,
               bool merge,
+              String digest,
+              int updatedAtMicros,
             })
           >[];
+
+      void maybeAddCandidate(
+        DocumentReference<Map<String, dynamic>> ref,
+        Map<String, dynamic> Function() buildData, {
+        required bool merge,
+        required int updatedAtMicros,
+      }) {
+        if (!forceFullPush &&
+            !includeAllOwners &&
+            _lastCheckedUpdatedAtMicros[ref.path] == updatedAtMicros &&
+            _lastSyncedDocDigest.containsKey(ref.path)) {
+          return;
+        }
+        final data = buildData();
+        if (includeAllOwners &&
+            ref.parent.id == 'households' &&
+            data.containsKey('createdBy')) {
+          // A household found under another account is claimed by this account:
+          // the rules require a household's createdBy to be its owner. Other
+          // records keep their creator (members create records too); see
+          // _writeEachReportingFailures for the fallback.
+          data['createdBy'] = userId;
+        }
+        final digest = _digestMap(data);
+        if (!forceFullPush && _lastSyncedDocDigest[ref.path] == digest) {
+          _lastCheckedUpdatedAtMicros[ref.path] = updatedAtMicros;
+          return;
+        }
+        writes.add((
+          ref: ref,
+          data: data,
+          merge: merge,
+          digest: digest,
+          updatedAtMicros: updatedAtMicros,
+        ));
+      }
 
       final ownedHouseholds = snapshot.households
           .where((h) => includeAllOwners || h.createdBy == userId)
@@ -648,19 +751,21 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
       final ownedPetIds = {for (final p in ownedPets) p.id};
 
       for (final h in ownedHouseholds) {
-        candidates.add((
-          ref: userRef.collection('households').doc(h.id),
-          data: _householdToMap(h, userId),
+        maybeAddCandidate(
+          userRef.collection('households').doc(h.id),
+          () => _householdToMap(h, userId),
           merge: true,
-        ));
+          updatedAtMicros: h.updatedAt.microsecondsSinceEpoch,
+        );
       }
       for (final p in ownedPets) {
         final oversizedPhoto = _isOversizedInlineMedia(p.photoRef);
-        candidates.add((
-          ref: userRef.collection('pets').doc(p.id),
-          data: _petToMap(p, userId, omitPhotoRef: oversizedPhoto),
+        maybeAddCandidate(
+          userRef.collection('pets').doc(p.id),
+          () => _petToMap(p, userId, omitPhotoRef: oversizedPhoto),
           merge: oversizedPhoto,
-        ));
+          updatedAtMicros: p.updatedAt.microsecondsSinceEpoch,
+        );
       }
       for (final e in snapshot.events) {
         if (!ownedHouseholdIds.contains(e.householdId) ||
@@ -668,65 +773,40 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           continue;
         }
         final oversizedMedia = _isOversizedInlineMedia(e.mediaRef);
-        candidates.add((
-          ref: userRef.collection('events').doc(e.id),
-          data: _eventToMap(e, userId, omitMediaRef: oversizedMedia),
+        maybeAddCandidate(
+          userRef.collection('events').doc(e.id),
+          () => _eventToMap(e, userId, omitMediaRef: oversizedMedia),
           merge: oversizedMedia,
-        ));
+          updatedAtMicros: e.updatedAt.microsecondsSinceEpoch,
+        );
       }
       for (final subcategory in snapshot.activitySubcategories) {
         if (!ownedHouseholdIds.contains(subcategory.householdId)) continue;
-        candidates.add((
-          ref: userRef.collection('activitySubcategories').doc(subcategory.id),
-          data: _activitySubcategoryToMap(subcategory, userId),
+        maybeAddCandidate(
+          userRef.collection('activitySubcategories').doc(subcategory.id),
+          () => _activitySubcategoryToMap(subcategory, userId),
           merge: false,
-        ));
+          updatedAtMicros: subcategory.updatedAt.microsecondsSinceEpoch,
+        );
       }
       for (final r in snapshot.reminders) {
         if (!ownedHouseholdIds.contains(r.householdId) ||
             !ownedPetIds.contains(r.petId)) {
           continue;
         }
-        candidates.add((
-          ref: userRef.collection('reminders').doc(r.id),
-          data: _reminderToMap(r, userId),
+        maybeAddCandidate(
+          userRef.collection('reminders').doc(r.id),
+          () => _reminderToMap(r, userId),
           merge: false,
-        ));
-      }
-      if (includeAllOwners) {
-        // A household found under another account is claimed by this account:
-        // the rules require a household's createdBy to be its owner. Other
-        // records keep their creator (members create records too); see
-        // _writeEachReportingFailures for the fallback.
-        for (final w in candidates) {
-          if (w.ref.parent.id == 'households' &&
-              w.data.containsKey('createdBy')) {
-            w.data['createdBy'] = userId;
-          }
-        }
-      }
-
-      final writes =
-          <
-            ({
-              DocumentReference<Map<String, dynamic>> ref,
-              Map<String, dynamic> data,
-              bool merge,
-              String digest,
-            })
-          >[];
-      for (final c in candidates) {
-        final digest = _digestMap(c.data);
-        if (!forceFullPush && _lastSyncedDocDigest[c.ref.path] == digest) {
-          continue;
-        }
-        writes.add((ref: c.ref, data: c.data, merge: c.merge, digest: digest));
+          updatedAtMicros: r.updatedAt.microsecondsSinceEpoch,
+        );
       }
 
       if (writes.isEmpty) {
         if (throwOnError) {
           await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));
         }
+        _userPushWatermarks[userId] = DateTime.now();
         return;
       }
       final mediaError = await _uploadMedia(writes);
@@ -735,12 +815,18 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
           await _writeEachReportingFailures(
             writes,
             userId,
-            onDocSuccess: (path, digest) => _lastSyncedDocDigest[path] = digest,
+            onDocSuccess: (path, digest) {
+              if (_lastSyncedDocDigest[path] != digest) {
+                _lastSyncedDocDigest[path] = digest;
+                _digestsDirty = true;
+              }
+            },
           );
         } finally {
           await _saveDigests();
         }
         if (mediaError != null) throw mediaError;
+        _userPushWatermarks[userId] = DateTime.now();
         return;
       }
 
@@ -767,10 +853,15 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         await fs.waitForPendingWrites().timeout(const Duration(seconds: 10));
       }
       for (final w in writes) {
-        _lastSyncedDocDigest[w.ref.path] = w.digest;
+        if (_lastSyncedDocDigest[w.ref.path] != w.digest) {
+          _lastSyncedDocDigest[w.ref.path] = w.digest;
+          _digestsDirty = true;
+        }
+        _lastCheckedUpdatedAtMicros[w.ref.path] = w.updatedAtMicros;
       }
       await _saveDigests();
       if (mediaError != null) throw mediaError;
+      _userPushWatermarks[userId] = DateTime.now();
     } catch (e) {
       debugPrint('Firestore push failed for $userId: $e');
       if (throwOnError || rethrowErrors) rethrow;
@@ -790,6 +881,7 @@ class CloudFirestoreSyncAdapter implements RemoteSyncAdapter {
         Map<String, dynamic> data,
         bool merge,
         String digest,
+        int updatedAtMicros,
       })
     >
     writes,
@@ -1172,22 +1264,17 @@ class FirestoreSyncCoordinator {
   String? _initialPullUserId;
   bool _initialPullDone = false;
   bool _initialPullSucceeded = false;
+  bool _maintenanceRan = false;
+  DateTime? _lastPullAt;
   final Map<String, String> _sharedHouseholds = <String, String>{};
 
   Future<Iterable<String?>> _localMediaRefs() async {
     final userId = _activeUserId;
     if (userId == null) return const [];
-    final snapshots = [
-      await _db.getAllRecordsForUser(userId),
-      for (final id in _sharedHouseholds.keys)
-        await _db.getRecordsForHousehold(id),
-    ];
-    return [
-      for (final s in snapshots) ...[
-        for (final p in s.pets) p.photoRef,
-        for (final e in s.events) e.mediaRef,
-      ],
-    ];
+    return _db.getAllLocalMediaRefs(
+      userId: userId,
+      sharedHouseholdIds: _sharedHouseholds.keys.toSet(),
+    );
   }
 
   bool _hydrating = false;
@@ -1206,29 +1293,25 @@ class FirestoreSyncCoordinator {
     }
     _hydrating = true;
     try {
-      final snapshots = [
-        await _db.getAllRecordsForUser(userId),
-        for (final id in _sharedHouseholds.keys.toList())
-          await _db.getRecordsForHousehold(id),
-      ];
-      bool pending(String? raw) => raw?.contains(MediaStore.scheme) ?? false;
+      final pendingPets = await _db.getPetsWithPendingStoragePhotos(
+        userId: userId,
+        sharedHouseholdIds: _sharedHouseholds.keys.toSet(),
+      );
       final jobs = <Future<void> Function()>[
-        for (final s in snapshots)
-          for (final pet in s.pets)
-            if (pending(pet.photoRef))
-              () async {
-                final full = await adapter._media.toLocal(
-                  pet.photoRef,
-                  const {},
-                  download: true,
-                );
-                final now = await (_db.select(
-                  _db.pets,
-                )..where((p) => p.id.equals(pet.id))).getSingleOrNull();
-                if (full != null && now?.photoRef == pet.photoRef) {
-                  await _db.updatePetPhotoRefSilently(pet.id, full);
-                }
-              },
+        for (final pet in pendingPets)
+          () async {
+            final full = await adapter._media.toLocal(
+              pet.photoRef,
+              const {},
+              download: true,
+            );
+            final now = await (_db.select(
+              _db.pets,
+            )..where((p) => p.id.equals(pet.id))).getSingleOrNull();
+            if (full != null && now?.photoRef == pet.photoRef) {
+              await _db.updatePetPhotoRefSilently(pet.id, full);
+            }
+          },
       ];
       for (var i = 0; i < jobs.length; i += 4) {
         if (_disposed || _activeUserId != userId) return;
@@ -1289,10 +1372,9 @@ class FirestoreSyncCoordinator {
 
   /// Pulls changes only, unless this device has no pets for the account yet.
   Future<UserSyncSnapshot?> _pullOwn(String userId) async {
-    unawaited(_hydratePhotos());
     final adapter = _adapter;
     if (adapter is CloudFirestoreSyncAdapter &&
-        (await _db.getAllRecordsForUser(userId)).pets.isEmpty) {
+        !(await _db.hasAnyPetsForUser(userId))) {
       await adapter.resetCursor(userId);
     }
     return adapter.pullUserSnapshot(userId);
@@ -1303,7 +1385,7 @@ class FirestoreSyncCoordinator {
     String ownerUserId,
     String householdId,
   ) async {
-    if ((await _db.getRecordsForHousehold(householdId)).pets.isEmpty) {
+    if (!(await _db.hasAnyPetsInHousehold(householdId))) {
       await adapter.resetCursor(ownerUserId, householdId);
     }
     return adapter.pullHouseholdSnapshot(
@@ -1475,6 +1557,8 @@ class FirestoreSyncCoordinator {
     _initialPullUserId = userId;
     _initialPullDone = false;
     _initialPullSucceeded = false;
+    _maintenanceRan = false;
+    _lastPullAt = null;
     _debounceTimer?.cancel();
     _retryTimer?.cancel();
     _waitingTimer?.cancel();
@@ -1495,9 +1579,9 @@ class FirestoreSyncCoordinator {
     if (!_initialPullDone || _initialPullUserId != userId) return;
     _debounceTimer?.cancel();
     _retryTimer?.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 600), () {
+    _debounceTimer = Timer(const Duration(milliseconds: 1500), () {
       if (!_disposed && _activeUserId == userId) {
-        unawaited(_pushOnly(userId));
+        unawaited(_pushOnly(userId, skipPullIfRecent: true));
       }
     });
   }
@@ -1512,7 +1596,8 @@ class FirestoreSyncCoordinator {
         lower.startsWith('data:') ||
         lower.startsWith('http://') ||
         lower.startsWith('https://') ||
-        lower.startsWith('blob:');
+        lower.startsWith('blob:') ||
+        isExistingManagedMediaFile(ref);
   }
 
   static bool _containsLocalFileRef(String rawMediaRef) {
@@ -1529,16 +1614,27 @@ class FirestoreSyncCoordinator {
     final migratedPets = <Pet>[];
     for (final pet in snapshot.pets) {
       final raw = pet.photoRef?.trim();
-      if (raw != null && raw.isNotEmpty && !_isRemoteOrInlineRef(raw)) {
-        final migrated = await normalizeMediaRefForSync(
-          raw,
-          maxSingleBytes: 250 * 1024,
-        );
-        if (migrated != null) {
-          await _db.updatePetPhotoRefSilently(pet.id, migrated);
-          migratedPets.add(pet.copyWith(photoRef: Value(migrated)));
-          changed = true;
-          continue;
+      if (raw != null && raw.isNotEmpty) {
+        if (!_isRemoteOrInlineRef(raw)) {
+          final migrated = await normalizeMediaRefForSync(
+            raw,
+            maxSingleBytes: 250 * 1024,
+          );
+          if (migrated != null) {
+            final stored = await offloadMediaRefsToDisk(migrated) ?? migrated;
+            await _db.updatePetPhotoRefSilently(pet.id, stored);
+            migratedPets.add(pet.copyWith(photoRef: Value(stored)));
+            changed = true;
+            continue;
+          }
+        } else if (raw.contains('data:')) {
+          final offloaded = await offloadMediaRefsToDisk(raw);
+          if (offloaded != null && offloaded != raw) {
+            await _db.updatePetPhotoRefSilently(pet.id, offloaded);
+            migratedPets.add(pet.copyWith(photoRef: Value(offloaded)));
+            changed = true;
+            continue;
+          }
         }
       }
       migratedPets.add(pet);
@@ -1547,13 +1643,24 @@ class FirestoreSyncCoordinator {
     final migratedEvents = <Event>[];
     for (final event in snapshot.events) {
       final raw = event.mediaRef?.trim();
-      if (raw != null && raw.isNotEmpty && _containsLocalFileRef(raw)) {
-        final migrated = await normalizeMediaRefForSync(raw);
-        if (migrated != null) {
-          await _db.updateEventMediaRefSilently(event.id, migrated);
-          migratedEvents.add(event.copyWith(mediaRef: Value(migrated)));
-          changed = true;
-          continue;
+      if (raw != null && raw.isNotEmpty) {
+        if (_containsLocalFileRef(raw)) {
+          final migrated = await normalizeMediaRefForSync(raw);
+          if (migrated != null) {
+            final stored = await offloadMediaRefsToDisk(migrated) ?? migrated;
+            await _db.updateEventMediaRefSilently(event.id, stored);
+            migratedEvents.add(event.copyWith(mediaRef: Value(stored)));
+            changed = true;
+            continue;
+          }
+        } else if (raw.contains('data:')) {
+          final offloaded = await offloadMediaRefsToDisk(raw);
+          if (offloaded != null && offloaded != raw) {
+            await _db.updateEventMediaRefSilently(event.id, offloaded);
+            migratedEvents.add(event.copyWith(mediaRef: Value(offloaded)));
+            changed = true;
+            continue;
+          }
         }
       }
       migratedEvents.add(event);
@@ -1605,7 +1712,8 @@ class FirestoreSyncCoordinator {
     }
     if (remote != null) {
       await _mergeSnapshotIntoLocalDb(remote);
-      hasRemoteHouseholds = !remote.isEmpty;
+      _lastPullAt = DateTime.now();
+      hasRemoteHouseholds = remote.households.isNotEmpty;
     }
     final adapter = _adapter;
     if (adapter is CloudFirestoreSyncAdapter && _sharedHouseholds.isNotEmpty) {
@@ -1632,14 +1740,22 @@ class FirestoreSyncCoordinator {
     bool forceFullPush = false,
   }) async {
     await _ensureRemoteAuth(userId);
+    final adapter = _adapter;
+    final userWatermark =
+        (!includeAllOwners &&
+            !forceFullPush &&
+            adapter is CloudFirestoreSyncAdapter)
+        ? adapter.pushWatermarkForUser(userId)
+        : null;
     final rawSnapshot = includeAllOwners
         ? await _db.getAllLocalRecords(
             forUserId: userId,
             excludeHouseholdIds: _sharedHouseholds.keys.toSet(),
           )
-        : await _db.getAllRecordsForUser(userId);
+        : (userWatermark != null
+              ? await _db.getRecordsForUserUpdatedSince(userId, userWatermark)
+              : await _db.getAllRecordsForUser(userId));
     final snapshot = await _migrateLocalPhotosInSnapshot(rawSnapshot);
-    final adapter = _adapter;
     if (!snapshot.isEmpty || throwOnError) {
       if (adapter is CloudFirestoreSyncAdapter) {
         await adapter.pushUserSnapshot(
@@ -1658,7 +1774,15 @@ class FirestoreSyncCoordinator {
 
     if (adapter is CloudFirestoreSyncAdapter && _sharedHouseholds.isNotEmpty) {
       for (final entry in Map<String, String>.from(_sharedHouseholds).entries) {
-        final rawShared = await _db.getRecordsForHousehold(entry.key);
+        final sharedWatermark = !forceFullPush
+            ? adapter.pushWatermarkForShared(entry.value, entry.key)
+            : null;
+        final rawShared = sharedWatermark != null
+            ? await _db.getRecordsForHouseholdUpdatedSince(
+                entry.key,
+                sharedWatermark,
+              )
+            : await _db.getRecordsForHousehold(entry.key);
         if (rawShared.pets.isEmpty &&
             rawShared.events.isEmpty &&
             rawShared.reminders.isEmpty &&
@@ -1777,6 +1901,15 @@ class FirestoreSyncCoordinator {
       clearError: true,
       unsyncablePets: unsyncable,
     );
+    if (!_maintenanceRan && !_disposed && epoch == _userEpoch) {
+      _maintenanceRan = true;
+      unawaited(
+        _db.purgeExpiredTombstones().catchError((Object _) => 0),
+      );
+      unawaited(
+        _db.pruneOrphanedLocalMediaFiles().catchError((Object _) {}),
+      );
+    }
   }
 
   void _onPushFailure(String userId, int epoch, Object error) {
@@ -1823,7 +1956,11 @@ class FirestoreSyncCoordinator {
   /// Pushes all local records owned by [userId] and any registered shared
   /// households. Changes made while a push is in flight coalesce into one
   /// follow-up push. When [pullFirst] is true, merges newer remote edits first.
-  Future<void> _pushOnly(String userId, {bool pullFirst = true}) async {
+  Future<void> _pushOnly(
+    String userId, {
+    bool pullFirst = true,
+    bool skipPullIfRecent = false,
+  }) async {
     final epoch = _userEpoch;
     if (_disposed ||
         epoch != _userEpoch ||
@@ -1835,6 +1972,14 @@ class FirestoreSyncCoordinator {
       _pushDirty = true;
       return;
     }
+    final lastPullAt = _lastPullAt;
+    final shouldPullFirst =
+        pullFirst &&
+        !(skipPullIfRecent &&
+            _adapter is CloudFirestoreSyncAdapter &&
+            lastPullAt != null &&
+            DateTime.now().difference(lastPullAt) <
+                const Duration(seconds: 30));
     _pushInFlight = true;
     final future = () async {
       var completed = false;
@@ -1856,7 +2001,7 @@ class FirestoreSyncCoordinator {
               (_db.currentUserId != null && _db.currentUserId != userId)) {
             break;
           }
-          if (pullFirst) {
+          if (shouldPullFirst) {
             try {
               final hasRemote = await _pullAndMergeRemote(userId, epoch);
               if (_disposed ||
@@ -1929,7 +2074,8 @@ class FirestoreSyncCoordinator {
         }
         if (remote != null) {
           await _mergeSnapshotIntoLocalDb(remote);
-          hasRemoteHouseholds = !remote.isEmpty;
+          _lastPullAt = DateTime.now();
+          hasRemoteHouseholds = remote.households.isNotEmpty;
           if (_initialPullUserId == userId) _initialPullSucceeded = true;
         }
       } finally {

@@ -5,6 +5,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 
 import '../../core/widgets/photo_crop_ref.dart';
 import '../../core/widgets/photo_viewer.dart';
+import '../local/local_media_cache.dart';
 
 /// Keeps photos as data URLs locally (offline, UI unchanged) and as
 /// `storage:<path>` references in Firestore. Preserves `#crop=...` fragments
@@ -26,13 +27,37 @@ class MediaStore {
   ) async {
     if (raw == null) return null;
     final refs = decodeEventMediaRefs(raw);
-    if (!refs.any((r) => stripPhotoCropFragment(r).startsWith('data:'))) {
+    if (!refs.any((r) {
+      final base = stripPhotoCropFragment(r);
+      return base.startsWith('data:') || extractManagedMediaHash(base) != null;
+    })) {
       return raw;
     }
     final result = <String>[];
     for (final ref in refs) {
       final base = stripPhotoCropFragment(ref);
       final cropFragment = extractRawPhotoCropFragment(ref) ?? '';
+      final managedHash = extractManagedMediaHash(base);
+      if (managedHash != null) {
+        final path = 'users/$ownerId/households/$householdId/media/$managedHash';
+        if (!_uploaded.contains(path)) {
+          final managed = await readManagedMediaFile(base);
+          if (managed == null) {
+            result.add(ref);
+            continue;
+          }
+          await FirebaseStorage.instance
+              .ref(path)
+              .putData(
+                managed.bytes,
+                SettableMetadata(contentType: managed.mimeType),
+              )
+              .timeout(_timeout);
+          _uploaded.add(path);
+        }
+        result.add('$scheme$path$cropFragment');
+        continue;
+      }
       if (!base.startsWith('data:')) {
         result.add(ref);
         continue;
@@ -61,7 +86,9 @@ class MediaStore {
     for (final raw in localRefs)
       for (final ref in decodeEventMediaRefs(raw))
         if (stripPhotoCropFragment(ref).startsWith('data:'))
-          _hash(ref): stripPhotoCropFragment(ref),
+          _hash(ref): stripPhotoCropFragment(ref)
+        else if (isExistingManagedMediaFile(ref))
+          extractManagedMediaHash(ref)!: stripPhotoCropFragment(ref),
   };
 
   /// Same value for a data URL and its stored reference (plus crop metadata),
@@ -71,7 +98,9 @@ class MediaStore {
     final refs = decodeEventMediaRefs(raw);
     if (!refs.any((r) {
       final b = stripPhotoCropFragment(r);
-      return b.startsWith('data:') || b.startsWith(scheme);
+      return b.startsWith('data:') ||
+          b.startsWith(scheme) ||
+          extractManagedMediaHash(b) != null;
     })) {
       return raw;
     }
@@ -82,6 +111,8 @@ class MediaStore {
           final crop = extractRawPhotoCropFragment(r) ?? '';
           if (base.startsWith('data:')) return '${_hash(base)}$crop';
           if (base.startsWith(scheme)) return '${base.split('/').last}$crop';
+          final managedHash = extractManagedMediaHash(base);
+          if (managedHash != null) return '$managedHash$crop';
           return r;
         }(),
     ].join('|');
@@ -97,7 +128,11 @@ class MediaStore {
       final meta = await object.getMetadata().timeout(_timeout);
       final bytes = await object.getData(_maxBytes).timeout(_timeout);
       if (bytes == null) return null;
-      return 'data:${meta.contentType ?? 'image/jpeg'};base64,${base64Encode(bytes)}';
+      return await persistDownloadedMediaBytes(
+        bytes,
+        mimeType: meta.contentType ?? 'image/jpeg',
+        knownHash: path.split('/').last,
+      );
     } on FirebaseException catch (e) {
       if (e.code != 'object-not-found') rethrow;
       return null;

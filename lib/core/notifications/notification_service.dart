@@ -39,6 +39,7 @@ class NotificationService {
 
   bool _initialized = false;
   bool _rescheduleInFlight = false;
+  String? _lastScheduledSignature;
   List<Reminder>? _pendingReminders;
   List<Pet>? _pendingPets;
 
@@ -275,12 +276,25 @@ class NotificationService {
     await initialize();
 
     final petNames = <String, String>{for (final p in pets) p.id: p.name};
+    final now = DateTime.now();
     final items = buildUpcomingNotifications(
       reminders: reminders,
       petNames: petNames,
-      now: DateTime.now(),
+      now: now,
       maxCount: 50,
     );
+
+    final signature = items
+        .map(
+          (i) =>
+              '${i.id}|${i.scheduledAt.millisecondsSinceEpoch}|${i.title}|${i.body}',
+        )
+        .join('\n');
+    if (items.isNotEmpty &&
+        items.first.scheduledAt.isAfter(now) &&
+        signature == _lastScheduledSignature) {
+      return items.length;
+    }
 
     try {
       await _plugin.cancelAll();
@@ -288,7 +302,10 @@ class NotificationService {
       debugPrint('Notification cancelAll skipped: $e');
       return 0;
     }
-    if (items.isEmpty) return 0;
+    if (items.isEmpty) {
+      _lastScheduledSignature = '';
+      return 0;
+    }
 
     final android = _plugin
         .resolvePlatformSpecificImplementation<
@@ -373,6 +390,11 @@ class NotificationService {
         debugPrint('Reminder schedule failed (${item.id}): $e');
       }
     }
+    if (scheduledCount == items.length) {
+      _lastScheduledSignature = signature;
+    } else {
+      _lastScheduledSignature = null;
+    }
     return scheduledCount;
   }
 
@@ -382,6 +404,7 @@ class NotificationService {
     await initialize();
     try {
       await _plugin.cancelAll();
+      _lastScheduledSignature = null;
     } catch (e) {
       debugPrint('Notification cancelAll skipped: $e');
     }

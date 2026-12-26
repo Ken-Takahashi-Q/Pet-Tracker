@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/local/database_providers.dart';
 import '../../data/remote/firestore_sync_service.dart';
 import '../widgets/home_widget_sync_service.dart';
+import '../widgets/pet_photo_image.dart';
 
 /// Authenticated user profile.
 class AuthUser {
@@ -678,6 +679,7 @@ final authProvider = StateNotifierProvider<AuthNotifier, AuthState>((ref) {
     },
     onSignedOut: () async {
       db.currentUserId = null;
+      clearDecodedPhotoMemoryCaches();
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove('household_sharing_v1');
       await prefs.remove('household_notifications_v1');

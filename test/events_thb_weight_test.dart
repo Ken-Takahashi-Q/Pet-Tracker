@@ -48,8 +48,8 @@ void main() {
       final thaiSearch = searchPresets('เห็บ');
       expect(thaiSearch.any((p) => p.subcategoryId == 'flea_tick'), isTrue);
 
-      final billSearch = searchPresets('clinic');
-      expect(billSearch.any((p) => p.subcategoryId == 'vet_bill'), isTrue);
+      final clinicSearch = searchPresets('clinic');
+      expect(clinicSearch.any((p) => p.subcategoryId == 'illness_visit'), isTrue);
     },
   );
 

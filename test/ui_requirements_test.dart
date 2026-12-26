@@ -13,6 +13,7 @@ import 'package:pet_tracker/core/notifications/notification_service.dart';
 import 'package:pet_tracker/core/theme/app_theme.dart';
 import 'package:pet_tracker/core/theme/event_type_style.dart';
 import 'package:pet_tracker/core/theme/theme_provider.dart';
+import 'package:pet_tracker/core/widgets/app_skeleton.dart';
 import 'package:pet_tracker/core/widgets/breed_picker_field.dart';
 import 'package:pet_tracker/core/widgets/glass_surface.dart';
 import 'package:pet_tracker/core/widgets/google_logo.dart';
@@ -2400,6 +2401,101 @@ void main() {
       expect(bdayCardFinder, findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(Duration.zero);
+    },
+  );
+
+  testWidgets(
+    'TodayScreen stays mounted without skeleton flash or scroll jump on household invalidate and Breakfast tap',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 620));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final now = DateTime.now();
+      late String hId;
+      late String petId;
+      await tester.runAsync(() async {
+        hId = await db.ensureLocalHousehold();
+        petId = await db.addPet(
+          householdId: hId,
+          name: 'Mochi',
+          species: 'dog',
+        );
+        for (var i = 0; i < 6; i++) {
+          await db.addReminder(
+            householdId: hId,
+            petId: petId,
+            title: 'Reminder $i',
+            eventType: EventType.medication,
+            nextDue: now.add(Duration(hours: i + 1)),
+          );
+        }
+      });
+
+      final container = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(db)],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            home: Scaffold(
+              body: TodayScreen(selectedPetId: petId, onAddTask: () {}),
+            ),
+          ),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 80)),
+      );
+      await tester.pumpAndSettle();
+
+      final listFinder = find.byKey(const PageStorageKey<String>('today_list'));
+      expect(listFinder, findsOneWidget);
+      final scrollController = tester
+          .state<ScrollableState>(
+            find.descendant(of: listFinder, matching: find.byType(Scrollable)).first,
+          )
+          .position;
+      scrollController.jumpTo(140);
+      await tester.pump();
+      final offsetBefore = scrollController.pixels;
+      expect(offsetBefore, greaterThan(100));
+
+      // 1. Invalidating localHouseholdIdProvider (resolving to the same hId)
+      // must NOT flash TodayLoadingSkeleton or jump back to top.
+      container.invalidate(localHouseholdIdProvider);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.byType(TodayLoadingSkeleton), findsNothing);
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(TodayLoadingSkeleton), findsNothing);
+      expect(scrollController.pixels, closeTo(offsetBefore, 0.5));
+
+      // 2. Tapping Breakfast updates tile to ✓ without flashing skeleton or jumping.
+      await tester.ensureVisible(find.text('Breakfast'));
+      await tester.pumpAndSettle();
+      final offsetAtBreakfast = scrollController.pixels;
+      await tester.tap(find.text('Breakfast'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.byType(TodayLoadingSkeleton), findsNothing);
+      }
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('✓'), findsOneWidget);
+      expect(find.byType(TodayLoadingSkeleton), findsNothing);
+      expect(scrollController.pixels, closeTo(offsetAtBreakfast, 0.5));
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      container.dispose();
       await tester.pump(Duration.zero);
     },
   );

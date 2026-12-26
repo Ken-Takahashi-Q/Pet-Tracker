@@ -56,6 +56,8 @@ class _AppShellState extends ConsumerState<AppShell>
   // Per-tab selected pet filter ('null' = All pets).
   final Map<int, String?> _selectedPetByTab = <int, String?>{};
   StreamSubscription<Uri?>? _widgetClickSub;
+  Timer? _notifDebounceTimer;
+  Timer? _widgetDebounceTimer;
   bool? _lastOsNotificationsEnabled;
 
   @override
@@ -69,6 +71,8 @@ class _AppShellState extends ConsumerState<AppShell>
 
   @override
   void dispose() {
+    _notifDebounceTimer?.cancel();
+    _widgetDebounceTimer?.cancel();
     _widgetClickSub?.cancel();
     _pageController.dispose();
     _tab.dispose();
@@ -80,12 +84,26 @@ class _AppShellState extends ConsumerState<AppShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
       // Push pending changes before the OS may suspend or kill the app.
-      unawaited(ref.read(firestoreSyncProvider).onAppResumed());
+      unawaited(ref.read(firestoreSyncProvider).flushNow());
     }
     if (state == AppLifecycleState.resumed) {
       unawaited(ref.read(firestoreSyncProvider).onAppResumed());
       _onAppResumed();
     }
+  }
+
+  void _scheduleSyncNotifications() {
+    _notifDebounceTimer?.cancel();
+    _notifDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _syncNotifications();
+    });
+  }
+
+  void _scheduleSyncHomeWidget() {
+    _widgetDebounceTimer?.cancel();
+    _widgetDebounceTimer = Timer(const Duration(milliseconds: 250), () {
+      if (mounted) _syncHomeWidget();
+    });
   }
 
   Future<void> _onAppResumed() async {
@@ -645,34 +663,34 @@ class _AppShellState extends ConsumerState<AppShell>
       _,
       _,
     ) {
-      _syncNotifications();
+      _scheduleSyncNotifications();
     });
     ref.listen<AsyncValue<List<Pet>>>(petsStreamProvider, (_, _) {
-      _syncNotifications();
+      _scheduleSyncNotifications();
     });
     ref.listen<bool>(notificationsEnabledProvider, (_, _) {
-      _syncNotifications();
+      _scheduleSyncNotifications();
     });
     ref.listen<AsyncValue<List<Event>>>(todayEventsStreamProvider, (_, _) {
-      _syncHomeWidget();
+      _scheduleSyncHomeWidget();
     });
     ref.listen<AsyncValue<List<Pet>>>(petsStreamProvider, (_, _) {
-      _syncHomeWidget();
+      _scheduleSyncHomeWidget();
     });
     ref.listen<AsyncValue<List<Reminder>>>(upcomingRemindersStreamProvider, (
       _,
       _,
     ) {
-      _syncHomeWidget();
+      _scheduleSyncHomeWidget();
     });
     ref.listen<bool>(isProProvider, (_, _) {
-      _syncHomeWidget();
+      _scheduleSyncHomeWidget();
     });
     ref.listen<String>(weightUnitProvider, (_, _) {
-      _syncHomeWidget();
+      _scheduleSyncHomeWidget();
     });
     ref.listen<AppLanguage>(languageProvider, (_, _) {
-      _syncHomeWidget();
+      _scheduleSyncHomeWidget();
     });
 
     return Scaffold(

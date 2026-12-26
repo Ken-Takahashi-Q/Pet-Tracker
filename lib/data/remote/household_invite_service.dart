@@ -804,7 +804,11 @@ class HouseholdInviteRepository {
             .doc(record.householdId);
         unawaited(
           ownerHomeRef
-              .update({'memberIds': memberIds, 'updatedAt': now})
+              .update({
+                'memberIds': memberIds,
+                'updatedAt': now,
+                'syncedAt': FieldValue.serverTimestamp(),
+              })
               .catchError((Object e) async {
                 if (e is FirebaseException && e.code == 'not-found') {
                   try {
@@ -818,6 +822,7 @@ class HouseholdInviteRepository {
                           : now,
                       'updatedAt': now,
                       'deletedAt': null,
+                      'syncedAt': FieldValue.serverTimestamp(),
                     });
                   } catch (inner) {
                     debugPrint(
@@ -1873,9 +1878,11 @@ final householdShareControllerProvider =
       ref,
     ) {
       final controller = HouseholdShareController(ref);
-      ref.listen<AsyncValue<String>>(
-        localHouseholdIdProvider,
-        (_, _) => controller.refresh(),
+      ref.listen<String?>(
+        activeHouseholdIdProvider,
+        (prev, next) {
+          if (prev != next) controller.refresh();
+        },
       );
       ref.listen<String?>(
         authProvider.select((s) => s.user?.id),

@@ -8,7 +8,7 @@ const { getStorage } = require('firebase-admin/storage');
 initializeApp({ storageBucket: 'pet-tracker-hb-2026.firebasestorage.app' });
 
 // true = only log who would be erased. Set to false once the log looks right.
-const DRY_RUN = true;
+const DRY_RUN = false;
 const GRACE_DAYS = 30;
 
 async function findUser(uid) {

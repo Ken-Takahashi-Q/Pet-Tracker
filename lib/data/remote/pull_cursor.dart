@@ -11,7 +11,7 @@ class PullCursor {
 
   /// A periodic full pull catches documents written without `syncedAt`
   /// (older app versions, manual repairs).
-  static const Duration fullEvery = Duration(days: 7);
+  static const Duration fullEvery = Duration(days: 90);
 
   final String key;
   final Map<String, int> _micros;

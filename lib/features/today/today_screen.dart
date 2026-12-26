@@ -111,6 +111,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen>
   final Map<String, DateTime> _completedUpcomingEventPrevDates =
       <String, DateTime>{};
   final Set<String> _reopenedUpcomingEventIds = <String>{};
+  List<Event>? _lastCareWindowEvents;
 
   @override
   void initState() {
@@ -313,21 +314,46 @@ class _TodayScreenState extends ConsumerState<TodayScreen>
     final s = ref.watch(stringsProvider);
     final weightUnit = ref.watch(weightUnitProvider);
     final petsAsync = ref.watch(petsStreamProvider);
-    if (petsAsync.isLoading && !petsAsync.hasValue) {
-      return const TodayLoadingSkeleton();
-    }
-    final pets = petsAsync.valueOrNull ?? const <Pet>[];
-    final todayEvents =
-        ref.watch(todayEventsStreamProvider).valueOrNull ?? const <Event>[];
-    final allEvents =
-        ref.watch(timelineStreamProvider(null)).valueOrNull ?? todayEvents;
-    final reminders =
-        ref.watch(upcomingRemindersStreamProvider).valueOrNull ??
-        const <Reminder>[];
-
-    final activePets = pets.where((p) => p.passedAwayAt == null).toList();
+    final todayEventsAsync = ref.watch(todayEventsStreamProvider);
+    final pendingEventsAsync = ref.watch(pendingScheduledEventsStreamProvider);
+    final remindersAsync = ref.watch(upcomingRemindersStreamProvider);
+    final weightEventsAsync = ref.watch(householdWeightEventsStreamProvider);
+    final provisionalPets = petsAsync.valueOrNull ?? const <Pet>[];
+    final provisionalActivePets = provisionalPets
+        .where((p) => p.passedAwayAt == null)
+        .toList();
     final now = DateTime.now();
     final today = _dateOnly(now);
+    final provisionalActivePet = _resolveActivePet(provisionalActivePets);
+    final provisionalSelectedDate = _clampDateForPet(
+      _selectedDate,
+      provisionalActivePet,
+      today,
+    );
+    final careEventsAsync = ref.watch(
+      careWindowEventsStreamProvider(provisionalSelectedDate),
+    );
+    if (careEventsAsync.hasValue) {
+      _lastCareWindowEvents = careEventsAsync.requireValue;
+    }
+    if ((petsAsync.isLoading && !petsAsync.hasValue) ||
+        (todayEventsAsync.isLoading && !todayEventsAsync.hasValue) ||
+        (pendingEventsAsync.isLoading && !pendingEventsAsync.hasValue) ||
+        (remindersAsync.isLoading && !remindersAsync.hasValue) ||
+        (careEventsAsync.isLoading &&
+            !careEventsAsync.hasValue &&
+            _lastCareWindowEvents == null)) {
+      return const TodayLoadingSkeleton();
+    }
+    final pets = provisionalPets;
+    final todayEvents = todayEventsAsync.valueOrNull ?? const <Event>[];
+    final pendingEvents = pendingEventsAsync.valueOrNull ?? todayEvents;
+    final reminders = remindersAsync.valueOrNull ?? const <Reminder>[];
+    final weightEvents = weightEventsAsync.valueOrNull ?? const <Event>[];
+    final careEvents =
+        careEventsAsync.valueOrNull ?? _lastCareWindowEvents ?? todayEvents;
+
+    final activePets = provisionalActivePets;
     final recentMemorialPets = pets.where((p) {
       final passed = p.passedAwayAt;
       if (passed == null) return false;
@@ -339,12 +365,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen>
       today,
       _dismissedAnniversaries,
     );
-    final activePet = _resolveActivePet(activePets);
-    final effectiveSelectedDate = _clampDateForPet(
-      _selectedDate,
-      activePet,
-      today,
-    );
+    final activePet = provisionalActivePet;
+    final effectiveSelectedDate = provisionalSelectedDate;
     final minDateForActive = activePet != null
         ? _minDateFor(activePet, today)
         : null;
@@ -352,7 +374,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen>
     final petById = <String, Pet>{for (final p in pets) p.id: p};
     final futureEventsByGroup = <String, List<Event>>{};
     final upcomingEventEntries = <_ComingUpItem>[];
-    for (final event in allEvents) {
+    for (final event in pendingEvents) {
       final isPending =
           isPendingScheduledEvent(event, now) ||
           _reopenedUpcomingEventIds.contains(event.id);
@@ -424,6 +446,7 @@ class _TodayScreenState extends ConsumerState<TodayScreen>
         : s.comingUpCountSubtitle(upcoming30Count);
 
     return ListView(
+      key: const PageStorageKey<String>('today_list'),
       padding: const EdgeInsets.fromLTRB(0, 10, 0, 112),
       children: [
         FadeSlideIn(
@@ -568,7 +591,8 @@ class _TodayScreenState extends ConsumerState<TodayScreen>
                   today: today,
                   minDate: minDateForActive,
                   selectedDate: effectiveSelectedDate,
-                  allEvents: allEvents,
+                  careEvents: careEvents,
+                  weightEvents: weightEvents,
                   onSelectPet: (id) => setState(() => _activePetId = id),
                   onOpenPetProfile: _openPetProfile,
                   onSelectDate: (d) => _selectDate(d, activePet),
@@ -1635,7 +1659,8 @@ class _TodayCareCard extends ConsumerStatefulWidget {
     required this.today,
     required this.minDate,
     required this.selectedDate,
-    required this.allEvents,
+    required this.careEvents,
+    required this.weightEvents,
     required this.onSelectPet,
     required this.onOpenPetProfile,
     required this.onSelectDate,
@@ -1655,7 +1680,8 @@ class _TodayCareCard extends ConsumerStatefulWidget {
   final DateTime today;
   final DateTime? minDate;
   final DateTime selectedDate;
-  final List<Event> allEvents;
+  final List<Event> careEvents;
+  final List<Event> weightEvents;
   final ValueChanged<String> onSelectPet;
   final ValueChanged<String> onOpenPetProfile;
   final ValueChanged<DateTime> onSelectDate;
@@ -1780,7 +1806,7 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
   ) {
     final s = widget.s;
     final activePet = widget.activePet;
-    final petEvents = widget.allEvents
+    final petEvents = widget.careEvents
         .where(
           (e) =>
               e.petId == activePet.id &&
@@ -1816,7 +1842,7 @@ class _TodayCareCardState extends ConsumerState<_TodayCareCard> {
       59,
       59,
     );
-    final latestWeightFromTimeline = widget.allEvents
+    final latestWeightFromTimeline = widget.weightEvents
         .where(
           (e) =>
               e.petId == activePet.id &&

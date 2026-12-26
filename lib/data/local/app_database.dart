@@ -5,9 +5,11 @@ import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/widgets/photo_viewer.dart';
 import '../../domain/activity_subcategory.dart';
 import '../../domain/meal.dart';
 import '../../domain/reminder_schedule.dart';
+import 'local_media_cache.dart';
 import 'tables.dart';
 
 part 'app_database.g.dart';
@@ -32,7 +34,7 @@ class AppDatabase extends _$AppDatabase {
   static const int exportSchemaVersion = 5;
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -56,6 +58,7 @@ class AppDatabase extends _$AppDatabase {
         CREATE INDEX activity_subcategories_household_type_idx
         ON activity_subcategories(household_id, event_type, deleted_at)
       ''');
+      await _createCoreIndexes();
     },
     onUpgrade: (m, from, to) async {
       if (from < 2) {
@@ -108,8 +111,33 @@ class AppDatabase extends _$AppDatabase {
           ON activity_subcategories(household_id, event_type, deleted_at)
         ''');
       }
+      if (from < 8) {
+        await _createCoreIndexes();
+      }
     },
   );
+
+  Future<void> _createCoreIndexes() async {
+    const statements = <String>[
+      'CREATE INDEX IF NOT EXISTS households_owner_deleted_created_idx ON households(created_by, deleted_at, created_at)',
+      'CREATE INDEX IF NOT EXISTS pets_household_deleted_created_idx ON pets(household_id, deleted_at, created_at)',
+      'CREATE INDEX IF NOT EXISTS pets_household_updated_idx ON pets(household_id, updated_at)',
+      'CREATE INDEX IF NOT EXISTS events_household_deleted_occurred_idx ON events(household_id, deleted_at, occurred_at DESC)',
+      'CREATE INDEX IF NOT EXISTS events_pet_deleted_occurred_idx ON events(pet_id, deleted_at, occurred_at DESC)',
+      'CREATE INDEX IF NOT EXISTS events_pet_type_deleted_occurred_idx ON events(pet_id, type, deleted_at, occurred_at DESC)',
+      'CREATE INDEX IF NOT EXISTS events_household_type_deleted_occurred_idx ON events(household_id, type, deleted_at, occurred_at DESC)',
+      'CREATE INDEX IF NOT EXISTS events_household_expense_idx ON events(household_id, deleted_at, occurred_at DESC) WHERE amount_minor > 0',
+      'CREATE INDEX IF NOT EXISTS events_group_deleted_idx ON events(group_id, deleted_at)',
+      'CREATE INDEX IF NOT EXISTS events_reminder_deleted_created_idx ON events(reminder_id, deleted_at, created_at DESC)',
+      'CREATE INDEX IF NOT EXISTS events_household_updated_idx ON events(household_id, updated_at)',
+      'CREATE INDEX IF NOT EXISTS reminders_household_status_deleted_due_idx ON reminders(household_id, status, deleted_at, next_due)',
+      'CREATE INDEX IF NOT EXISTS reminders_pet_deleted_idx ON reminders(pet_id, deleted_at)',
+      'CREATE INDEX IF NOT EXISTS reminders_household_updated_idx ON reminders(household_id, updated_at)',
+    ];
+    for (final sql in statements) {
+      await customStatement(sql);
+    }
+  }
 
   static const _uuid = Uuid();
 
@@ -239,6 +267,7 @@ class AppDatabase extends _$AppDatabase {
       await delete(pets).go();
       await delete(households).go();
     });
+    await clearAllManagedMediaFiles();
   }
 
   /// Erases cached local records owned by [userId] (used on account deletion).
@@ -267,6 +296,65 @@ class AppDatabase extends _$AppDatabase {
         await (delete(households)..where((h) => h.id.isIn(householdIds))).go();
       }
     });
+    await pruneOrphanedLocalMediaFiles();
+  }
+
+  /// Removes managed media files on disk that are no longer referenced by any
+  /// local pet or event row (including soft-deleted rows still pending sync).
+  Future<void> pruneOrphanedLocalMediaFiles() async {
+    final activeHashes = <String>{};
+    final petRows = await customSelect(
+      'SELECT photo_ref FROM pets WHERE photo_ref IS NOT NULL',
+    ).get();
+    for (final row in petRows) {
+      final raw = row.readNullable<String>('photo_ref');
+      for (final ref in decodeEventMediaRefs(raw)) {
+        final hash = extractManagedMediaHash(ref);
+        if (hash != null) activeHashes.add(hash);
+      }
+    }
+    final eventRows = await customSelect(
+      'SELECT media_ref FROM events WHERE media_ref IS NOT NULL',
+    ).get();
+    for (final row in eventRows) {
+      final raw = row.readNullable<String>('media_ref');
+      for (final ref in decodeEventMediaRefs(raw)) {
+        final hash = extractManagedMediaHash(ref);
+        if (hash != null) activeHashes.add(hash);
+      }
+    }
+    await pruneUnreferencedManagedMediaFiles(activeHashes);
+  }
+
+  /// Permanently removes soft-deleted tombstone rows older than [maxAge]
+  /// without emitting local-change sync notifications.
+  Future<int> purgeExpiredTombstones({
+    Duration maxAge = const Duration(days: 90),
+  }) async {
+    final cutoff = DateTime.now().subtract(maxAge);
+    final cutoffIso = cutoff.toUtc().toIso8601String();
+    var removed = 0;
+    await transaction(() async {
+      removed += await customUpdate(
+        'DELETE FROM activity_subcategories WHERE deleted_at IS NOT NULL AND deleted_at < ?',
+        variables: [Variable.withString(cutoffIso)],
+      );
+      removed += await (delete(reminders)
+            ..where(
+              (r) =>
+                  r.deletedAt.isNotNull() &
+                  r.deletedAt.isSmallerThanValue(cutoff),
+            ))
+          .go();
+      removed += await (delete(events)
+            ..where(
+              (e) =>
+                  e.deletedAt.isNotNull() &
+                  e.deletedAt.isSmallerThanValue(cutoff),
+            ))
+          .go();
+    });
+    return removed;
   }
 
   /// Atomically claims existing local/email-owned records for [userId] so
@@ -341,6 +429,7 @@ class AppDatabase extends _$AppDatabase {
   }) async {
     final now = DateTime.now();
     final id = _uuid.v4();
+    final storedPhotoRef = await offloadMediaRefsToDisk(photoRef);
     await into(pets).insert(
       PetsCompanion.insert(
         id: id,
@@ -353,7 +442,7 @@ class AppDatabase extends _$AppDatabase {
         adoptionDate: Value(adoptionDate),
         sizeClass: Value(sizeClass),
         foodPortion: Value(foodPortion),
-        photoRef: Value(photoRef),
+        photoRef: Value(storedPhotoRef),
         createdBy: Value(currentUserId),
         createdAt: now,
         updatedAt: now,
@@ -454,6 +543,7 @@ class AppDatabase extends _$AppDatabase {
   }) async {
     final now = DateTime.now();
     final id = _uuid.v4();
+    final storedMediaRef = await offloadMediaRefsToDisk(mediaRef);
     await into(events).insert(
       EventsCompanion.insert(
         id: id,
@@ -467,7 +557,7 @@ class AppDatabase extends _$AppDatabase {
         value: Value(value),
         amountMinor: Value(amountMinor),
         currency: Value(currency),
-        mediaRef: Value(mediaRef),
+        mediaRef: Value(storedMediaRef),
         reminderId: Value(reminderId),
         groupId: Value(groupId),
         createdBy: Value(currentUserId),
@@ -492,6 +582,88 @@ class AppDatabase extends _$AppDatabase {
     return (select(events)
           ..where(
             (e) => e.householdId.equals(householdId) & e.deletedAt.isNull(),
+          )
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .watch();
+  }
+
+  /// Counts non-deleted events for [petId] using SQL COUNT(*).
+  Stream<int> watchPetEventCount(String petId) {
+    final countExpr = events.id.count();
+    final query = selectOnly(events)
+      ..addColumns([countExpr])
+      ..where(events.petId.equals(petId) & events.deletedAt.isNull());
+    return query.watchSingle().map((row) => row.read(countExpr) ?? 0);
+  }
+
+  /// Non-deleted expense events (`amountMinor > 0`), newest first.
+  Stream<List<Event>> watchExpenseEvents({
+    required String householdId,
+    String? petId,
+  }) {
+    final query = select(events)
+      ..where(
+        (e) =>
+            (petId != null
+                ? e.petId.equals(petId)
+                : e.householdId.equals(householdId)) &
+            e.deletedAt.isNull() &
+            e.amountMinor.isBiggerThanValue(0),
+      )
+      ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]);
+    return query.watch();
+  }
+
+  /// Non-deleted weight events across [householdId], newest first.
+  Stream<List<Event>> watchHouseholdWeightEvents(String householdId) {
+    return (select(events)
+          ..where(
+            (e) =>
+                e.householdId.equals(householdId) &
+                e.type.equalsValue(EventType.weight) &
+                e.deletedAt.isNull(),
+          )
+          ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
+        .watch();
+  }
+
+  /// Pending scheduled events (future, scheduled ahead of last save, or updated
+  /// today so Undo / completed-today matching keeps working) without scanning
+  /// the entire historical timeline.
+  Stream<List<Event>> watchPendingScheduledEvents(String householdId) {
+    final now = DateTime.now();
+    final startOfToday = DateTime(now.year, now.month, now.day);
+    return (select(events)
+          ..where(
+            (e) =>
+                e.householdId.equals(householdId) &
+                e.deletedAt.isNull() &
+                e.reminderId.isNull() &
+                (e.occurredAt.isBiggerOrEqualValue(startOfToday) |
+                    const CustomExpression<bool>(
+                      'occurred_at > updated_at + 5',
+                    ) |
+                    e.updatedAt.isBiggerOrEqualValue(startOfToday)),
+          )
+          ..orderBy([(e) => OrderingTerm.asc(e.occurredAt)]))
+        .watch();
+  }
+
+  /// Events in a bounded day window around [anchorDate] for the swipeable
+  /// Today care card (`-7d .. +2d`).
+  Stream<List<Event>> watchCareWindowEvents({
+    required String householdId,
+    required DateTime anchorDate,
+  }) {
+    final start = DateTime(anchorDate.year, anchorDate.month, anchorDate.day - 7);
+    final end = DateTime(anchorDate.year, anchorDate.month, anchorDate.day + 2);
+    return (select(events)
+          ..where(
+            (e) =>
+                e.householdId.equals(householdId) &
+                e.deletedAt.isNull() &
+                e.occurredAt.isBiggerOrEqualValue(start) &
+                e.occurredAt.isSmallerThanValue(end),
           )
           ..orderBy([(e) => OrderingTerm.desc(e.occurredAt)]))
         .watch();
@@ -531,6 +703,9 @@ class AppDatabase extends _$AppDatabase {
     String? photoRef,
     bool updatePhoto = false,
   }) async {
+    final storedPhotoRef = updatePhoto
+        ? await offloadMediaRefsToDisk(photoRef)
+        : null;
     await (update(pets)..where((p) => p.id.equals(id))).write(
       PetsCompanion(
         name: Value(name),
@@ -545,7 +720,7 @@ class AppDatabase extends _$AppDatabase {
         memorialNote: updateMemorialNote
             ? Value(memorialNote)
             : const Value.absent(),
-        photoRef: updatePhoto ? Value(photoRef) : const Value.absent(),
+        photoRef: updatePhoto ? Value(storedPhotoRef) : const Value.absent(),
         updatedAt: Value(DateTime.now()),
       ),
     );
@@ -642,6 +817,9 @@ class AppDatabase extends _$AppDatabase {
     String? groupId,
     bool updateGroupId = false,
   }) async {
+    final storedMediaRef = updateMedia
+        ? await offloadMediaRefsToDisk(mediaRef)
+        : null;
     await (update(events)..where((e) => e.id.equals(id))).write(
       EventsCompanion(
         petId: Value(petId),
@@ -653,7 +831,7 @@ class AppDatabase extends _$AppDatabase {
         value: Value(value),
         amountMinor: Value(amountMinor),
         currency: Value(currency),
-        mediaRef: updateMedia ? Value(mediaRef) : const Value.absent(),
+        mediaRef: updateMedia ? Value(storedMediaRef) : const Value.absent(),
         groupId: updateGroupId ? Value(groupId) : const Value.absent(),
         updatedAt: Value(DateTime.now()),
       ),
@@ -1196,7 +1374,7 @@ class AppDatabase extends _$AppDatabase {
             'notes': p.notes,
             'passedAwayAt': p.passedAwayAt?.toUtc().toIso8601String(),
             'memorialNote': p.memorialNote,
-            'photoRef': p.photoRef,
+            'photoRef': await inlineManagedMediaRefsForExport(p.photoRef),
             'createdAt': p.createdAt.toUtc().toIso8601String(),
             'updatedAt': p.updatedAt.toUtc().toIso8601String(),
           },
@@ -1216,7 +1394,7 @@ class AppDatabase extends _$AppDatabase {
             'value': e.value,
             'amountMinor': e.amountMinor,
             'currency': e.currency,
-            'mediaRef': e.mediaRef,
+            'mediaRef': await inlineManagedMediaRefsForExport(e.mediaRef),
             'reminderId': e.reminderId,
             'groupId': e.groupId,
             'createdAt': e.createdAt.toUtc().toIso8601String(),
@@ -1282,6 +1460,209 @@ class AppDatabase extends _$AppDatabase {
       query.where((p) => p.householdId.isNotIn(okIds));
     }
     return query.get();
+  }
+
+  /// Fast existence check for owned pets without reading full table rows.
+  Future<bool> hasAnyPetsForUser(String userId) async {
+    if (userId.isEmpty) return false;
+    final row = await customSelect(
+      '''SELECT 1 FROM pets p
+         INNER JOIN households h ON h.id = p.household_id
+         WHERE h.created_by = ? LIMIT 1''',
+      variables: [Variable.withString(userId)],
+    ).getSingleOrNull();
+    return row != null;
+  }
+
+  /// Fast existence check for pets in a single household.
+  Future<bool> hasAnyPetsInHousehold(String householdId) async {
+    if (householdId.isEmpty) return false;
+    final row = await customSelect(
+      'SELECT 1 FROM pets WHERE household_id = ? LIMIT 1',
+      variables: [Variable.withString(householdId)],
+    ).getSingleOrNull();
+    return row != null;
+  }
+
+  /// Collects only non-null `photo_ref` / `media_ref` strings for [userId]'s
+  /// owned and shared households so sync can index on-device media cheaply.
+  Future<List<String>> getAllLocalMediaRefs({
+    required String userId,
+    Set<String> sharedHouseholdIds = const <String>{},
+  }) async {
+    final owned = await (select(
+      households,
+    )..where((h) => h.createdBy.equals(userId))).get();
+    final ids = <String>{for (final h in owned) h.id, ...sharedHouseholdIds};
+    if (ids.isEmpty) return const <String>[];
+    final placeholders = List.filled(ids.length, '?').join(',');
+    final vars = ids.map(Variable.withString).toList();
+    final refs = <String>[];
+    final petRows = await customSelect(
+      'SELECT photo_ref FROM pets WHERE household_id IN ($placeholders) AND photo_ref IS NOT NULL',
+      variables: vars,
+    ).get();
+    for (final row in petRows) {
+      final ref = row.readNullable<String>('photo_ref');
+      if (ref != null && ref.isNotEmpty) refs.add(ref);
+    }
+    final eventRows = await customSelect(
+      'SELECT media_ref FROM events WHERE household_id IN ($placeholders) AND media_ref IS NOT NULL',
+      variables: vars,
+    ).get();
+    for (final row in eventRows) {
+      final ref = row.readNullable<String>('media_ref');
+      if (ref != null && ref.isNotEmpty) refs.add(ref);
+    }
+    return refs;
+  }
+
+  /// Returns pets whose `photoRef` still contains an unresolved `storage:` ref.
+  Future<List<Pet>> getPetsWithPendingStoragePhotos({
+    required String userId,
+    Set<String> sharedHouseholdIds = const <String>{},
+  }) async {
+    final owned = await (select(
+      households,
+    )..where((h) => h.createdBy.equals(userId))).get();
+    final ids = <String>{for (final h in owned) h.id, ...sharedHouseholdIds};
+    if (ids.isEmpty) return const <Pet>[];
+    return (select(pets)..where(
+          (p) =>
+              p.householdId.isIn(ids) &
+              p.photoRef.isNotNull() &
+              p.photoRef.like('%storage:%'),
+        ))
+        .get();
+  }
+
+  /// Returns all owned `households` and `pets` (so `ownedHouseholdIds` and
+  /// `ownedPetIds` stay complete) plus only `events`, `reminders`, and
+  /// `activity_subcategories` updated at or after [since].
+  Future<UserSyncSnapshot> getRecordsForUserUpdatedSince(
+    String userId,
+    DateTime since,
+  ) async {
+    if (userId.isEmpty) {
+      return const UserSyncSnapshot(
+        households: [],
+        pets: [],
+        events: [],
+        reminders: [],
+        activitySubcategories: [],
+      );
+    }
+
+    final householdRows = await (select(
+      households,
+    )..where((h) => h.createdBy.equals(userId))).get();
+    if (householdRows.isEmpty) {
+      return const UserSyncSnapshot(
+        households: [],
+        pets: [],
+        events: [],
+        reminders: [],
+        activitySubcategories: [],
+      );
+    }
+    final householdIds = {for (final h in householdRows) h.id};
+
+    final petRows = await (select(
+      pets,
+    )..where((p) => p.householdId.isIn(householdIds))).get();
+    final petIds = {for (final p in petRows) p.id};
+
+    final eventRows = petIds.isEmpty
+        ? const <Event>[]
+        : await (select(events)..where(
+                (e) =>
+                    e.householdId.isIn(householdIds) &
+                    e.petId.isIn(petIds) &
+                    e.updatedAt.isBiggerOrEqualValue(since),
+              ))
+              .get();
+
+    final sinceIso = since.toUtc().toIso8601String();
+    final subcategoryRows = await customSelect(
+      'SELECT * FROM activity_subcategories WHERE household_id IN (${List.filled(householdIds.length, '?').join(',')}) AND updated_at >= ?',
+      variables: [
+        ...householdIds.map(Variable.withString),
+        Variable.withString(sinceIso),
+      ],
+    ).get();
+    final reminderRows = petIds.isEmpty
+        ? const <Reminder>[]
+        : await (select(reminders)..where(
+                (r) =>
+                    r.householdId.isIn(householdIds) &
+                    r.petId.isIn(petIds) &
+                    r.updatedAt.isBiggerOrEqualValue(since),
+              ))
+              .get();
+
+    return UserSyncSnapshot(
+      households: householdRows,
+      pets: petRows,
+      events: eventRows,
+      reminders: reminderRows,
+      activitySubcategories: subcategoryRows
+          .map(_activitySubcategoryFromRow)
+          .toList(),
+    );
+  }
+
+  /// Delta version of [getRecordsForHousehold] for shared household pushes.
+  Future<UserSyncSnapshot> getRecordsForHouseholdUpdatedSince(
+    String householdId,
+    DateTime since,
+  ) async {
+    if (householdId.isEmpty) {
+      return const UserSyncSnapshot(
+        households: [],
+        pets: [],
+        events: [],
+        reminders: [],
+      );
+    }
+    final householdRows = await (select(
+      households,
+    )..where((h) => h.id.equals(householdId))).get();
+    final petRows = await (select(
+      pets,
+    )..where((p) => p.householdId.equals(householdId))).get();
+    final petIds = {for (final p in petRows) p.id};
+    final eventRows = petIds.isEmpty
+        ? const <Event>[]
+        : await (select(events)..where(
+                (e) =>
+                    e.householdId.equals(householdId) &
+                    e.petId.isIn(petIds) &
+                    e.updatedAt.isBiggerOrEqualValue(since),
+              ))
+              .get();
+    final sinceIso = since.toUtc().toIso8601String();
+    final subcategoryRows = await customSelect(
+      'SELECT * FROM activity_subcategories WHERE household_id = ? AND updated_at >= ?',
+      variables: [Variable.withString(householdId), Variable.withString(sinceIso)],
+    ).get();
+    final reminderRows = petIds.isEmpty
+        ? const <Reminder>[]
+        : await (select(reminders)..where(
+                (r) =>
+                    r.householdId.equals(householdId) &
+                    r.petId.isIn(petIds) &
+                    r.updatedAt.isBiggerOrEqualValue(since),
+              ))
+              .get();
+    return UserSyncSnapshot(
+      households: householdRows,
+      pets: petRows,
+      events: eventRows,
+      reminders: reminderRows,
+      activitySubcategories: subcategoryRows
+          .map(_activitySubcategoryFromRow)
+          .toList(),
+    );
   }
 
   Future<UserSyncSnapshot> getAllRecordsForUser(String userId) async {
@@ -1445,20 +1826,22 @@ class AppDatabase extends _$AppDatabase {
   /// local sync notifications) after migrating a legacy local path to an
   /// inline syncable `data:` URL.
   Future<void> updatePetPhotoRefSilently(String petId, String photoRef) async {
+    final stored = await offloadMediaRefsToDisk(photoRef) ?? photoRef;
     await (update(pets)..where((p) => p.id.equals(petId))).write(
-      PetsCompanion(photoRef: Value(photoRef)),
+      PetsCompanion(photoRef: Value(stored)),
     );
   }
 
   /// Updates [Event.mediaRef] silently (without bumping `updatedAt` or emitting
   /// local sync notifications) after migrating a legacy local path to an
-  /// inline syncable `data:` URL.
+  /// inline syncable `data:` URL or managed disk cache path.
   Future<void> updateEventMediaRefSilently(
     String eventId,
     String mediaRef,
   ) async {
+    final stored = await offloadMediaRefsToDisk(mediaRef) ?? mediaRef;
     await (update(events)..where((e) => e.id.equals(eventId))).write(
-      EventsCompanion(mediaRef: Value(mediaRef)),
+      EventsCompanion(mediaRef: Value(stored)),
     );
   }
 
@@ -1794,7 +2177,12 @@ class AppDatabase extends _$AppDatabase {
             .isAfter(_truncateToSeconds(existing.updatedAt))) {
       return;
     }
-    await into(pets).insertOnConflictUpdate(remote);
+    final offloaded = await offloadMediaRefsToDisk(remote.photoRef);
+    await into(pets).insertOnConflictUpdate(
+      offloaded == remote.photoRef
+          ? remote
+          : remote.copyWith(photoRef: Value(offloaded)),
+    );
   }
 
   /// Upserts [remote] event using last-write-wins by `updatedAt` without
@@ -1810,7 +2198,12 @@ class AppDatabase extends _$AppDatabase {
             .isAfter(_truncateToSeconds(existing.updatedAt))) {
       return;
     }
-    await into(events).insertOnConflictUpdate(remote);
+    final offloaded = await offloadMediaRefsToDisk(remote.mediaRef);
+    await into(events).insertOnConflictUpdate(
+      offloaded == remote.mediaRef
+          ? remote
+          : remote.copyWith(mediaRef: Value(offloaded)),
+    );
   }
 
   /// Upserts [remote] reminder using last-write-wins by `updatedAt` without

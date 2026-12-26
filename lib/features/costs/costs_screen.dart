@@ -855,7 +855,9 @@ class _CostsScreenState extends ConsumerState<CostsScreen> {
     final onSurface = theme.colorScheme.onSurface;
     final subtextColor = theme.colorScheme.onSurfaceVariant;
     final petsAsync = ref.watch(petsStreamProvider);
-    final eventsAsync = ref.watch(timelineStreamProvider(widget.selectedPetId));
+    final eventsAsync = ref.watch(
+      expenseEventsStreamProvider(widget.selectedPetId),
+    );
     final customSubcategoriesByType = <EventType, List<ActivitySubcategory>>{
       for (final type in const [
         EventType.expense,

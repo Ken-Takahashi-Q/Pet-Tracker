@@ -31,6 +31,14 @@ Widget buildPetPhotoImage(
       fit: fit,
       crop: crop,
       fallback: fallback,
+      nonDataUrlBuilder: (ctx, resolved) => buildPetPhotoImage(
+        crop != null ? withPhotoCropFragment(resolved, crop) : resolved,
+        fit: fit,
+        width: width,
+        height: height,
+        applyCrop: crop != null,
+        fallback: fallback,
+      ),
     );
   }
 
@@ -42,11 +50,14 @@ Widget buildPetPhotoImage(
         crop: crop,
         width: width,
         height: height,
-        child: Image.memory(
-          bytes,
-          fit: BoxFit.fill,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => fallback,
+        child: Builder(
+          builder: (context) => Image.memory(
+            bytes,
+            fit: BoxFit.fill,
+            cacheWidth: computeDecodeCacheWidth(context, width, crop: crop),
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => fallback,
+          ),
         ),
       );
     }
@@ -94,10 +105,13 @@ Widget buildPetPhotoImage(
       crop: crop,
       width: width,
       height: height,
-      child: Image.file(
-        file,
-        fit: BoxFit.fill,
-        errorBuilder: (_, _, _) => fallback,
+      child: Builder(
+        builder: (context) => Image.file(
+          file,
+          fit: BoxFit.fill,
+          cacheWidth: computeDecodeCacheWidth(context, width, crop: crop),
+          errorBuilder: (_, _, _) => fallback,
+        ),
       ),
     );
   }
@@ -124,8 +138,8 @@ Future<Uint8List?> readPetPhotoBytes(String path) async {
   }
   if (lower.startsWith('storage:')) {
     final resolved = await resolveStoragePhoto(trimmed);
-    if (resolved != null && resolved.toLowerCase().startsWith('data:')) {
-      return decodeCachedDataUrlBytes(resolved);
+    if (resolved != null && !resolved.toLowerCase().startsWith('storage:')) {
+      return readPetPhotoBytes(resolved);
     }
     return null;
   }

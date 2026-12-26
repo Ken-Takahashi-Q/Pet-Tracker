@@ -488,6 +488,67 @@ void main() {
     expect(remote.store[uid]?.pets.single.name, 'Mochi Renamed Remotely');
     expect(remote.store[uid]?.events.length, 1);
   });
+
+  test('events-only remote pull during push/sync does not invoke onRemoteApplied', () async {
+    const uid = 'fb-uid-no-home-invalidate';
+    final db = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    db.currentUserId = uid;
+    final hId = await db.ensureLocalHousehold(ownerUserId: uid);
+    final petId = await db.addPet(
+      householdId: hId,
+      name: 'Mochi',
+      species: 'dog',
+    );
+    final eventId = await db.addEvent(
+      householdId: hId,
+      petId: petId,
+      type: EventType.meal,
+      title: 'Breakfast',
+    );
+    final existingEvent = (await db.getAllRecordsForUser(uid)).events.singleWhere(
+      (e) => e.id == eventId,
+    );
+
+    // Adapter returns an incremental pull containing only events (no households)
+    // regardless of what was pushed.
+    final remote = _EventsOnlyPullAdapter([existingEvent]);
+    var remoteAppliedCount = 0;
+    final coordinator = FirestoreSyncCoordinator(
+      db: db,
+      adapter: remote,
+      onRemoteApplied: () => remoteAppliedCount++,
+    );
+    addTearDown(coordinator.dispose);
+
+    coordinator.setActiveUser(uid);
+    await coordinator.syncForUser(uid);
+    await coordinator.flushNow(force: true);
+
+    expect(remoteAppliedCount, 0);
+  });
+}
+
+class _EventsOnlyPullAdapter implements RemoteSyncAdapter {
+  _EventsOnlyPullAdapter(this.events);
+  final List<Event> events;
+
+  @override
+  Future<UserSyncSnapshot?> pullUserSnapshot(String userId) async {
+    return UserSyncSnapshot(
+      households: const [],
+      pets: const [],
+      events: events,
+      reminders: const [],
+    );
+  }
+
+  @override
+  Future<void> pushUserSnapshot(
+    String userId,
+    UserSyncSnapshot snapshot,
+  ) async {}
 }
 
 class _TestGoogleAdapter implements GoogleAuthAdapter {

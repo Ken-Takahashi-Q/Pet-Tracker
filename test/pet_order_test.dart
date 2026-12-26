@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -164,6 +165,8 @@ void main() {
   testWidgets(
     'dragging a pet card on PetsScreen keeps the new order without snapping back',
     (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
       await tester.runAsync(() async {
         final hId = await db.ensureLocalHousehold();
         await db.addPet(householdId: hId, name: 'Alpha', species: 'dog');

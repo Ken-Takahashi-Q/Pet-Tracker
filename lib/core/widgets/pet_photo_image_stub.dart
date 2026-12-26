@@ -40,11 +40,14 @@ Widget buildPetPhotoImage(
         crop: crop,
         width: width,
         height: height,
-        child: Image.memory(
-          bytes,
-          fit: BoxFit.fill,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => fallback,
+        child: Builder(
+          builder: (context) => Image.memory(
+            bytes,
+            fit: BoxFit.fill,
+            cacheWidth: computeDecodeCacheWidth(context, width, crop: crop),
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => fallback,
+          ),
         ),
       );
     }

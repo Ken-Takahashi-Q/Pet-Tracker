@@ -2,6 +2,8 @@ export 'lazy_photo_support.dart'
     show
         CroppedPhotoBox,
         StoragePhotoResolver,
+        clearDecodedPhotoMemoryCaches,
+        computeDecodeCacheWidth,
         configureStoragePhotoResolver,
         decodeCachedDataUrlBytes,
         resetPhotoImageCachesForTest,
